@@ -36,11 +36,12 @@ th{background:var(--pg-card)}
   --gbm-radius-lg:10px;    /* [KIT] --radius-lg */
   --gbm-space-2:8px;       /* [KIT] --space-2 */
   --gbm-space-4:16px;      /* [KIT] --space-4 */
+  --gbm-font-mono:"JetBrains Mono","SF Mono",Consolas,monospace; /* [TOK] --font-mono */
 }
 /* [TOK] docs/design/tokens-reference.md colors.css, verbatim per palette */
-.stage[data-pal="neutral-professional"]{--gbm-surface-app:#f7f8f9;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#eef0f2;--gbm-border-subtle:#dfe3e7;--gbm-border-default:#c3cad1;--gbm-text-primary:#171b1f;--gbm-text-secondary:#4f5966;--gbm-text-tertiary:#6b7684;--gbm-accent:#2f81f7;--gbm-warning:#c97a17;--gbm-diff-del-bg:#fbeaea;--gbm-diff-del-text:#a32e2e}
-.stage[data-pal="dark-technical"]{--gbm-surface-app:#0d1117;--gbm-surface-panel:#0d1117;--gbm-surface-panel-raised:#161b22;--gbm-surface-sunken:#010409;--gbm-border-subtle:#21262d;--gbm-border-default:#30363d;--gbm-text-primary:#e6edf3;--gbm-text-secondary:#9198a1;--gbm-text-tertiary:#6e7681;--gbm-accent:#2f81f7;--gbm-warning:#d29922;--gbm-diff-del-bg:#3a1414;--gbm-diff-del-text:#ff9b93}
-.stage[data-pal="light-ide"]{--gbm-surface-app:#ffffff;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#f5f6f8;--gbm-border-subtle:#eaecef;--gbm-border-default:#dcdfe4;--gbm-text-primary:#1c2128;--gbm-text-secondary:#57606a;--gbm-text-tertiary:#8b949e;--gbm-accent:#2f81f7;--gbm-warning:#9a6700;--gbm-diff-del-bg:#ffebe9;--gbm-diff-del-text:#82241f}
+.stage[data-pal="neutral-professional"]{--gbm-surface-app:#f7f8f9;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#eef0f2;--gbm-border-subtle:#dfe3e7;--gbm-border-default:#c3cad1;--gbm-text-primary:#171b1f;--gbm-text-secondary:#4f5966;--gbm-text-tertiary:#6b7684;--gbm-accent:#2f81f7;--gbm-warning:#c97a17;--gbm-diff-del-bg:#fbeaea;--gbm-diff-del-text:#a32e2e;--gbm-surface-selected:#eaf1fe;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a8a4a;--gbm-diff-add-bg:#e6f6ec;--gbm-diff-add-text:#136c37}
+.stage[data-pal="dark-technical"]{--gbm-surface-app:#0d1117;--gbm-surface-panel:#0d1117;--gbm-surface-panel-raised:#161b22;--gbm-surface-sunken:#010409;--gbm-border-subtle:#21262d;--gbm-border-default:#30363d;--gbm-text-primary:#e6edf3;--gbm-text-secondary:#9198a1;--gbm-text-tertiary:#6e7681;--gbm-accent:#2f81f7;--gbm-warning:#d29922;--gbm-diff-del-bg:#3a1414;--gbm-diff-del-text:#ff9b93;--gbm-surface-selected:#0d2a4d;--gbm-graph-lane-1:#4c9bff;--gbm-graph-lane-3:#3fb950;--gbm-diff-add-bg:#0f2e1a;--gbm-diff-add-text:#7ee2a8}
+.stage[data-pal="light-ide"]{--gbm-surface-app:#ffffff;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#f5f6f8;--gbm-border-subtle:#eaecef;--gbm-border-default:#dcdfe4;--gbm-text-primary:#1c2128;--gbm-text-secondary:#57606a;--gbm-text-tertiary:#8b949e;--gbm-accent:#2f81f7;--gbm-warning:#9a6700;--gbm-diff-del-bg:#ffebe9;--gbm-diff-del-text:#82241f;--gbm-surface-selected:#e4edfd;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a7f37;--gbm-diff-add-bg:#e9fbee;--gbm-diff-add-text:#116329}
 
 /* GbmPanelTabShell frame — P19 mock */
 .stage *{box-sizing:border-box} /* [KIT] *{box-sizing:border-box} */
@@ -74,6 +75,58 @@ th{background:var(--pg-card)}
 .panel-note .gbm-btn{align-self:center} /* INFERRED: button in callout 5 has no source */
 .ico{flex:none;display:inline-block} /* glue */
 .panel-note .ico{margin-top:1px} /* [P19] margin-top:1px */
+
+/* Compare page — P12 mock */
+.cmp-toolbar{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;background:var(--gbm-surface-panel-raised);border-bottom:1px solid var(--gbm-border-subtle);font-size:11.5px;color:var(--gbm-text-secondary)} /* [P12] .mkbar + height:34px;gap:7px */
+.cmp-title{font-size:11.5px;font-weight:600} /* [P12]; colour inherits .mkbar text-secondary */
+.cmp-ref{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;padding:3px 8px;border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-md)} /* [P12] ref chip; colour inherits .mkbar text-secondary */
+.cmp-dim{font-size:10.5px;color:var(--gbm-text-tertiary)} /* [P12] → · two-dot */
+.cmp-on{font-size:10.5px;color:var(--gbm-accent)} /* [P12] three-dot */
+.cmp-fill{flex:1} /* [P12] <span style="flex:1"> */
+.cmp-cols{display:flex;height:180px} /* [P12] display:flex; height: drawing only (mock 260) */
+.cmp-commits{width:236px;display:flex;flex-direction:column} /* [P12] */
+.cmp-files{width:210px;display:flex;flex-direction:column} /* [P12] */
+.cmp-diff{flex:1;display:flex;flex-direction:column;min-width:0} /* [P12] */
+.cmp-rows{padding:5px;display:flex;flex-direction:column;gap:1px} /* [P12] */
+.gbm-row{display:flex;align-items:center;gap:8px;height:25px;padding:0 12px;border-radius:4px;font-size:10.5px;color:var(--gbm-text-primary)} /* [KIT] .gbm-row gap space-2, pad 0/space-3, radius-sm; [P12] height:25px;font-size:10.5px; colour = [KIT] body text-primary */
+.gbm-row.commit{gap:7px} /* [P12] commit rows gap:7px (file rows keep the kit gap) */
+.gbm-row.selected{background:var(--gbm-surface-selected)} /* [KIT] */
+.gbm-row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* [P12] */
+.lane{width:6px;height:6px;border-radius:999px} /* [P12] */
+.lane{flex:none} /* glue */
+.sha{font-family:var(--gbm-font-mono);font-size:9.5px;color:var(--gbm-text-tertiary)} /* [P12] .gbm-mono 9.5px */
+.gbm-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:10.5px;font-weight:600;font-family:var(--gbm-font-mono)} /* [KIT] .gbm-badge */
+.gbm-badge-added{background:var(--gbm-diff-add-bg);color:var(--gbm-diff-add-text)} /* [KIT] */
+.gbm-badge-removed{background:var(--gbm-diff-del-bg);color:var(--gbm-diff-del-text)} /* [KIT] */
+.cmp-stage{overflow-x:auto} /* page chrome: lets the 456px of fixed panes and splitters scroll on a phone */
+.cmp-stage .panel-status-bar{gap:9px} /* [P12] status bar gap:9px */
+.cmp-stage .gbm-panel-tab-shell{min-width:640px} /* page chrome, not spec */
+
+/* History page — P2 mock */
+.split-h{height:5px;background:var(--gbm-border-subtle);flex-shrink:0} /* [KIT] .split-h */
+.his-cols{display:flex;height:300px} /* [P2] display:flex; height: drawing only (mock 412) */
+.his-main{flex:1;display:flex;flex-direction:column;min-width:0} /* [P2] */
+.his-list{flex:1;padding:4px 0;overflow:hidden} /* [P2] */
+.his-detail{height:126px;display:flex;flex-direction:column;background:var(--gbm-surface-panel)} /* [P2] height:126px */
+.his-detail .mklbl{background:var(--gbm-surface-sunken)} /* [P2] Commit detail mklbl background:var(--surface-sunken) */
+.his-detail-body{padding:9px 12px;display:flex;flex-direction:column;gap:5px;overflow:hidden} /* [P2] */
+.his-subject{font-size:12.5px;font-weight:600} /* [P2] */
+.his-body{font-family:var(--gbm-font-mono);font-size:10.5px;color:var(--gbm-text-secondary);line-height:1.7;white-space:pre-wrap} /* [P2] */
+.his-meta{display:flex;gap:12px;font-size:10px;color:var(--gbm-text-tertiary);margin-top:2px} /* [P2] */
+.his-files{width:186px;display:flex;flex-direction:column} /* [P2] */
+.his-file-rows{padding:6px;display:flex;flex-direction:column;gap:2px} /* [P2] */
+.his-file-rows .gbm-row{height:24px} /* [P2] */
+.his-row{height:26px;gap:6px;padding:0 8px 0 2px} /* [P2] gbm-row style="height:26px;gap:6px;padding:0 8px 0 2px" */
+.his-meta .gbm-mono{font-family:var(--gbm-font-mono)} /* [P2] <span class="gbm-mono">, inherits 10px */
+.his-empty{flex:1;display:flex;align-items:center;justify-content:center;font-size:var(--gbm-text-sm);color:var(--gbm-text-tertiary)} /* [APP] commit_detail_panel.dart / changed_files_panel.dart centred text; style INFERRED to match PanelEmptyList */
+.his-stage .gbm-panel-tab-shell{min-width:640px} /* page chrome, not spec */
+/* P19 detail column — manage-worktrees mock */
+.p19-detail{padding:12px 14px} /* [P19] padding:12px 14px */
+.p19-fields{display:grid;grid-template-columns:78px 1fr;gap:7px 10px;font-size:11px} /* [P19] */
+.p19-fields .k{color:var(--gbm-text-tertiary)} /* [P19] */
+.p19-fields .v{color:var(--gbm-text-primary)} /* [P19] */
+.p19-fields .mono{font-family:var(--gbm-font-mono)} /* [P19] .gbm-mono */
+.p19-fields .fail{color:var(--gbm-diff-del-text)} /* INFERRED: failure value colour = the banner's text token */
 </style>
 </head>
 <body>
@@ -157,13 +210,84 @@ th{background:var(--pg-card)}
 <tr><td>面板外框、分頁列、工具列、狀態列</td><td>見 CSS 註解</td><td>P19 mock</td><td>不在本輪範圍，不變。工具列只畫了一顆按鈕（app 另有 Ignore whitespace、Go to commit 與篩選欄）。清單標題照 spec 的 <code>.mklbl</code> 畫；app 的 <code>PanelListHeaderText</code> 是 11px、w600、<code>--text-secondary</code>、不轉大寫，這是既有差異，不在本輪處理</td></tr>
 </table></div>
 
+<h2>2b. Compare 頁的失敗狀態（S3a，<s>待裁定</s> 已裁定：C1 + C2）</h2>
+<p>Compare 頁不是 P19 面板，P19 的 banner 插槽沒有直接出處；第 4 節的裁定是「窗格頂端 A」，但沒有寫明是哪一格。下面用 P12 的 mock 畫（工具列 → commits／files／diff 三格 → 狀態列），同一個 A 元件放在兩種位置。上方的 palette 切換同時套用到這裡。</p>
+<h3>22、24 失敗（compare refs、和 working copy 比較）：結果全部清空</h3>
+<div class="stage cmp-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="cmp-toolbar"><span class="cmp-title">Compare</span><span class="cmp-ref">v0.5.0</span><span class="cmp-dim">→</span><span class="cmp-ref">main</span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div>
+<div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法比較 v0.5.0 與 main。git merge-base 以 exit 128 結束：fatal: Not a valid object name v0.5.0</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div>
+<div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits</div><div class="cmp-rows"></div></div><div class="split-v"></div><div class="mkpane cmp-files"><div class="mklbl">Files</div><div class="cmp-rows"></div></div><div class="split-v"></div><div class="mkpane cmp-diff"><div class="mklbl">Diff — 唯讀</div></div></div>
+<div class="panel-status-bar"><span></span></div>
+</div>
+</div>
+<p class="cap"><b>C1 · 提案 · 結果區頂端（工具列下方、跨三格）</b>。三格的內容都來自這一個 read，所以失敗屬於整個結果區。這個位置和 P19 面板的 banner 插槽相同。狀態列沒有 merge base 可以寫，所以留空。</p>
+<h3>23 失敗（compare file diff）：只有 diff 失敗，commits 與 files 保留</h3>
+<div class="stage cmp-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="cmp-toolbar"><span class="cmp-title">Compare</span><span class="cmp-ref">v0.5.0</span><span class="cmp-dim">→</span><span class="cmp-ref">main</span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div>
+<div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div><div class="split-v"></div><div class="mkpane cmp-diff"><div class="mklbl">Diff — 唯讀</div><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 LaneAllocator.dart 的 diff。git diff 以 exit 128 結束：fatal: bad object 7c3d9e2</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div>
+</div></div>
+<div class="panel-status-bar"><span>merge base 7c3d9e2 · 3 commits · 2 files · +12 −8</span></div>
+</div>
+</div>
+<p class="cap"><b>C2 · 提案 · diff 那一格頂端（在「Diff — 唯讀」標題下方）</b>。banner 只蓋失敗的那一格，commits 與 files 照常可點；換選另一個檔案就會重送。缺點是格子窄，訊息會被 … 截得比較短。</p>
+<div class="stage cmp-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="cmp-toolbar"><span class="cmp-title">Compare</span><span class="cmp-ref">v0.5.0</span><span class="cmp-dim">→</span><span class="cmp-ref">main</span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div>
+<div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 LaneAllocator.dart 的 diff。git diff 以 exit 128 結束：fatal: bad object 7c3d9e2</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div>
+<div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div><div class="split-v"></div><div class="mkpane cmp-diff"><div class="mklbl">Diff — 唯讀</div></div></div>
+<div class="panel-status-bar"><span>merge base 7c3d9e2 · 3 commits · 2 files · +12 −8</span></div>
+</div>
+</div>
+<p class="cap"><b>C3 · 未採用 · 也放在結果區頂端</b>。和 C1 同一個位置，訊息比較長；缺點是看不出失敗的是哪一格，看起來像整個 compare 失敗。</p>
+<p class="cap">文案內的 ref、路徑、exit code 與 git 訊息都是示意字串。</p>
+
+<h2>2c. History 明細與 commit meta 的失敗狀態（S3b／S3c）</h2>
+<p>照 P2 的 mock：左邊上方是 graph 清單、下方是 Commit detail（splitter B 分隔），右邊是 Changed files。點檔案時 diff 顯示在 Commit detail 那一格（P2 CHANGEVIEWS：「點檔案在 detail 區顯示該檔 diff」）。依裁定，banner 放在失敗內容所在那一格的頂端。</p>
+<h3>H1 · 20 commit files 失敗：Changed files 那一格頂端，清單清空</h3>
+<div class="stage cmp-stage his-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="his-cols"><div class="his-main"><div class="mklbl">History — graph + commit list</div><div class="his-list"><div class="gbm-row his-row selected"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow gutter</span><span class="sha">a1b2c3d</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div><div class="split-h"></div><div class="his-detail"><div class="mklbl">Commit detail</div><div class="his-detail-body"><div class="his-subject">Fix lane allocator overflow gutter</div><div class="his-body">Lane colours now key off the lane's seed commit rather than
+the lane index, so a branch keeps its colour across refresh.
+
+Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</span><span class="gbm-mono">a1b2c3d</span><span>parents 7c3d9e2</span><span>2 files</span></div></div></div></div><div class="split-v"></div><div class="mkpane his-files"><div class="mklbl">Changed files</div><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 a1b2c3d 的檔案清單。git diff-tree 以 exit 128 結束：fatal: bad object a1b2c3d</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div></div></div>
+</div>
+</div>
+<h3>H2 · 21 commit file diff 失敗：Commit detail 那一格頂端，停止轉圈</h3>
+<div class="stage cmp-stage his-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="his-cols"><div class="his-main"><div class="mklbl">History — graph + commit list</div><div class="his-list"><div class="gbm-row his-row selected"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow gutter</span><span class="sha">a1b2c3d</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div><div class="split-h"></div><div class="his-detail"><div class="mklbl">Commit detail</div><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 LaneAllocator.h 的 diff。git diff 以 exit 128 結束：fatal: bad object 7c3d9e2</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div></div></div><div class="split-v"></div><div class="mkpane his-files"><div class="mklbl">Changed files</div><div class="his-file-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.h</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">GraphBuilderTest</span><span class="gbm-badge gbm-badge-added">+40</span></div></div></div></div>
+</div>
+</div>
+<h3>H3 · 18 commit meta 失敗（選取的 oid 在失敗的那一批裡）：Commit detail 那一格頂端</h3>
+<div class="stage cmp-stage his-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="his-cols"><div class="his-main"><div class="mklbl">History — graph + commit list</div><div class="his-list"><div class="gbm-row his-row selected"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow gutter</span><span class="sha">a1b2c3d</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div><div class="split-h"></div><div class="his-detail"><div class="mklbl">Commit detail</div><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 a1b2c3d 的 commit 資訊。git cat-file 已結束：broken pipe</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div></div></div><div class="split-v"></div><div class="mkpane his-files"><div class="mklbl">Changed files</div><div class="his-file-rows"><div class="gbm-row"><span class="t">LaneAllocator.h</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">GraphBuilderTest</span><span class="gbm-badge gbm-badge-added">+40</span></div></div></div></div>
+</div>
+</div>
+<h3>H4 · 18 git 讀不到這個 oid：不算失敗，一行文字、不轉圈</h3>
+<div class="stage cmp-stage his-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="his-cols"><div class="his-main"><div class="mklbl">History — graph + commit list</div><div class="his-list"><div class="gbm-row his-row selected"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Fix lane allocator overflow gutter</span><span class="sha">a1b2c3d</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-1)"></span><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row his-row"><span class="lane" style="background:var(--gbm-graph-lane-3)"></span><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div><div class="split-h"></div><div class="his-detail"><div class="mklbl">Commit detail</div><div class="his-empty">This commit is no longer in the object database</div></div></div><div class="split-v"></div><div class="mkpane his-files"><div class="mklbl">Changed files</div><div class="his-file-rows"><div class="gbm-row"><span class="t">LaneAllocator.h</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">GraphBuilderTest</span><span class="gbm-badge gbm-badge-added">+40</span></div></div></div></div>
+</div>
+</div>
+<p class="cap">meta 的失敗依 oid 判斷，不看是誰送出的 request（裁定：「a」）。下面四個 P19 面板也讀同一份狀態，失敗時在明細欄位裡顯示一欄 <code>Commit details</code>，不用面板的 banner 插槽：那個位置留給面板自己的 read，而同一個面板只顯示一則 banner（P16 修訂「P19 兩則 banner」：「只顯示失敗那一則」）。</p>
+<div class="pair">
+<div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="mklbl">Reflog · main@{3}</div><div class="p19-detail"><div class="p19-fields"><span class="k">Recoverable as</span><span class="v mono">main@{3}</span><span class="k">Commit</span><span class="v mono">a1b2c3d</span><span class="k">Action</span><span class="v">commit: Fix lane allocator</span><span class="k">Logged by</span><span class="v">j.chen &lt;j.chen@example.com&gt;</span><span class="k">Commit details</span><span class="v fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span></div></div></div></div><p class="cap"><b>reflog</b>：沿用現有的 <code>Commit details</code> 欄（現在寫「Loading, or no longer in the object database」），失敗時改寫失敗訊息。</p></div>
+<div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="mklbl">Bisect · a1b2c3d</div><div class="p19-detail"><div class="p19-fields"><span class="k">Commit</span><span class="v mono">a1b2c3d</span><span class="k">Marked</span><span class="v">bad</span><span class="k">Commit details</span><span class="v fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span><span class="k">Marked so far</span><span class="v">2 good · 1 bad · 0 skipped</span></div></div></div></div><p class="cap"><b>bisect</b>：放在原本 <code>Subject</code> 的位置。</p></div>
+<div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="mklbl">git-branch-manager</div><div class="p19-detail"><div class="p19-fields"><span class="k">HEAD</span><span class="v mono">a1b2c3d</span><span class="k">Commit details</span><span class="v fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span></div></div></div></div><p class="cap"><b>worktrees</b>：<code>HEAD</code> 只剩 oid，下面加一欄。其餘欄位省略。</p></div>
+<div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="mklbl">Blame · line 41</div><div class="p19-detail"><div class="p19-fields"><span class="k">Line</span><span class="v">41</span><span class="k">Commit</span><span class="v mono">a1b2c3d</span><span class="k">Subject</span><span class="v">Fix lane allocator overflow gutter</span><span class="k">Author</span><span class="v">j.chen &lt;j.chen@example.com&gt; · 2026-06-02</span><span class="k">Commit details</span><span class="v fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span></div></div></div></div><p class="cap"><b>blame</b>：Subject／Author 來自 blame 本身，照常顯示；放在原本 <code>Body</code> 的位置。「Previous revision」維持停用。</p></div>
+</div>
+<p class="cap">文案內的 oid、路徑、exit code 與 git 訊息都是示意字串。</p>
+
 <h2>3. 34 個 read：現在怎麼表現，之後怎麼表現</h2>
 <p class="muted">類別：K＝失敗時已有自己的回覆（帶 key）；R＝刷新類（成功時重讀清單）；C＝成功帶 key、失敗時只送不帶 key 的 ERROR_OCCURRED；U＝兩邊都不帶 key。「現況」是讀程式碼得到的，不是實機觀察。「之後」一律遵守裁定 4：U／C 類清空舊內容，R 類保留舊清單。</p>
 <div class="scroll"><table>
 <tr><th>#</th><th>read</th><th>類</th><th>畫面</th><th>現況：失敗時</th><th>之後</th></tr>
 <tr><td>17</td><td>blame</td><td>U</td><td>Blame 面板</td><td>顯示上一個檔案的 blame 或空白（<code>lastBlame</code> 不分路徑）</td><td>面板 banner</td></tr>
 <tr><td>25</td><td>file history</td><td>U</td><td>File history 面板</td><td>清單維持舊的或空白</td><td>面板 banner</td></tr>
-<tr><td>21</td><td>commit file diff</td><td>C</td><td>File history 明細、History 明細</td><td>一直轉（<code>diff == null</code>）</td><td>面板 banner；History 明細：窗格頂端 A</td></tr>
+<tr><td>21</td><td>commit file diff</td><td>C</td><td>File history 明細、History 明細</td><td>一直轉（<code>diff == null</code>）</td><td>面板 banner；History 明細：<s>窗格頂端 A</s> <s>明細窗格（右側）頂端 A</s> Commit detail 窗格（左下，P2 的 8）頂端 A，清掉轉圈（裁定 2026-11-18：「還是用spec各自頂端寫」）</td></tr>
 <tr><td>26</td><td>line history</td><td>U</td><td>Line history 面板</td><td>維持舊的</td><td>面板 banner</td></tr>
 <tr><td>27</td><td>reflog</td><td>U</td><td>Reflog 面板</td><td>維持舊的</td><td>面板 banner</td></tr>
 <tr><td>29</td><td>rebase plan</td><td>U</td><td>Interactive rebase 面板</td><td>維持舊的</td><td>面板 banner</td></tr>
@@ -173,9 +297,9 @@ th{background:var(--pg-card)}
 <tr><td>30</td><td>submodules</td><td>R</td><td>Submodules 面板</td><td>維持舊的</td><td>面板 banner</td></tr>
 <tr><td>31</td><td>bisect</td><td>R</td><td>Bisect 面板</td><td>維持舊的</td><td>面板 banner</td></tr>
 <tr><td>32</td><td>lfs</td><td>R</td><td>LFS 面板</td><td>送空的 LFS_UPDATED，畫面像「沒有 LFS」</td><td>面板 banner</td></tr>
-<tr><td>22, 23, 24</td><td>compare refs / file diff / with WC</td><td>C</td><td>Compare 頁</td><td>一直轉（以 key 查不到結果）</td><td>窗格頂端 A，清掉轉圈</td></tr>
-<tr><td>20</td><td>commit files</td><td>C</td><td>History 明細</td><td>維持上一個 commit 的檔案</td><td>清空，窗格頂端 A</td></tr>
-<tr><td>18, 19</td><td>commit meta、file counts</td><td>K</td><td>History 明細、各面板明細</td><td>回 <code>[]</code>，meta 永遠 null，明細一直轉</td><td>窗格頂端 A，清掉轉圈</td></tr>
+<tr><td>22, 23, 24</td><td>compare refs / file diff / with WC</td><td>C</td><td>Compare 頁</td><td>一直轉（以 key 查不到結果）</td><td><s>窗格頂端 A，清掉轉圈</s> <s>22、24：結果區（檔案清單＋diff）頂端 A，清掉轉圈；23：diff 窗格頂端 A，清掉轉圈，檔案清單保留（裁定 2026-11-18：「還是用spec各自頂端寫」）</s> <s>待裁定，候選見 2b 節（「各自頂端」的裁定是針對 History 說的，Compare 的位置是我的推斷）</s> 22、24：結果區頂端 A（C1）；23：diff 那一格頂端 A，commits 與 files 保留（C2）（裁定 2026-11-18：「open確認，對應得到就c2提案，因為還是看得到詳細資訊」）。前置：Compare 頁先對齊 P12（compare-page-p12-spec.html）</td></tr>
+<tr><td>20</td><td>commit files</td><td>C</td><td>History 明細</td><td>維持上一個 commit 的檔案</td><td>清空，<s>窗格頂端 A</s> changed files 窗格頂端 A（裁定 2026-11-18：「還是用spec各自頂端寫」）</td></tr>
+<tr><td>18, 19</td><td>commit meta、file counts</td><td>K</td><td>History 明細、各面板明細</td><td>回 <code>[]</code>，meta 永遠 null，明細一直轉</td><td><s>窗格頂端 A，清掉轉圈</s> 18：History 明細窗格頂端 A，清掉轉圈；git 讀不到的 oid 不算失敗，明細改一行 <s>「這個 commit 已不在物件資料庫中」</s> 「This commit is no longer in the object database」（裁定 2026-11-18：「如果都是英文就統一英文」），不轉圈（裁定：「失敗與查不到都停轉」）。19：只寫 log，不加 banner（裁定：「只寫 log，不加 banner」）</td></tr>
 <tr><td>3, 4</td><td>WC diff、full diff</td><td>C</td><td>Working copy diff 窗格</td><td>窗格已有「in flight / refused」一行；ERROR_OCCURRED 不會結束 loading</td><td>沿用該窗格現有的「in flight / refused」那一行，顯示失敗</td></tr>
 <tr><td>28</td><td>clean preview</td><td>U</td><td>Clean untracked 對話框</td><td>顯示舊的預覽清單，Delete 按鈕照舊可按</td><td>dialog 的 <code>warn</code> 欄位，清空舊預覽，停用 Delete</td></tr>
 <tr><td>33, 34</td><td>local / effective identity</td><td>R</td><td>Repository settings 對話框、commit 方塊</td><td>維持舊值</td><td>Repository settings 對話框：<code>warn</code> 欄位；值保留（同一對象）</td></tr>
@@ -203,15 +327,19 @@ th{background:var(--pg-card)}
 
 <h2>5. Inferred（沒有出處、由我推斷的部分）</h2>
 <ul>
+<li><b>Open log 跳到哪一筆</b>：<s>（S0 實作）打開 log drawer 並捲到整份 log 最新的一筆 error</s> 改成捲到這個 banner 自己寫的那一筆 log（裁定 2026-11-18：「open確認，對應得到就c2提案，因為還是看得到詳細資訊」）。適用所有 read 失敗 banner（S0–S3），banner 與 log 之間的對應方式寫在實作計畫裡。</li>
 <li>失敗 banner 放「Open log」：P19 的 banner 沒有按鈕；按鈕放在 banner 裡有 P07 mock 的先例，「Open log」這個動作來自 P15 錯誤視窗與 P10 10-3「status bar 常駐可點的摘要」。把兩者組合起來是推斷。</li>
 <li>B 的小卡裡放按鈕、按鈕垂直置中、文字 <code>flex:1</code>：callout 5 沒有按鈕。</li>
 <li>文案壓成一行、超出時以 … 截斷：P15 的寫法是為錯誤視窗寫的（標題 + 一到兩句），濃縮成一行是我的組合。文案用中文句子，git 名詞與原始訊息保持英文，跟隨 worktrees banner 現有的寫法。</li>
 <li>B 放在工具列下方、上下 8px、左右 10px 外距：mock 把它畫在明細欄裡。</li>
+<li>Compare 頁（2b 節）：banner 的兩種位置都沒有出處；狀態列在 22／24 失敗時留空；省略了「Compare」標題前的圖示，以及 ref chip 與檔案列的圖示；清單標題的計數（Commits · 3、Files · 2）與狀態列的數字是配合畫出的列數改的，mock 為 18／12／+420 −86；C1 的清單標題不帶計數（結果清空，沒有數字可寫）；以及 mock 的編號標記（那是說明用，不是 UI）；結果區高度 180 只是畫圖用（mock 為 260）。</li>
+<li>History（2c 節）：graph 清單省略了 SVG 連線、author／date 欄與 <code>HEAD → main</code> chip，commit 列的文字取自 P12 的 commits（P2 第二列寫作「Add askpass helper for HTTPS prompts」）；Changed files 列省略了檔案圖示；H2 把 <code>LaneAllocator.h</code> 畫成選取（表示正在看它的 diff），P2 的 mock 沒有選取列；H3、H4 的 Changed files 畫成照常有清單：commit files 是另一個 read，各自成敗，但實際上 git 讀不到 commit 時 files 多半也會失敗、同時出現 H1 的 banner；H4 的文案依裁定改成英文（「如果都是英文就統一英文」），措辭沿用 reflog 的 <code>no longer in the object database</code>，整句是我組的；四個面板樣本的標題列（<code>Reflog · main@{3}</code> 等）只是畫框用，app 的明細沒有這種標題；Commit detail 標題文字省略了 mock 的「— commit description 在這裡看」；H4 的置中空狀態文字樣式比照 <code>PanelEmptyList</code>；失敗欄位的文字色用 banner 的 <code>--diff-del-text</code>；bisect／worktrees／blame 的 <code>Commit details</code> 欄名與位置借用 reflog 的寫法；明細欄位依 P19 mock（11px、78px 標籤欄），app 的 <code>PanelDetailField</code> 值是 12.5px，這是既有差異。</li>
 <li>面板高度（150／104px）只是畫圖用；警告圖示的路徑取自 lucide 的 alert-triangle，spec 原始碼讀不到路徑資料。</li>
 </ul>
 
 <h2>6. 檢查結果</h2>
 <ul>
+<li>S3 增補（2b、2c 節，2026-11-18）：spec-auditor 稽核 2b 共 55 個值，41 符合、4 不符、5 無出處、5 正確列為推斷；稽核 2c 共 66 個值，39 符合、4 不符、9 無出處、3 有裁定、11 正確列為推斷。不符與無出處的項目都已在本版修正或補進 Inferred；其中第 3 節第 21 列寫的「明細窗格（右側）」是錯的（右側是 Changed files），已就地劃掉改正。H4 的文案已依裁定改成英文。修正後未再跑第三輪稽核。</li>
 <li>spec-auditor 第二輪：55 個值，43 符合（其中 3 項附 kit 與 P07 mock 的差異，已在表中列出）、3 不符、9 無出處（8 項已列為推斷或示意）。3 項不符與 1 項未標示的示意字串已在本版修正：分頁標題、左清單寬度、左清單空狀態文字、B 的示意字串標註。</li>
 <li>spec-auditor 第一輪：60 個值，40 符合、6 不符、8 無出處、6 正確列為推斷；另有 1 項本來有出處卻被我標成推斷。不符與無出處的全部已在本版修正或補進 Inferred：字型家族、全域 <code>box-sizing</code>、兩欄分隔改用 <code>.split-v</code>、空狀態字級 11→12.5、分頁標題改成 app 實際的 <code>Blame: a.dart</code>（<s>改成 app 實際的 <code>Blame</code></s> 第二輪稽核指出 app 對有對象的分頁會畫「種類: 檔名」）、左清單改用 app 預設寬 280 與它的空狀態文字、A 的按鈕改用 P07 的 secondary、A 圖示不再套 B 的 <code>margin-top</code>。</li>
 <li>HTML 格式：不對稱的標籤 0、沒關閉的標籤 0。</li>

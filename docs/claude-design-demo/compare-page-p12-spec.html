@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare Page Layout</title>
+<style>
+/* ---------- page chrome (--pg-*), not part of the spec ---------- */
+:root{--pg-bg:#f6f7f9;--pg-text:#1c2128;--pg-muted:#57606a;--pg-line:#dcdfe4;--pg-card:#ffffff;--pg-accent:#1f6ce0;--pg-code:#eef0f2}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--pg-bg:#0d1117;--pg-text:#e6edf3;--pg-muted:#9198a1;--pg-line:#30363d;--pg-card:#161b22;--pg-accent:#4c9bff;--pg-code:#21262d}}
+:root[data-theme="dark"]{--pg-bg:#0d1117;--pg-text:#e6edf3;--pg-muted:#9198a1;--pg-line:#30363d;--pg-card:#161b22;--pg-accent:#4c9bff;--pg-code:#21262d}
+body{margin:0;background:var(--pg-bg);color:var(--pg-text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:36px 0 8px;padding-top:8px;border-top:1px solid var(--pg-line)}h3{font-size:14.5px;margin:20px 0 6px}
+p,li{color:var(--pg-text)}.muted{color:var(--pg-muted)}
+code{font:12.5px "JetBrains Mono","SF Mono",Consolas,monospace;background:var(--pg-code);padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
+th,td{border:1px solid var(--pg-line);padding:5px 7px;text-align:left;vertical-align:top}
+th{background:var(--pg-card)}
+.scroll{overflow-x:auto}
+.card{background:var(--pg-card);border:1px solid var(--pg-line);border-radius:8px;padding:12px 14px;margin:10px 0}
+.flag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 6px;border-radius:4px;border:1px solid var(--pg-line)}
+.toggle{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.toggle button{font:inherit;font-size:12.5px;padding:3px 10px;border:1px solid var(--pg-line);border-radius:6px;background:var(--pg-card);color:var(--pg-text);cursor:pointer}
+.toggle button[aria-pressed="true"]{border-color:var(--pg-accent);color:var(--pg-accent)}
+.pair{display:grid;grid-template-columns:1fr;gap:18px}
+@media (min-width:900px){.pair{grid-template-columns:1fr 1fr}}
+.cap{font-size:12.5px;color:var(--pg-muted);margin:4px 0 0}
+
+/* ---------- mockup tokens (--gbm-*), defined on .stage only ---------- */
+.stage{border-radius:8px;padding:14px;background:var(--gbm-surface-app); /* radius/padding: page chrome, not spec */
+  --gbm-font-ui:"Inter",-apple-system,"Segoe UI",sans-serif; /* [TOK] typography.css --font-ui */
+  --gbm-text-xs:11px;      /* [KIT] --text-xs */
+  --gbm-text-sm:12.5px;    /* [KIT] --text-sm */
+  --gbm-radius-sm:4px;     /* [KIT] --radius-sm */
+  --gbm-radius-md:6px;     /* [KIT] --radius-md */
+  --gbm-radius-lg:10px;    /* [KIT] --radius-lg */
+  --gbm-space-2:8px;       /* [KIT] --space-2 */
+  --gbm-space-4:16px;      /* [KIT] --space-4 */
+  --gbm-font-mono:"JetBrains Mono","SF Mono",Consolas,monospace; /* [TOK] --font-mono */
+}
+/* [TOK] docs/design/tokens-reference.md colors.css, verbatim per palette */
+.stage[data-pal="neutral-professional"]{--gbm-surface-app:#f7f8f9;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#eef0f2;--gbm-border-subtle:#dfe3e7;--gbm-border-default:#c3cad1;--gbm-text-primary:#171b1f;--gbm-text-secondary:#4f5966;--gbm-text-tertiary:#6b7684;--gbm-accent:#2f81f7;--gbm-diff-del-bg:#fbeaea;--gbm-diff-del-text:#a32e2e;--gbm-surface-selected:#eaf1fe;--gbm-diff-add-bg:#e6f6ec;--gbm-diff-add-text:#136c37;--gbm-surface-hover:#eef0f2;--gbm-accent-subtle:#eaf1fe;--gbm-text-on-accent:#ffffff;--gbm-surface-overlay:#ffffff;--gbm-border-focus:#2f81f7;--gbm-shadow-lg:0 12px 32px rgba(0,0,0,.18)}
+.stage[data-pal="dark-technical"]{--gbm-surface-app:#0d1117;--gbm-surface-panel:#0d1117;--gbm-surface-panel-raised:#161b22;--gbm-surface-sunken:#010409;--gbm-border-subtle:#21262d;--gbm-border-default:#30363d;--gbm-text-primary:#e6edf3;--gbm-text-secondary:#9198a1;--gbm-text-tertiary:#6e7681;--gbm-accent:#2f81f7;--gbm-diff-del-bg:#3a1414;--gbm-diff-del-text:#ff9b93;--gbm-surface-selected:#0d2a4d;--gbm-diff-add-bg:#0f2e1a;--gbm-diff-add-text:#7ee2a8;--gbm-surface-hover:#161b22;--gbm-accent-subtle:#0d2a4d;--gbm-text-on-accent:#ffffff;--gbm-surface-overlay:#1c2128;--gbm-border-focus:#2f81f7;--gbm-shadow-lg:0 16px 40px rgba(0,0,0,.6)}
+.stage[data-pal="light-ide"]{--gbm-surface-app:#ffffff;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#f5f6f8;--gbm-border-subtle:#eaecef;--gbm-border-default:#dcdfe4;--gbm-text-primary:#1c2128;--gbm-text-secondary:#57606a;--gbm-text-tertiary:#8b949e;--gbm-accent:#2f81f7;--gbm-diff-del-bg:#ffebe9;--gbm-diff-del-text:#82241f;--gbm-surface-selected:#e4edfd;--gbm-diff-add-bg:#e9fbee;--gbm-diff-add-text:#116329;--gbm-surface-hover:#f0f2f5;--gbm-accent-subtle:#eaf1fe;--gbm-text-on-accent:#ffffff;--gbm-surface-overlay:#ffffff;--gbm-border-focus:#2f81f7;--gbm-shadow-lg:0 12px 32px rgba(0,0,0,.18)}
+
+/* GbmPanelTabShell frame — P19 mock */
+.stage *{box-sizing:border-box} /* [KIT] *{box-sizing:border-box} */
+.gbm-panel-tab-shell{position:relative;background:var(--gbm-surface-panel);border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-lg);overflow:hidden;font-family:var(--gbm-font-ui);color:var(--gbm-text-primary)} /* [P19] .mock */
+.gbm-tab-row{display:flex;align-items:center;gap:2px;height:30px;padding:0 8px;background:var(--gbm-surface-sunken);border-bottom:1px solid var(--gbm-border-subtle)} /* [P19] tab row */
+.gbm-tab-row span{font-size:11px;color:var(--gbm-text-tertiary);padding:0 9px} /* [P19] inactive tab */
+.gbm-tab-row .on{display:inline-flex;align-items:center;height:30px;color:var(--gbm-text-primary);border-bottom:2px solid var(--gbm-accent);box-sizing:border-box} /* [P19] active tab */
+.panel-toolbar{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;background:var(--gbm-surface-panel-raised);border-bottom:1px solid var(--gbm-border-subtle)} /* [P19] .mkbar height:34px;gap:7px */
+.gbm-btn{font-family:var(--gbm-font-ui);font-weight:500;border-radius:var(--gbm-radius-md);display:inline-flex;align-items:center;border:1px solid transparent;white-space:nowrap;cursor:pointer} /* [KIT] .gbm-btn */
+.gbm-btn-sm{height:24px;font-size:var(--gbm-text-xs);padding:0 var(--gbm-space-2)} /* [KIT] .gbm-btn-sm */
+.gbm-btn-ghost{background:transparent;color:var(--gbm-text-secondary)} /* [KIT] .gbm-btn-ghost */
+.gbm-btn[disabled]{opacity:.45;cursor:not-allowed} /* [KIT] tokens-reference.md:105; disabled per [APP] compare_page.dart:270-273 when right is Working Copy */
+.cols{display:flex;height:150px} /* height: drawing only, not a spec value */
+.mkpane{background:var(--gbm-surface-panel);min-width:0;overflow:hidden} /* [P19] .mkpane */
+.mkpane.list{width:280px;display:flex;flex-direction:column} /* [APP] tokens.dart splitterPanelList defaultExtent 280 (P19 rule 3 floor 220; mock draws 300) */
+.panel-empty-list{flex:1;display:flex;align-items:center;justify-content:center;font-size:var(--gbm-text-sm);color:var(--gbm-text-tertiary)} /* [APP] panel_widgets.dart PanelEmptyList: textSm, textTertiary, centred */
+.split-v{width:5px;background:var(--gbm-border-subtle);flex-shrink:0} /* [KIT] .split-v; P19 mock separates the panes with it */
+.mkpane.detail{flex:1;display:flex;align-items:center;justify-content:center;font-size:var(--gbm-text-sm);color:var(--gbm-text-tertiary)} /* [APP] gbm_panel_tab_shell.dart emptyDetailMessage: textSm, textTertiary */
+.mklbl{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--gbm-text-tertiary);padding:6px 10px;border-bottom:1px solid var(--gbm-border-subtle);white-space:nowrap} /* [P19] .mklbl */
+.panel-status-bar{display:flex;align-items:center;gap:8px;height:24px;padding:0 10px;border-top:1px solid var(--gbm-border-subtle);background:var(--gbm-surface-panel-raised);font-size:10.5px;color:var(--gbm-text-tertiary)} /* [P19] status bar */
+
+/* Candidate A — GbmWarningBanner = .gbm-banner + .gbm-banner-warning, in the shell's banner slot */
+.gbm-warning-banner{display:flex;align-items:center;gap:var(--gbm-space-2);padding:var(--gbm-space-2) var(--gbm-space-4);font-size:var(--gbm-text-sm);border-bottom:1px solid var(--gbm-border-subtle);background:var(--gbm-diff-del-bg);color:var(--gbm-diff-del-text)} /* [KIT] .gbm-banner(-warning); gap 8 = [P07] mock gap:8px = [APP] (kit says space-3); 12.5 = [KIT]/[APP] ([P07] mock overrides 11px) */
+.gbm-warning-banner .msg{flex:1;min-width:0} /* [P07] <span style="flex:1">; min-width:0 glue */
+.gbm-warning-banner .msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* one line: INFERRED */
+.gbm-btn-secondary{background:var(--gbm-surface-panel-raised);border-color:var(--gbm-border-default);color:var(--gbm-text-primary)} /* [KIT] .gbm-btn-secondary; in-banner button = [P07] */
+
+/* Candidate B — P19 callout 5: sunken note */
+.panel-note{display:flex;gap:8px;padding:9px 10px;margin:8px 10px;background:var(--gbm-surface-sunken);border:1px solid var(--gbm-border-subtle);border-radius:var(--gbm-radius-lg)} /* [P19] callout 5; margin 8/10 INFERRED */
+.panel-note .txt{font-size:10.5px;color:var(--gbm-text-secondary);line-height:1.6} /* [P19] callout 5 */
+.panel-note .txt{flex:1;min-width:0} /* INFERRED: lets the button sit at the end */
+.panel-note .gbm-btn{align-self:center} /* INFERRED: button in callout 5 has no source */
+.ico{flex:none;display:inline-block} /* glue */
+.panel-note .ico{margin-top:1px} /* [P19] margin-top:1px */
+
+/* Compare page — P12 mock */
+.cmp-toolbar{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;background:var(--gbm-surface-panel-raised);border-bottom:1px solid var(--gbm-border-subtle);font-size:11.5px;color:var(--gbm-text-secondary)} /* [P12] .mkbar + height:34px;gap:7px */
+.cmp-title{font-size:11.5px;font-weight:600} /* [P12]; colour inherits .mkbar text-secondary */
+.cmp-ref{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;padding:3px 8px;border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-md)} /* [P12] ref chip; colour inherits .mkbar text-secondary */
+.cmp-dim{font-size:10.5px;color:var(--gbm-text-tertiary)} /* [P12] → · two-dot */
+.cmp-on{font-size:10.5px;color:var(--gbm-accent)} /* [P12] three-dot */
+.cmp-fill{flex:1} /* [P12] <span style="flex:1"> */
+.cmp-cols{display:flex;height:180px} /* [P12] display:flex; height: drawing only (mock 260) */
+.cmp-commits{width:236px;display:flex;flex-direction:column} /* [P12] */
+.cmp-files{width:210px;display:flex;flex-direction:column} /* [P12] */
+.cmp-diff{flex:1;display:flex;flex-direction:column;min-width:0} /* [P12] */
+.cmp-rows{padding:5px;display:flex;flex-direction:column;gap:1px} /* [P12] */
+.gbm-row{display:flex;align-items:center;gap:8px;height:25px;padding:0 12px;border-radius:4px;font-size:10.5px;color:var(--gbm-text-primary)} /* [KIT] .gbm-row gap space-2, pad 0/space-3, radius-sm; [P12] height:25px;font-size:10.5px; colour = [KIT] body text-primary */
+.gbm-row.commit{gap:7px} /* [P12] commit rows gap:7px (file rows keep the kit gap) */
+.gbm-row.selected{background:var(--gbm-surface-selected)} /* [KIT] */
+.gbm-row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* [P12] */
+.sha{font-family:var(--gbm-font-mono);font-size:9.5px;color:var(--gbm-text-tertiary)} /* [P12] .gbm-mono 9.5px */
+.gbm-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:10.5px;font-weight:600;font-family:var(--gbm-font-mono)} /* [KIT] .gbm-badge */
+.gbm-badge-added{background:var(--gbm-diff-add-bg);color:var(--gbm-diff-add-text)} /* [KIT] */
+.gbm-badge-removed{background:var(--gbm-diff-del-bg);color:var(--gbm-diff-del-text)} /* [KIT] */
+.cmp-stage{overflow-x:auto} /* page chrome: lets the 456px of fixed panes and splitters scroll on a phone */
+.cmp-stage .panel-status-bar{gap:9px} /* [P12] status bar gap:9px */
+.cmp-stage .gbm-panel-tab-shell{min-width:640px} /* page chrome, not spec */
+
+/* History page — P2 mock */
+.split-h{height:5px;background:var(--gbm-border-subtle);flex-shrink:0} /* [KIT] .split-h */
+.his-cols{display:flex;height:300px} /* [P2] display:flex; height: drawing only (mock 412) */
+.his-main{flex:1;display:flex;flex-direction:column;min-width:0} /* [P2] */
+.his-list{flex:1;padding:4px 0;overflow:hidden} /* [P2] */
+.his-detail{height:126px;display:flex;flex-direction:column;background:var(--gbm-surface-panel)} /* [P2] height:126px */
+.his-detail .mklbl{background:var(--gbm-surface-sunken)} /* [P2] Commit detail mklbl background:var(--surface-sunken) */
+.his-detail-body{padding:9px 12px;display:flex;flex-direction:column;gap:5px;overflow:hidden} /* [P2] */
+.his-subject{font-size:12.5px;font-weight:600} /* [P2] */
+.his-body{font-family:var(--gbm-font-mono);font-size:10.5px;color:var(--gbm-text-secondary);line-height:1.7;white-space:pre-wrap} /* [P2] */
+.his-meta{display:flex;gap:12px;font-size:10px;color:var(--gbm-text-tertiary);margin-top:2px} /* [P2] */
+.his-files{width:186px;display:flex;flex-direction:column} /* [P2] */
+.his-file-rows{padding:6px;display:flex;flex-direction:column;gap:2px} /* [P2] */
+.his-file-rows .gbm-row{height:24px} /* [P2] */
+.his-row{height:26px;gap:6px;padding:0 8px 0 2px} /* [P2] gbm-row style="height:26px;gap:6px;padding:0 8px 0 2px" */
+.his-meta .gbm-mono{font-family:var(--gbm-font-mono)} /* [P2] <span class="gbm-mono">, inherits 10px */
+.his-empty{flex:1;display:flex;align-items:center;justify-content:center;font-size:var(--gbm-text-sm);color:var(--gbm-text-tertiary)} /* [APP] commit_detail_panel.dart / changed_files_panel.dart centred text; style INFERRED to match PanelEmptyList */
+.his-stage .gbm-panel-tab-shell{min-width:640px} /* page chrome, not spec */
+/* P19 detail column — manage-worktrees mock */
+.p19-detail{padding:12px 14px} /* [P19] padding:12px 14px */
+.p19-fields{display:grid;grid-template-columns:78px 1fr;gap:7px 10px;font-size:11px} /* [P19] */
+.p19-fields .k{color:var(--gbm-text-tertiary)} /* [P19] */
+.p19-fields .v{color:var(--gbm-text-primary)} /* [P19] */
+.p19-fields .mono{font-family:var(--gbm-font-mono)} /* [P19] .gbm-mono */
+.p19-fields .fail{color:var(--gbm-diff-del-text)} /* INFERRED: failure value colour = the banner's text token */
+
+/* S3a-0 additions */
+.drag{cursor:col-resize} /* [KIT] .split-v cursor:col-resize */
+.note-inline{font-size:10.5px;color:var(--gbm-text-tertiary);padding:8px 12px} /* INFERRED */
+.gbm-row.commit:hover{background:var(--gbm-surface-hover)} /* [KIT] .gbm-row:hover surface-hover; ruling 2026-11-22 (a): no .selected state on commit rows */
+/* Ref picker — ruling 2026-11-22 「(2)」: mock chip closed, searchable input open */
+.ref-chip .ico{display:block} /* [P12] lucideIcon style display:block;flexShrink:0 */
+.gbm-input{font-family:var(--gbm-font-ui);font-size:var(--gbm-text-sm);height:30px;padding:0 12px;border-radius:var(--gbm-radius-md);border:1px solid var(--gbm-border-default);background:var(--gbm-surface-panel);color:var(--gbm-text-primary)} /* [KIT] .gbm-input */
+.gbm-input.focus{border-color:var(--gbm-border-focus);box-shadow:0 0 0 3px var(--gbm-accent-subtle)} /* [KIT] .gbm-input:focus, --shadow-focus */
+.ref-input{display:inline-flex;align-items:center;gap:5px;width:180px} /* gap = [P12] chip gap; flex = glue; width INFERRED (§6) */
+.caret{width:1px;height:14px;background:var(--gbm-text-primary)} /* INFERRED: drawn text caret */
+.gbm-menu{background:var(--gbm-surface-overlay);border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-md);box-shadow:var(--gbm-shadow-lg);padding:4px;min-width:220px;font-size:var(--gbm-text-sm)} /* [KIT] .gbm-menu */
+.gbm-menu-item{padding:6px 10px;border-radius:var(--gbm-radius-sm);color:var(--gbm-text-primary);display:flex;align-items:center;gap:8px} /* [KIT] .gbm-menu-item; flex + gap 8 INFERRED (§6) */
+.gbm-menu-item.hover{background:var(--gbm-accent);color:var(--gbm-text-on-accent)} /* [KIT] .gbm-menu-item:hover */
+.ref-menu{position:absolute;top:34px;left:112px} /* INFERRED: anchored under the left input (§6) */
+/* Diff pane titlebar — the Working Copy's, reused (ruling 2026-11-22) */
+.gbm-diff-header-bar{display:flex;align-items:center;height:38px;padding:0 12px;background:var(--gbm-surface-panel-raised);border-bottom:1px solid var(--gbm-border-default)} /* [APP] gbm_diff_header_bar.dart:31-35 height 38, h-pad space3, surfacePanelRaised, bottom borderDefault */
+.gbm-diff-header-bar .path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--gbm-font-mono);font-size:var(--gbm-text-sm);color:var(--gbm-text-primary)} /* [APP] gbm_diff_header_bar.dart:45-53 Expanded + ellipsis, fontMono, textSm, textPrimary; nowrap + min-width:0 = glue (§6) */
+.gbm-diff-header-bar .gap{width:8px;flex:none} /* [APP] working_copy_diff_pane.dart SizedBox(width: GbmSpacing.space2) */
+.gbm-iconbtn{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--gbm-radius-md);color:var(--gbm-text-secondary)} /* [APP] gbm_icon_button.dart:29-57 28x28, radiusMd, textSecondary; flex/centering = glue */
+.gbm-iconbtn.active{background:var(--gbm-accent-subtle);color:var(--gbm-accent)} /* [APP] gbm_icon_button.dart:42,52 active → accentSubtle / accent */
+.gbm-seg{display:inline-flex;flex:none;padding:1px;border:1px solid var(--gbm-border-default);border-radius:4px} /* [APP] gbm_segmented_control.dart:55-58 padding 1, borderDefault, radiusSm */
+.gbm-seg .opt{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:2px;font-size:var(--gbm-text-xs);color:var(--gbm-text-tertiary)} /* [APP] gbm_segmented_control.dart:101-126 pad 6/2 with label, radius 2, gap 4, textXs, textTertiary */
+.gbm-seg .opt+.opt{margin-left:2px} /* [APP] gbm_segmented_control.dart:64 if (i > 0) SizedBox(width: 2) */
+.gbm-seg .opt.on{background:var(--gbm-accent);color:var(--gbm-text-on-accent);font-weight:700} /* [APP] gbm_segmented_control.dart:91,111,127 active → accent / textOnAccent / bold */
+.diff-body{flex:1;font-size:10.5px;color:var(--gbm-text-tertiary);padding:8px 12px} /* INFERRED placeholder, like .note-inline */
+.ro{flex:none; /* glue */ font-size:var(--gbm-text-xs);color:var(--gbm-text-tertiary)} /* text [P12] mock「Diff — 唯讀」; size/colour INFERRED = segmented inactive label (§6) */
+.app-picker{flex:1} /* sketch of CompareRefPicker inside Expanded (compare_page.dart:258,280); look INFERRED (§6) */
+.app-swap{font-size:14px;color:var(--gbm-text-secondary)} /* sketch of the app's Icons.swap_horiz, colour [APP] compare_page.dart:271 textSecondary; glyph/size INFERRED */
+.his-diff{height:160px;display:flex;flex-direction:column;background:var(--gbm-surface-panel)} /* height: drawing only; flex column = glue; background INFERRED (§6) */
+</style>
+</head>
+<body>
+<main>
+<h1>Compare 頁對齊 P12（S3a-0）</h1>
+<p class="muted">R-B S3a 的前置 · 分支 <code>fix/read-failure-states-s3</code> · 2026-11-18 · v4 2026-11-22：已核可（「可以，i 一起做」）。CSS 數值沿用 read-failure-states-spec.html 2b 節（已過 spec-auditor），出處標在 CSS 註解。</p>
+
+<h2>1. spec 怎麼說</h2>
+<table>
+<tr><th>出處</th><th>原文</th></tr>
+<tr><td>P12 CHANGEVIEWS</td><td>結果是唯讀的三段式：commits、files、diff。</td></tr>
+<tr><td>P12 COMPARES · Branch ↔ Branch</td><td>commits 分兩欄（只在左 / 只在右），files 為合併後的差異。常用於 merge 前預覽。</td></tr>
+<tr><td>P12 共通規則</td><td>方向固定「左是基準、右是新的」，Swap 一鍵對調。……預設 three-dot 並在 status 列寫出 merge base 的 hash。</td></tr>
+<tr><td>P12 共通規則</td><td>可同時存在多個並各自記憶捲動位置</td></tr>
+<tr><td>P2「自己的 commit 要看得出來」</td><td>Author 欄位比對 Preferences 的 user.email……此規則同樣套用到 Commit detail 面板與 Compare 分頁的 commits 欄。</td></tr>
+<tr><td>P12 mock</td><td>工具列（34px）→ <code>Commits · 18</code>（236px）｜<code>Files · 12</code>（210px）｜<code>Diff — 唯讀</code>（其餘），三格之間是 <code>.split-v</code>（kit：<code>cursor:col-resize</code>）→ 狀態列 <code>merge base 7c3d9e2 · 18 commits · 12 files · +420 −86</code></td></tr>
+<tr><td>P9 SPLITTERS</td><td>（摘要，非逐字）列出的 id 是 main.sidebar、main.detail、main.files、wc.columns、wc.diff、main.log、cw.files、cw.panes，沒有 Compare 的</td></tr>
+</table>
+
+<h2>2. 目前的 app 與 P12 的差距</h2>
+<p class="muted">讀 <code>compare_page.dart</code> 得到的，不是實機觀察。</p>
+<table>
+<tr><th>#</th><th>項目</th><th>P12</th><th>app 現況</th><th>裁定</th></tr>
+<tr><td>a</td><td>commits 欄</td><td>有</td><td>沒有。native 已送 <code>commits</code>（每筆帶 <code>onRightOnly</code>），Dart 解析成 <code>CompareResult.commits</code>，<code>lib/</code> 沒有任何讀取端</td><td>做；改成 <code>L..R</code> oid + 共用 meta（第 3 節）</td></tr>
+<tr><td>b</td><td>格與格之間可拖</td><td><code>.split-v</code></td><td><code>SizedBox(width: 260)</code> 寫死（:371、:402）</td><td>✓</td></tr>
+<tr><td>c</td><td>merge base 的位置</td><td>狀態列（24px）</td><td>工具列下方一行字 <code>Merge base: xxxxxxxx</code></td><td>做（「ok 做」）</td></tr>
+<tr><td>d</td><td>工具列標題</td><td>git-compare 圖示 + 「Compare」</td><td>沒有</td><td>做（「ok 做」）</td></tr>
+<tr><td>e</td><td>Swap</td><td>文字按鈕 <code>gbm-btn-ghost gbm-btn-sm</code></td><td>圖示按鈕 <code>Icons.swap_horiz</code></td><td>做（「ok 做」）</td></tr>
+<tr><td>f</td><td>files 欄預設寬</td><td>210</td><td>260</td><td>做（「ok 做」）</td></tr>
+<tr><td>h</td><td>merge base 的 hash 長度</td><td>7 字元（<code>7c3d9e2</code>）</td><td>8 字元（:333）</td><td>做（「ok 做」）</td></tr>
+<tr><td>i</td><td>two-dot／three-dot 切換</td><td>文字 <code>two-dot · three-dot</code>，選中的是 accent 色</td><td>Material <code>SegmentedButton</code>，字是 <code>...</code>／<code>..</code>（:495-502）</td><td>做（「i 一起做」）</td></tr>
+<tr><td>g</td><td>conformance matrix P12 CHANGEVIEWS 4</td><td>—</td><td>寫「符合：ref pickers / file list / diff pane, all present」，漏了 commits，要就地更正</td><td></td></tr>
+</table>
+<p class="muted">另外兩項 app 已有、P12 mock 沒畫，我建議<b>保留</b>：Files 標題右側的 List／Tree 切換（P03 第 10 項：同一個設定套用到「Compare 的 Files」）；和 working copy 比較時每個檔案的 checkout 鈕與確認 dialog（P12：「唯一例外是與 working copy 比較時可逐檔 checkout」）。上面的圖沒畫這兩個控制項，不代表要拿掉。</p>
+
+<div class="toggle" role="group" aria-label="palette">
+<button type="button" data-p="neutral-professional" aria-pressed="true">neutral-professional</button>
+<button type="button" data-p="dark-technical" aria-pressed="false">dark-technical</button>
+<button type="button" data-p="light-ide" aria-pressed="false">light-ide</button>
+</div>
+
+<h2>3. commits 欄（已裁定：K-mock，一格）</h2>
+<p>裁定：「應該是比分支沒有的commit。不會包含我這邊多出來的commit」→ 只列 <code>L..R</code>（右邊有、左邊沒有）。左邊預設是目前分支（<code>workspace_screen.dart:1549</code>）。現在 native 跑的是 <code>git log --left-right L...R</code>（<code>CompareOps.cpp:74</code>），兩邊都列，要改。files 不動：three-dot 本來就是 merge-base → R。</p>
+<p>資料來源（裁定：「commit 看能不能跟 history 資料共用」）：native 只回 <code>git rev-list L..R</code> 的 oid；每列的標題從共用的 <code>commitMetaCache</code> 拿，只要畫到的列，與 History、reflog、bisect 同一條 <code>requestCommitMeta</code>。實測見第 7 節。</p>
+<p>列前不畫 lane 點（裁定：「(ii)」）。點一下只有 hover／按壓回饋，不留選取、不連動 files／diff（裁定：「(a)」）。</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="cmp-title">Compare</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></svg>v0.5.0<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="cmp-dim">→</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>main<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div><div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="ro">唯讀</span><span class="gap"></span><span class="gbm-iconbtn" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（unified：<code>DiffPage</code>；內容照現有元件，不在這次範圍）</div></div></div><div class="panel-status-bar"><span>merge base 7c3d9e2 · 3 commits · 2 files · +12 −8</span></div></div></div>
+<p class="cap">K-prose（兩欄「只在左／只在右」）未採用，示意已移除；v1 的畫法留在 artifact 歷史版本。</p>
+
+<h2>4. 和 working copy 比較時（已裁定：一樣有 commits 欄）</h2>
+<p>裁定：「要有 commits 欄，這裡不需要特製」。同一條規則：左邊 ref、右邊 working copy（HEAD），commits = <code>ref..HEAD</code>。native 的 WC 回覆現在只有 <code>{ref, diff}</code>，要加 oid 清單。</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="cmp-title">Compare</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>main<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="cmp-dim">→</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>Working Copy<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button" disabled title="Working Copy is always the right side: git compares a commit against the live work tree, so there is no reverse direction to swap into.">Swap</button></div><div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="gbm-iconbtn" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（unified：<code>DiffPage</code>；內容照現有元件，不在這次範圍）</div></div></div><div class="panel-status-bar"><span>3 commits · 2 files · +12 −8</span></div></div></div>
+<p class="cap">工具列不畫 two-dot／three-dot、狀態列不寫 merge base：照 app 現況（<code>compare_page.dart:288</code> 只在非 WC 時畫），列在第 6 節。</p>
+
+<h2>5. diff 窗格：補上 Working Copy 的 [2 file | unified] + Full file（S3-dv）</h2>
+<p>裁定：「history 跟compare 要補齊 working copy 的 [2 file | unified] + Full file ，然後一樣行對齊」「應該不用卡片樣式」；設定：Full file 三頁共用 <code>fullFileViewEnabled</code>，2 file／unified 由 History 與 Compare 共用、Working Copy 自己一份（「設定照你建議」）。</p>
+<p>標題列就是 Working Copy 的那一條（<code>GbmDiffHeaderBar</code> + <code>GbmIconButton</code> Full file + <code>GbmSegmentedControl</code>），去掉 WC 才有的「N 未暫存 · M 已暫存」。2 file 用現有的 <code>SideBySideDiffView</code>（<code>pairHunkForSideBySide</code> 逐行配對，空白格撐到與對面同高），unified 用 <code>DiffPage</code>；都不是卡片。</p>
+<h3>Compare · 2 file，Full file 開</h3>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="cmp-title">Compare</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></svg>v0.5.0<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="cmp-dim">→</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>main<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div><div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="t">Add askpass helper</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="t">Side-by-side conflict view</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row selected"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div><div class="split-v drag"></div><div class="mkpane cmp-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="ro">唯讀</span><span class="gap"></span><span class="gbm-iconbtn active" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（2 file：<code>SideBySideDiffView</code>，變更前｜變更後逐行配對；Full file 開：整個檔案一個 hunk；內容照現有元件，不在這次範圍）</div></div></div><div class="panel-status-bar"><span>merge base 7c3d9e2 · 3 commits · 2 files · +12 −8</span></div></div></div>
+<h3>History · Commit detail 窗格選了檔案時（P2 的 8），unified</h3>
+<div class="stage his-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="his-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="gbm-iconbtn" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（unified：<code>DiffPage</code>；內容照現有元件，不在這次範圍）</div></div></div></div>
+<p class="cap">History 現在的按鈕字是 <code>side by side</code>（<code>commit_detail_panel.dart:212</code>），改成 WC 的 <code>2 file</code>。Full file 需要 native 的 commit file diff、compare file diff、WC 比較三條讀取帶全檔參數（<code>DiffOptions::fullFile()</code>，<code>DiffService.h:62</code>）；超過偏好「全檔檢視最多」（<code>fullFileViewMaxLines</code>）時按鈕停用，tooltip「File too large for full view」，照 WC。</p>
+<h3>5a. 方向：雙向箭頭改成單向（你提出的）</h3>
+<p>commits 只列 <code>L..R</code> 之後，比較有方向：左是基準、右是新的（P12 共通規則：「方向固定「左是基準、右是新的」，Swap 一鍵對調」）。app 現在兩個 ref 之間放的是雙向箭頭圖示按鈕（<code>Icons.swap_horiz</code>，<code>compare_page.dart:271</code>），看起來像「兩邊對等」。改成 P12 mock 的 <code>→</code> + 文字 <code>Swap</code>（就是第 2 節的 e）。</p>
+<p class="cap">現在的 app（示意）：</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><span class="cmp-ref app-picker">v0.5.0 ▾</span><span class="app-swap" title="Swap">⇄</span><span class="cmp-ref app-picker">main ▾</span><span class="gbm-seg"><span class="opt on">...</span><span class="opt">..</span></span></div></div></div>
+<p class="cap">改成（已裁定「(2)」：平常是 mock 的 chip，點下去變成可搜尋的輸入框）：</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="cmp-title">Compare</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></svg>v0.5.0<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="cmp-dim">→</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>main<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div></div></div>
+<p class="cap">收起：chip 照 P12 mock 逐字——類型圖示 12px + 名稱 + chevron-down 12px，<code>gap:5px; font-size:10.5px; padding:3px 8px; border:1px solid --border-default; radius-md</code>。圖示依類型：tag／git-branch／inbox（stash）是 spec 的 <code>icTag</code>／<code>icBranch</code>／<code>icStash</code>；spec 沒有替 commit 與 Working Copy 這兩種 ref 指定圖示（bundle 裡的 <code>pencil</code>、<code>git-commit-horizontal</code> 用在別處，第 6 節）。</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="cmp-toolbar"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="cmp-title">Compare</span><span class="gbm-input ref-input focus"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>v0.5</span><span class="caret"></span></span><span class="cmp-dim">→</span><span class="cmp-ref ref-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>main<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gbm-text-tertiary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><button class="gbm-btn gbm-btn-sm gbm-btn-ghost" type="button">Swap</button><span class="cmp-fill"></span><span class="cmp-dim">two-dot</span><span class="cmp-dim">·</span><span class="cmp-on">three-dot</span></div><div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div></div><div class="split-v drag"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div></div><div class="split-v drag"></div><div class="mkpane cmp-diff"></div></div><div class="gbm-menu ref-menu"><div class="gbm-menu-item"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span>release/v0.5</span></div><div class="gbm-menu-item hover"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></svg><span>v0.5.0</span></div><div class="gbm-menu-item"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/></svg><span>v0.5.1</span></div><div class="gbm-menu-item"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span>stash@{0}: wip on v0.5</span></div></div></div></div>
+<p class="cap">點開：chip 原地換成 <code>.gbm-input</code>（kit：30px、radius-md、focus 時 <code>--border-focus</code> + <code>--shadow-focus</code>），游標在裡面；下面是 <code>.gbm-menu</code>（kit：<code>--surface-overlay</code>、<code>--shadow-lg</code>、padding 4、min-width 220），每列一個 <code>.gbm-menu-item</code>，hover 是 accent 填色（kit）。照 app 現在的 <code>CompareRefPicker</code>：打字即篩選、↑↓ 選、Enter 選中；Enter 時沒選清單項目就把輸入的文字當成 revision（<code>HEAD~3</code>、oid）。<b>新的行為</b>（因為 app 現在沒有 chip 狀態，第 6 節）：點開時文字全選、Esc 或點外面收回 chip 且不改值。清單順序照 app：Working Copy（只有右邊有）→ branch → remote branch → tag → stash（<code>compare_page.dart:60-86</code>）。左邊的清單沒有 Working Copy（<code>compare_page.dart:240-244</code>）。</p>
+<h3>5b. 「唯讀」補回來（已裁定：「5b補回來」）</h3>
+<p>P12 原文：「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔 checkout 覆蓋」；mock 的 diff 窗格頭寫 <code>Diff — 唯讀</code>。方案 A：標題列保留路徑，在路徑與 Full file 之間加灰字「唯讀」；和 working copy 比較時不加。</p>
+<p class="cap">ref ↔ ref（branch／tag／commit／stash）：</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="his-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="ro">唯讀</span><span class="gap"></span><span class="gbm-iconbtn" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（diff 內容）</div></div></div></div>
+<p class="cap">ref → Working Copy（可逐檔 checkout，不是唯讀）：</p>
+<div class="stage cmp-stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="his-diff"><div class="gbm-diff-header-bar"><span class="path">src/graph/LaneAllocator.dart</span><span class="gap"></span><span class="gbm-iconbtn" title="Full file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="M12 3v6"/><path d="M9 6l3 3 3-3"/><path d="M12 21v-6"/><path d="M9 18l3-3 3 3"/></svg></span><span class="gap"></span><span class="gbm-seg"><span class="opt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg>2 file</span><span class="opt on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/></svg>unified</span></span></div><div class="diff-body">（diff 內容）</div></div></div></div>
+<p class="cap">第 3、5 節的 Compare 圖都已補上「唯讀」。History 的 diff 不加「唯讀」：spec 沒要求，P2 也沒畫。</p>
+
+<h2>5c. 其他已裁定</h2>
+<ul>
+<li>c–f、h 一起做（裁定：「ok 做」）。</li>
+<li>「自己的 commit」標色：wire 沒有 email，這輪不做，記成 drift。</li>
+<li>splitter：預設 commits 236、files 210，最小 140 借 <code>main.files</code>，所有 Compare 分頁共用一份寬度。</li>
+<li>Files 標題的 List／Tree 切換與 WC 逐檔 checkout 保留。</li>
+<li><code>docs/records/2026-10-04-two-column-switches.md</code> 的「Compare … render DiffPage unchanged」會被本裁定推翻，實作時就地劃線改寫。</li>
+</ul>
+
+<h2>6. Inferred（沒有出處）</h2>
+<ul>
+<li>第 4 節：WC 比較的工具列不畫 two-dot／three-dot、狀態列不寫 merge base（照 app 現況，<code>compare_page.dart:288</code>）；狀態列格式「3 commits · 2 files · +12 −8」照 P12 mock 去掉 merge base。</li>
+<li>第 5 節：History 與 Compare 的標題列沿用 WC 的 <code>_TitleBar</code>，不畫 WC 專屬的未暫存／已暫存計數；Full file 圖示 <code>Icons.expand</code>、<code>Icons.vertical_split</code>、<code>Icons.view_stream</code> 是 Material 圖示，SVG 為示意畫法。</li>
+<li><code>.diff-body</code>、<code>.note-inline</code> 只是佔位文字樣式；diff 內容沒畫。<code>.his-diff</code> 高度只為繪圖，底色 <code>surface-panel</code> 沿用 P2 Commit detail 的窗格底色推斷。</li>
+<li>第 5b 節：和 working copy 比較時標題列不加「唯讀」（P12 的例外句講的是逐檔 checkout，沒直接說標題）。「唯讀」字樣的位置（路徑與 Full file 之間）、字級 11、<code>text-tertiary</code>；History 不加。第 5a 節「現在的 app」工具列是示意，不是截圖（字形 ⇄、14px、下拉框畫成帶 ▾ 的 chip 是我畫的；右側 <code>...</code>／<code>..</code> 照 <code>compare_page.dart:497-498</code>，實際是 Material <code>SegmentedButton</code>）。</li>
+<li>標題列路徑單行省略（<code>nowrap</code>）：app 的 <code>Text</code> 沒設 <code>maxLines</code>，只設 ellipsis；圖上畫成單行。</li>
+<li>splitter 的最小寬、所有 Compare 分頁共用寬度（P9 沒有 Compare 的列）。</li>
+<li>示意資料：commit 標題、hash、檔名、計數與狀態列數字是我編的，配合畫出的列數。</li>
+<li>圖示 SVG 的 viewBox 24、stroke-width 2、圓角端點來自 spec 的 <code>lucideIcon()</code>（v3 找到了，原本列為讀不到，就地更正）；各圖示的路徑是我照 lucide 畫的，不是從 bundle 取出。commit（git-commit-horizontal）與 Working Copy（pencil）：spec 沒替這兩種 ref 指定圖示，bundle 裡這兩個圖示用在別處（<code>icPencil</code>、worktree 的警示），是我挑的；app 的 Working Copy 選項用 <code>Icons.edit_note</code>；檔案列圖示省略。</li>
+<li>5a 選擇器點開狀態：spec 沒畫。輸入框寬 180、輸入框裡的放大鏡（借 spec 的 <code>icSearch</code>）、清單錨點位置、清單列的圖示與間距 8、示意的 tag／branch／stash 名稱、游標，都是我畫的；hover 停在第二列只是示意。點開時文字全選、Esc／點外面收回 chip：app 目前是常駐輸入框，沒有這兩個行為，是 (2) 帶出來的新行為。開啟圖只畫工具列，三格的內容省略。</li>
+<li>檔案 badge 的 <code>+12</code>／<code>−8</code> 是示意數字。</li>
+<li>列文字色 <code>--text-primary</code>、外框字型與文字色、<code>.stage</code> 底色：P12 mock 沿用頁面預設，沒有明寫；沿用 read-failure-states-spec.html 的畫法。</li>
+<li>commits 列不畫 lane 點：偏離 P12 mock（mock 有 6px 點），依裁定「(ii)」。</li>
+</ul>
+<h2>7. 檢查結果</h2>
+<ul>
+<li>spec-auditor（2026-11-19）：60 個值，44 符合、1 不符（<code>Working copy</code> 大小寫，spec 與 app 都是 <code>Working Copy</code>）、8 無出處、7 正確列為推斷。不符與無出處的都已在本版修正或補進第 6 節；它另外找到的 hash 長度差距補成第 2 節的 h，List／Tree 切換與 WC checkout 補成第 2 節表下的說明。修正後未再跑第二輪。</li>
+<li>HTML 格式：不對稱 0、未關閉 0。Token：三套 palette 用到但未定義 0、未使用 0。（v1）</li>
+<li>共用 meta 的實測（本 repo，L 為 main 的第 1500 個 rev，1499 個 commit，中位數）：現在的 <code>git log --left-right L...R</code> 33.6 ms／203 KB；<code>git rev-list L..R</code> 12.0 ms／61 KB；一個畫面 40 列的 <code>cat-file --batch</code> 10.8 ms／39 KB；捲完 1499 列 32.6 ms／2.15 MB。Dart 每批合併 cache（5,000 筆）69 µs（<code>dart run</code> JIT）。</li>
+<li>v4（2026-11-22）spec-auditor 查 chip 選擇器與「唯讀」位置：56 個值，38 符合、0 不符、7 無出處、2 裁定、9 正確列為推斷。已修：<code>.ref-input</code> 的 flex 標 glue；commit／Working Copy 圖示的說法改寫（bundle 有這兩個圖示，但用在別處）；點開時全選、Esc 收回 chip 標成 (2) 帶出的新行為；放大鏡、開啟圖省略窗格內容補進第 6 節；清單順序改照 app。「唯讀」位置全部正確（ref↔ref 三張有、WC 兩張與 History 沒有）。未再跑下一輪。</li>
+<li>v3（2026-11-22）spec-auditor 只查 5a／5b：25 個值，16 符合、3 不符、2 無出處、4 正確列為推斷。已修：「現在的 app」示意改成下拉框 + <code>...</code>／<code>..</code>；WC 比較的 Swap 畫成停用（app <code>compare_page.dart:270-273</code>，tooltip 照 <code>kSwapBlockedTooltip</code>）；<code>.ro</code> 的 flex 標 glue；WC 不加「唯讀」補進第 6 節；第二個 5b 改成 5c。未再跑下一輪。</li>
+<li>v2（2026-11-22）spec-auditor：49 個值，31 符合、2 不符、3 無出處、5 裁定、8 正確列為推斷；散文引用 19 條，16 符合、1 行號偏一、2 未驗證。已修：分段鍵之間補 2px（<code>gbm_segmented_control.dart:64</code>）；3 條無出處標為 glue 或補進第 6 節；<code>:211</code>→<code>:212</code>；「Full file 最大行數」改成偏好原名「全檔檢視最多」；cfc50e91 以 <code>git show --stat</code> 確認改過 <code>compare_page.dart</code>（「Compare 選檔後…新增 GbmDiffHeaderBar」）。另一條不符「Diff — 唯讀」被標題列取代，列在第 5 節待你裁定。修正後未再跑第三輪。</li>
+</ul>
+</main>
+<script>
+document.querySelectorAll('.toggle button').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('.toggle button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
+    document.querySelectorAll('.stage').forEach(function(s){s.setAttribute('data-pal',b.getAttribute('data-p'))});
+  });
+});
+</script>
+</body>
+</html>

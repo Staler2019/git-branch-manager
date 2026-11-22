@@ -62,8 +62,8 @@ std::string toJson(const std::vector<BranchDeletionProbe>& probes);
 std::string toJson(const RemotePrunePreviewEntry& entry);
 std::string toJson(const std::vector<RemotePrunePreviewEntry>& entries);
 std::string toJson(const std::vector<DiffFile>& files);
-std::string toJson(const CompareCommitEntry& entry);
-std::string toJson(const std::vector<CompareCommitEntry>& entries);
+/// An array of hex oid strings -- the Compare tab's commit list.
+std::string toJson(const std::vector<ObjectId>& oids);
 std::string toJson(const OperationRecord& record);
 std::string toJson(const BlameResult& result);
 std::string toJson(const FileHistoryEntry& entry);

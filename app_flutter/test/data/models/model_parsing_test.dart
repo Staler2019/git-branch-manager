@@ -11,7 +11,6 @@ import 'package:gbm_flutter/data/models/blame_result.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/clean_entry.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
-import 'package:gbm_flutter/data/models/compare_commit_entry.dart';
 import 'package:gbm_flutter/data/models/file_history_entry.dart';
 import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/git_identity.dart';
@@ -585,23 +584,6 @@ void main() {
       expect(files.single.downloadedLocally, isFalse);
     },
   );
-
-  test('CompareCommitEntry.listFromJson decodes an array', () {
-    final List<dynamic> json = jsonDecode(
-      '[{"oid":"aa","onRightOnly":true,"authorName":"A","authorDate":1000,'
-      '"subject":"Feature commit"}]',
-    );
-    final List<CompareCommitEntry> entries = CompareCommitEntry.listFromJson(
-      json,
-    );
-
-    expect(entries, hasLength(1));
-    expect(entries.single.oid, 'aa');
-    expect(entries.single.onRightOnly, isTrue);
-    expect(entries.single.authorName, 'A');
-    expect(entries.single.authorDate, 1000);
-    expect(entries.single.subject, 'Feature commit');
-  });
 
   test('RemotePrunePreviewEntry.listFromJson decodes an array', () {
     final List<dynamic> json = jsonDecode(

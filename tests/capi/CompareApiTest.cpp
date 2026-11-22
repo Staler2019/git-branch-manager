@@ -122,12 +122,16 @@ protected:
         return GitCli::run(repo_, std::move(args));
     }
 
+    std::string oidOf(const std::string& revision) {
+        return GitCli::capture(repo_, {"rev-parse", revision}).firstLine();
+    }
+
     std::filesystem::path repo_;
     GbmSessionHandle session_ = nullptr;
     EventLog log_;
 };
 
-TEST_F(CompareApiTest, CompareRefsReportsMergeBaseCommitsAndFilesForBothBranches) {
+TEST_F(CompareApiTest, CompareRefsReportsMergeBaseRightOnlyCommitsAndFiles) {
     gbm_request_compare_refs(session_, "main", "feature", /*threeDot=*/1);
     ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_COMPARE_READY); }));
 
@@ -137,11 +141,14 @@ TEST_F(CompareApiTest, CompareRefsReportsMergeBaseCommitsAndFilesForBothBranches
     EXPECT_NE(payload.find("\"threeDot\":true"), std::string::npos) << payload;
     // A real merge base was found (both branches share the base commit).
     EXPECT_EQ(payload.find("\"mergeBase\":\"\""), std::string::npos) << payload;
-    // Both sides have a commit unique to them: "Main commit" (left-only,
-    // reachable from main but not feature) and "Feature commit"
-    // (right-only) -- the commits list covers both directions.
-    EXPECT_NE(payload.find("Main commit"), std::string::npos) << payload;
-    EXPECT_NE(payload.find("Feature commit"), std::string::npos) << payload;
+    // Both sides have a commit unique to them, but the list is `main..feature`
+    // only: "Feature commit" is what the right side would bring, "Main commit"
+    // is the left's own and stays out (user ruling, 「不會包含我這邊多出來的
+    // commit」). The wire carries oids; rows read their text from the shared
+    // commit-meta cache.
+    EXPECT_NE(payload.find("\"commits\":[\"" + oidOf("feature") + "\"]"), std::string::npos)
+        << payload;
+    EXPECT_EQ(payload.find(oidOf("main")), std::string::npos) << payload;
     // The files list, unlike commits, is one-directional by design: `git
     // diff main...feature` (three-dot) diffs the merge-base against
     // feature's tip only, the same semantics GitHub's PR-diff view uses --
@@ -228,6 +235,34 @@ TEST_F(CompareApiTest, CompareWithWorkingCopyReportsTheDiffAgainstTheLiveWorkTre
     const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
     EXPECT_NE(payload.find("\"ref\":\"main\""), std::string::npos) << payload;
     EXPECT_NE(payload.find("uncommitted change"), std::string::npos) << payload;
+}
+
+TEST_F(CompareApiTest, CompareWithWorkingCopyCarriesTheCommitsHeadHasSinceTheRef) {
+    // HEAD is main. `feature..HEAD` is "Main commit" alone; the reverse range
+    // would be "Feature commit".
+    gbm_request_compare_with_working_copy(session_, "feature");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    EXPECT_NE(payload.find("\"commits\":[\"" + oidOf("main") + "\"]"), std::string::npos)
+        << payload;
+}
+
+TEST_F(CompareApiTest, CompareWithWorkingCopyOnAnUnbornHeadHasNoCommits) {
+    // An orphan checkout leaves HEAD unborn while `main` still resolves, so
+    // the read gets past resolving the ref and meets the missing HEAD.
+    ASSERT_EQ(runGit({"checkout", "--quiet", "--orphan", "fresh"}), 0);
+
+    gbm_request_compare_with_working_copy(session_, "main");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY) ||
+               anyEventOfType(events, GBM_EVENT_ERROR_OCCURRED);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    EXPECT_NE(payload.find("\"commits\":[]"), std::string::npos) << payload;
 }
 
 TEST_F(CompareApiTest, CompareWithWorkingCopyReportsAnErrorWhenTheRefDoesNotResolve) {

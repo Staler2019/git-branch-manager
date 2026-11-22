@@ -20,7 +20,6 @@ RepoPaths testPaths() {
 }
 
 const std::string kMergeBaseOid(40, 'c');
-const std::string kLeftOnlyOid(40, 'a');
 const std::string kRightOnlyOid(40, 'b');
 
 TEST(CompareStore, ThreeDotCompareReturnsMergeBaseCommitsAndFiles) {
@@ -31,11 +30,13 @@ TEST(CompareStore, ThreeDotCompareReturnsMergeBaseCommitsAndFiles) {
     mergeBaseResponse.out = kMergeBaseOid + "\n";
     runner.whenArgsContain({"merge-base", "main", "feature"}, mergeBaseResponse);
 
-    FakeProcessRunner::Response logResponse;
-    logResponse.exitCode = 0;
-    logResponse.out = "<\x01" + kLeftOnlyOid + "\tAlice\t1700000000\tOld fix on main\n" + ">\x01" +
-                      kRightOnlyOid + "\tBob\t1700000100\tNew fix on feature\n";
-    runner.whenArgsContain({"log", "--left-right", "main...feature"}, logResponse);
+    // The commit list is `main..feature` even for a three-dot compare: only
+    // what the right side has that the left lacks (user ruling, 「不會包含我這邊
+    // 多出來的commit」). The files list keeps the three-dot range.
+    FakeProcessRunner::Response revListResponse;
+    revListResponse.exitCode = 0;
+    revListResponse.out = kRightOnlyOid + "\n";
+    runner.whenArgsContain({"rev-list", "main..feature"}, revListResponse);
 
     FakeProcessRunner::Response statusResponse;
     statusResponse.exitCode = 0;
@@ -61,16 +62,8 @@ TEST(CompareStore, ThreeDotCompareReturnsMergeBaseCommitsAndFiles) {
     EXPECT_FALSE(result->mergeBase.isNull());
     EXPECT_EQ(result->mergeBase.hex(), kMergeBaseOid);
 
-    ASSERT_EQ(result->commits.size(), 2u);
-    EXPECT_FALSE(result->commits[0].onRightOnly);
-    EXPECT_EQ(result->commits[0].oid.hex(), kLeftOnlyOid);
-    EXPECT_EQ(result->commits[0].authorName, "Alice");
-    EXPECT_EQ(result->commits[0].authorDate, 1700000000);
-    EXPECT_EQ(result->commits[0].subject, "Old fix on main");
-    EXPECT_TRUE(result->commits[1].onRightOnly);
-    EXPECT_EQ(result->commits[1].oid.hex(), kRightOnlyOid);
-    EXPECT_EQ(result->commits[1].authorName, "Bob");
-    EXPECT_EQ(result->commits[1].subject, "New fix on feature");
+    ASSERT_EQ(result->commits.size(), 1u);
+    EXPECT_EQ(result->commits[0].hex(), kRightOnlyOid);
 
     ASSERT_EQ(result->files.size(), 2u);
     EXPECT_EQ(result->files[0].kind, FileChangeKind::Modified);
@@ -96,7 +89,7 @@ TEST(CompareStore, ReturnsNullMergeBaseWhenHistoriesAreUnrelated) {
 
     FakeProcessRunner::Response empty;
     empty.exitCode = 0;
-    runner.whenArgsContain({"log", "--left-right", "orphan-a...orphan-b"}, empty);
+    runner.whenArgsContain({"rev-list", "orphan-a..orphan-b"}, empty);
     runner.whenArgsContain({"diff", "--name-status", "-M", "-z", "orphan-a...orphan-b"}, empty);
     runner.whenArgsContain({"diff", "--numstat", "-M", "-z", "orphan-a...orphan-b"}, empty);
 
@@ -113,6 +106,57 @@ TEST(CompareStore, ReturnsNullMergeBaseWhenHistoriesAreUnrelated) {
     EXPECT_TRUE(result->files.empty());
 }
 
+TEST(CompareStore, CommitsAreOnlyThoseOnTheRightNewestFirst) {
+    FakeProcessRunner runner;
+
+    FakeProcessRunner::Response mergeBaseResponse;
+    mergeBaseResponse.exitCode = 0;
+    mergeBaseResponse.out = kMergeBaseOid + "\n";
+    runner.whenArgsContain({"merge-base", "main", "feature"}, mergeBaseResponse);
+
+    // rev-list's own order is newest first; the list is shown in that order.
+    const std::string newer(40, 'd');
+    const std::string older(40, 'e');
+    FakeProcessRunner::Response revListResponse;
+    revListResponse.exitCode = 0;
+    revListResponse.out = newer + "\n" + older + "\n";
+    runner.whenArgsContain({"rev-list", "main..feature"}, revListResponse);
+
+    CompareStore store(runner, testPaths());
+    CompareRequest request;
+    request.leftRef = "main";
+    request.rightRef = "feature";
+    request.threeDot = true;
+
+    GitResult<CompareResult> result = store.compare(request, CancellationToken{});
+
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->commits.size(), 2u);
+    EXPECT_EQ(result->commits[0].hex(), newer);
+    EXPECT_EQ(result->commits[1].hex(), older);
+
+    const auto revList =
+        std::find_if(runner.invocations().begin(), runner.invocations().end(), [](const auto& c) {
+            return !c.args.empty() && c.args.front() == "rev-list";
+        });
+    ASSERT_NE(revList, runner.invocations().end());
+    EXPECT_EQ(revList->args, (std::vector<std::string>{"rev-list", "main..feature"}));
+}
+
+TEST(CompareStore, CommitsOnlyInFailsWhenRevListFails) {
+    FakeProcessRunner runner;
+    FakeProcessRunner::Response bad;
+    bad.exitCode = 128;
+    bad.err = "fatal: bad revision 'nope..HEAD'\n";
+    runner.whenArgsContain({"rev-list", "nope..HEAD"}, bad);
+
+    CompareStore store(runner, testPaths());
+    GitResult<std::vector<ObjectId>> result =
+        store.commitsOnlyIn("nope", "HEAD", CancellationToken{});
+
+    EXPECT_FALSE(result);
+}
+
 TEST(CompareStore, TwoDotCompareOnlyReportsRightOnlyCommits) {
     FakeProcessRunner runner;
 
@@ -121,13 +165,10 @@ TEST(CompareStore, TwoDotCompareOnlyReportsRightOnlyCommits) {
     mergeBaseResponse.out = kMergeBaseOid + "\n";
     runner.whenArgsContain({"merge-base", "main", "feature"}, mergeBaseResponse);
 
-    // Two-dot (left..right) never yields a '<' entry: the range itself
-    // excludes anything reachable from left before --left-right ever sees
-    // it.
-    FakeProcessRunner::Response logResponse;
-    logResponse.exitCode = 0;
-    logResponse.out = ">\x01" + kRightOnlyOid + "\tBob\t1700000100\tNew fix on feature\n";
-    runner.whenArgsContain({"log", "--left-right", "main..feature"}, logResponse);
+    FakeProcessRunner::Response revListResponse;
+    revListResponse.exitCode = 0;
+    revListResponse.out = kRightOnlyOid + "\n";
+    runner.whenArgsContain({"rev-list", "main..feature"}, revListResponse);
 
     FakeProcessRunner::Response empty;
     empty.exitCode = 0;
@@ -144,8 +185,7 @@ TEST(CompareStore, TwoDotCompareOnlyReportsRightOnlyCommits) {
 
     ASSERT_TRUE(result);
     ASSERT_EQ(result->commits.size(), 1u);
-    EXPECT_TRUE(result->commits[0].onRightOnly);
-    EXPECT_EQ(result->commits[0].oid.hex(), kRightOnlyOid);
+    EXPECT_EQ(result->commits[0].hex(), kRightOnlyOid);
 }
 
 TEST(CompareStore, RenamedFileMergesStatusAndNumstatRecords) {

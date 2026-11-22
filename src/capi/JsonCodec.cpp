@@ -676,26 +676,11 @@ std::string toJson(const std::vector<RemotePrunePreviewEntry>& entries) {
     return out;
 }
 
-std::string toJson(const CompareCommitEntry& entry) {
-    std::string out = "{\"oid\":";
-    jsonAppendEscaped(out, entry.oid.hex());
-    out += ",\"onRightOnly\":";
-    jsonAppendBool(out, entry.onRightOnly);
-    out += ",\"authorName\":";
-    jsonAppendEscaped(out, entry.authorName);
-    out += ",\"authorDate\":";
-    jsonAppendInt(out, entry.authorDate);
-    out += ",\"subject\":";
-    jsonAppendEscaped(out, entry.subject);
-    out += '}';
-    return out;
-}
-
-std::string toJson(const std::vector<CompareCommitEntry>& entries) {
+std::string toJson(const std::vector<ObjectId>& oids) {
     std::string out = "[";
-    for (std::size_t i = 0; i < entries.size(); ++i) {
+    for (std::size_t i = 0; i < oids.size(); ++i) {
         if (i != 0) out += ',';
-        out += toJson(entries[i]);
+        jsonAppendEscaped(out, oids[i].hex());
     }
     out += ']';
     return out;

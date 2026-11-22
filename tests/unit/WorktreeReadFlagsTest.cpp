@@ -166,7 +166,7 @@ TEST(WorktreeReadFlags, StagedWorkingTreeDiffDoesNotPayForThem) {
 // does, and Session::requestCompareWithWorkingCopy posts it to the shared read
 // pool -- both halves of the rule, and it carried neither flag.
 //
-// The two capi tests that exercise this path (CompareApiTest) run against a
+// The capi tests that exercise this path (CompareApiTest) run against a
 // real repository with fsmonitor off, which is every CI machine, so they were
 // green throughout. Only an argv assertion can see it.
 TEST(WorktreeReadFlags, CommitVsWorkingTreeCarriesThem) {

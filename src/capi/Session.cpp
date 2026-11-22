@@ -2195,8 +2195,24 @@ void Session::requestCompareWithWorkingCopy(std::string ref) {
                 callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
                 return;
             }
+            // `ref..HEAD`: what the checked-out branch has that ref lacks. An
+            // unborn HEAD has no commits, which is an answer, not a failure --
+            // decided by HEAD not resolving rather than by reading rev-list's
+            // error text.
+            std::vector<ObjectId> commits;
+            if (refStore_->resolveRevision("HEAD", readCancel_.token())) {
+                GitResult<std::vector<ObjectId>> range =
+                    compareStore_->commitsOnlyIn(ref, "HEAD", readCancel_.token());
+                if (!range) {
+                    callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(range.error()));
+                    return;
+                }
+                commits = std::move(*range);
+            }
             std::string payload = "{\"ref\":";
             jsonAppendEscaped(payload, ref);
+            payload += ",\"commits\":";
+            payload += toJson(commits);
             payload += ",\"diff\":";
             payload += toJson(*result.value());
             payload += '}';

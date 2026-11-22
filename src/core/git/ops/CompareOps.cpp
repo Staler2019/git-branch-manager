@@ -60,73 +60,6 @@ GitResult<ObjectId> readMergeBase(IProcessRunner& runner,
     return ObjectId::fromHex(out);
 }
 
-/// `git log --left-right --format=...`. `--left-right` is requested
-/// unconditionally: with a two-dot range it still parses cleanly, it just
-/// never produces a '<' (left-only) entry, because two-dot excludes anything
-/// reachable from the left ref from the walk in the first place.
-GitResult<std::vector<CompareCommitEntry>> readCommits(IProcessRunner& runner,
-                                                       const RepoPaths& paths,
-                                                       const std::string& left,
-                                                       const std::string& right,
-                                                       bool threeDot,
-                                                       CancellationToken token) {
-    GitCommand command(paths.commandDir(),
-                       {"log",
-                        "--left-right",
-                        "--format=%m\x01%H\x09%an\x09%at\x09%s",
-                        rangeExpr(left, right, threeDot)});
-    command.timeout = std::chrono::seconds(60);
-    auto result = runner.run(command, token);
-    if (!result) {
-        return fail(std::move(result).error());
-    }
-
-    std::vector<CompareCommitEntry> commits;
-    const std::string& out = result->out;
-    std::size_t start = 0;
-    while (start <= out.size()) {
-        const std::size_t at = out.find('\n', start);
-        const std::string_view line(out.data() + start,
-                                    (at == std::string::npos ? out.size() : at) - start);
-        if (!line.empty()) {
-            const std::size_t marker = line.find('\x01');
-            if (marker != std::string_view::npos) {
-                const std::string_view side = line.substr(0, marker);
-                std::string_view rest = line.substr(marker + 1);
-
-                CompareCommitEntry entry;
-                entry.onRightOnly = !side.empty() && side.front() == '>';
-
-                const std::size_t t1 = rest.find('\t');
-                if (t1 != std::string_view::npos) {
-                    entry.oid = ObjectId::fromHex(rest.substr(0, t1));
-                    rest = rest.substr(t1 + 1);
-                    const std::size_t t2 = rest.find('\t');
-                    if (t2 != std::string_view::npos) {
-                        entry.authorName = std::string(rest.substr(0, t2));
-                        rest = rest.substr(t2 + 1);
-                        const std::size_t t3 = rest.find('\t');
-                        const std::string_view dateField =
-                            rest.substr(0, t3 == std::string_view::npos ? rest.size() : t3);
-                        std::from_chars(dateField.data(),
-                                        dateField.data() + dateField.size(),
-                                        entry.authorDate);
-                        if (t3 != std::string_view::npos) {
-                            entry.subject = std::string(rest.substr(t3 + 1));
-                        }
-                    }
-                }
-                commits.push_back(std::move(entry));
-            }
-        }
-        if (at == std::string::npos) {
-            break;
-        }
-        start = at + 1;
-    }
-    return commits;
-}
-
 FileChangeKind kindFromStatus(char code) {
     switch (code) {
         case 'A':
@@ -289,8 +222,7 @@ GitResult<CompareResult> CompareStore::compare(CompareRequest request, Cancellat
     }
     out.mergeBase = *mergeBase;
 
-    auto commits =
-        readCommits(runner_, paths_, request.leftRef, request.rightRef, request.threeDot, token);
+    auto commits = commitsOnlyIn(request.leftRef, request.rightRef, token);
     if (!commits) {
         return fail(std::move(commits).error());
     }
@@ -304,6 +236,31 @@ GitResult<CompareResult> CompareStore::compare(CompareRequest request, Cancellat
     out.files = std::move(*files);
 
     return out;
+}
+
+GitResult<std::vector<ObjectId>> CompareStore::commitsOnlyIn(const std::string& base,
+                                                             const std::string& tip,
+                                                             CancellationToken token) {
+    GitCommand command(paths_.commandDir(), {"rev-list", base + ".." + tip});
+    command.timeout = std::chrono::seconds(60);
+    auto result = runner_.run(command, token);
+    if (!result) {
+        return fail(std::move(result).error());
+    }
+
+    std::vector<ObjectId> oids;
+    const std::string& out = result->out;
+    std::size_t start = 0;
+    while (start < out.size()) {
+        const std::size_t at = out.find('\n', start);
+        const std::size_t end = at == std::string::npos ? out.size() : at;
+        ObjectId oid;
+        if (oid.parseHex(std::string_view(out.data() + start, end - start))) {
+            oids.push_back(oid);
+        }
+        start = end + 1;
+    }
+    return oids;
 }
 
 GitResult<ParsedDiff> CompareStore::compareFileDiff(CompareFileDiffRequest request,

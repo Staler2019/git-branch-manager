@@ -18,7 +18,6 @@ import '../models/read_keys.dart';
 import '../models/changed_file.dart';
 import '../models/clean_entry.dart';
 import '../models/commit_meta.dart';
-import '../models/compare_commit_entry.dart';
 import '../models/file_history_entry.dart';
 import '../models/git_error.dart';
 import '../models/git_identity.dart';
@@ -326,8 +325,8 @@ class CompareResult {
       right: json['right'] as String,
       threeDot: json['threeDot'] as bool,
       mergeBase: json['mergeBase'] as String,
-      commits: CompareCommitEntry.listFromJson(
-        json['commits'] as List<dynamic>,
+      commits: (json['commits'] as List<dynamic>).cast<String>().toList(
+        growable: false,
       ),
       files: (json['files'] as List<dynamic>)
           .map((e) => DiffFile.fromJson(e as Map<String, dynamic>))
@@ -347,7 +346,12 @@ class CompareResult {
   /// Empty when the two refs share no common ancestor -- a valid result
   /// (unrelated histories) to display, not an error.
   final String mergeBase;
-  final List<CompareCommitEntry> commits;
+
+  /// `git rev-list left..right`, newest first -- only what [right] has that
+  /// [left] lacks, whatever [threeDot] says. Oids only: a row reads subject
+  /// and author from [RepoSessionState.commitMetaCache], the cache History
+  /// fills, so a refresh re-reads one source.
+  final List<String> commits;
   final List<DiffFile> files;
 }
 
@@ -440,11 +444,18 @@ class RemotePrunePreview {
 /// [CompareResult] because a working-tree diff has no second ref, no
 /// threeDot toggle and no merge base.
 class CompareWithWorkingCopyResult {
-  const CompareWithWorkingCopyResult({required this.ref, required this.diff});
+  const CompareWithWorkingCopyResult({
+    required this.ref,
+    required this.commits,
+    required this.diff,
+  });
 
   factory CompareWithWorkingCopyResult.fromJson(Map<String, dynamic> json) {
     return CompareWithWorkingCopyResult(
       ref: json['ref'] as String,
+      commits: (json['commits'] as List<dynamic>).cast<String>().toList(
+        growable: false,
+      ),
       diff: ParsedDiff.fromJson(json['diff'] as Map<String, dynamic>),
     );
   }
@@ -456,6 +467,9 @@ class CompareWithWorkingCopyResult {
   static String key(String ref) => ref;
 
   final String ref;
+
+  /// `git rev-list ref..HEAD`, newest first; empty when HEAD is unborn.
+  final List<String> commits;
   final ParsedDiff diff;
 }
 

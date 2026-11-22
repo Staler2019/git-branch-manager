@@ -10,7 +10,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gbm_flutter/data/models/compare_commit_entry.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
 import 'package:gbm_flutter/data/repositories/compare_tabs_repository.dart';
@@ -109,7 +108,7 @@ void main() {
           right: right,
           threeDot: true,
           mergeBase: 'abc123',
-          commits: const <CompareCommitEntry>[],
+          commits: const <String>[],
           files: files,
         ),
       },
@@ -152,6 +151,7 @@ void main() {
       compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
         CompareWithWorkingCopyResult.key(left): CompareWithWorkingCopyResult(
           ref: left,
+          commits: const <String>[],
           diff: ParsedDiff(files: files, truncated: false, inputBytes: 0),
         ),
       },

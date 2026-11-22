@@ -204,8 +204,10 @@ enum GbmEventType {
     GBM_EVENT_COMMIT_FILE_DIFF_READY = 28,
 
     /// payload: {"left": string, "right": string, "threeDot": bool,
-    /// "mergeBase": string, "commits": CompareCommitEntry JSON array,
-    /// "files": DiffFile JSON array}. Reply to gbm_request_compare_refs().
+    /// "mergeBase": string, "commits": [oid hex string], "files": DiffFile
+    /// JSON array}. Reply to gbm_request_compare_refs(). "commits" is
+    /// `git rev-list left..right`, newest first, whatever "threeDot" says --
+    /// only what right has that left lacks.
     /// "mergeBase" is "" when the two refs share no common ancestor -- that
     /// is a valid result to display (unrelated histories), not an error.
     /// left/right/threeDot are echoed back from the request so a caller
@@ -225,7 +227,8 @@ enum GbmEventType {
     /// an Operation like fetch/pull/push/branch-delete, not a new kind of
     /// reply.
     GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY = 31,
-    /// payload: {"ref": string, "diff": ParsedDiff JSON}. Reply to
+    /// payload: {"ref": string, "commits": [oid hex string], "diff":
+    /// ParsedDiff JSON}. Reply to
     /// gbm_request_compare_with_working_copy() -- the "compare a ref with
     /// Working Copy" side of the Compare tab, backed by
     /// DiffService::commitVsWorkingTree(). "ref" is echoed back from the
@@ -233,7 +236,8 @@ enum GbmEventType {
     /// GBM_EVENT_COMPARE_READY. Unlike that event, there is no
     /// "threeDot"/"mergeBase" to echo -- a working-tree diff has only one
     /// commit on either side, so two-dot/three-dot and merge-base have no
-    /// meaning here.
+    /// meaning here. "commits" is `git rev-list ref..HEAD`, newest first, and
+    /// [] when HEAD is unborn.
     GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY = 32,
     /// payload: {"message": string}. Reply to
     /// gbm_request_original_operation_message(). "message" is git's own

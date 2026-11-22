@@ -1198,6 +1198,21 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void requestCommitFileFullDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand('requestCommitFileFullDiff', <String, Object?>{
+        'oid': oid,
+        'path': path,
+        'oldPath': oldPath,
+      }),
+    );
+  }
+
+  @override
   void requestRebasePlan(String upstream) {
     commandLog.add(
       FakeCommand('requestRebasePlan', <String, Object?>{'upstream': upstream}),

@@ -46,6 +46,15 @@ struct EventLog {
         }
         return last;
     }
+
+    std::vector<std::string> payloadsOfType(int32_t type) {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<std::string> out;
+        for (const auto& [eventType, payload] : events) {
+            if (eventType == type) out.push_back(payload);
+        }
+        return out;
+    }
 };
 
 void logCallback(GbmSessionHandle, int32_t eventType, const uint8_t* payload, int32_t payloadLen, void* userData) {
@@ -228,6 +237,72 @@ TEST_F(CommitFilesApiTest, RequestCommitFileDiffRepliesWithOnlyTheRequestedPath)
     const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_DIFF_READY);
     EXPECT_NE(payload.find("\"newPath\":\"moved.txt\""), std::string::npos) << payload;
     EXPECT_EQ(payload.find("\"unrelated\""), std::string::npos) << payload;
+}
+
+// The full-file view's read (gbm_request_commit_file_full_diff): the same file
+// with unlimited context, so its one hunk is the whole file, on its own event
+// so it never replaces the -U3 diff History is drawing.
+TEST_F(CommitFilesApiTest, CommitFileFullDiffIsOneHunkOfTheWholeFileOnItsOwnEvent) {
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) out << i << "\n";
+    }
+    ASSERT_EQ(runGit({"add", "long.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "long"}), 0);
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) {
+            if (i == 5 || i == 45)
+                out << "edited " << i << "\n";
+            else
+                out << i << "\n";
+        }
+    }
+    ASSERT_EQ(runGit({"commit", "--quiet", "-am", "edit"}), 0);
+    const std::string oid = revParseHead();
+    ASSERT_FALSE(oid.empty());
+
+    gbm_request_commit_file_full_diff(session_, oid.c_str(), "long.txt", /*oldPath=*/nullptr);
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY) return true;
+        }
+        return false;
+    }));
+    const std::vector<std::string> replies =
+        log_.payloadsOfType(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
+    ASSERT_EQ(replies.size(), 1u);
+    const std::string& json = replies[0];
+    EXPECT_NE(json.find("\"oid\":\"" + oid + "\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"path\":\"long.txt\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"oldStart\":1,\"oldCount\":50"), std::string::npos) << json;
+    EXPECT_EQ(json.find("\"oldCount\":", json.find("\"oldCount\":") + 1), std::string::npos)
+        << "exactly one hunk: " << json;
+    EXPECT_TRUE(log_.payloadsOfType(GBM_EVENT_COMMIT_FILE_DIFF_READY).empty())
+        << "the full diff answers on its own event, never the -U3 one";
+}
+
+// [GIT-rename-pathspec-needs-both-paths], for the full read as for the -U3 one
+// (RequestCommitFileDiffOfARenameWithItsOldPathIsARename's fixture).
+TEST_F(CommitFilesApiTest, CommitFileFullDiffOfARenameWithItsOldPathIsARename) {
+    ASSERT_EQ(runGit({"mv", "file.txt", "moved.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "move file"}), 0);
+    const std::string oid = revParseHead();
+    ASSERT_FALSE(oid.empty());
+
+    gbm_request_commit_file_full_diff(session_, oid.c_str(), "moved.txt", "file.txt");
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY) return true;
+        }
+        return false;
+    }));
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"oldPath\":\"file.txt\",\"newPath\":\"moved.txt\",\"kind\":3"),
+              std::string::npos)
+        << payload;
 }
 
 TEST_F(CommitFilesApiTest, UnknownOidEmitsError) {

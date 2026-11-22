@@ -107,6 +107,19 @@ String workingCopyDiffKey(String path, {required bool staged}) =>
 /// click back to the file they were just looking at without a re-fetch.
 const int kMaxCachedWorkingCopyDiffs = 4;
 
+/// Upper bound on each read-only full-file map History and Compare keep
+/// ([RepoSessionState.commitFileFullDiffs]): a whole file per entry, so
+/// small. Keys are request-shaped (see [commitFileFullDiffKey]) and every
+/// distinct request is a distinct entry. Invalidated by nothing but this
+/// bound and by a newer reply for the same key replacing the entry -- a
+/// commit's content never changes. A miss only costs a re-read: the pane
+/// draws the -U3 diff until the full one lands.
+const int kMaxCachedFullDiffs = 4;
+
+/// [RepoSessionState.commitFileFullDiffs]' key: the commit and the path the
+/// request named (a NUL cannot occur in either).
+String commitFileFullDiffKey(String oid, String path) => '$oid\u0000$path';
+
 /// One fingerprint string per (path, side) key reachable from [status],
 /// built from exactly the fields a diff *reply*'s content depends on.
 ///
@@ -552,6 +565,7 @@ class RepoSessionState {
     this.lastFileHistory,
     this.commitFiles = const <ChangedFile>[],
     this.selectedCommitFileDiff,
+    this.commitFileFullDiffs = const <String, ParsedDiff>{},
     this.lastLineHistory,
     this.lastReflog,
     this.undoJournal = const <UndoEntry>[],
@@ -707,6 +721,12 @@ class RepoSessionState {
   final KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory;
   final List<ChangedFile> commitFiles;
   final ParsedDiff? selectedCommitFileDiff;
+
+  /// History's full-file reads (GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY),
+  /// under [commitFileFullDiffKey], bounded by [kMaxCachedFullDiffs]. Apart
+  /// from [selectedCommitFileDiff] so a full reply never replaces the -U3
+  /// diff the file-history panel also reads.
+  final Map<String, ParsedDiff> commitFileFullDiffs;
 
   /// The line history the panel last asked for, under its key: pending, its
   /// steps, or its failure (read-failure-states-spec.html).
@@ -931,6 +951,7 @@ class RepoSessionState {
     KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory,
     List<ChangedFile>? commitFiles,
     ParsedDiff? selectedCommitFileDiff,
+    Map<String, ParsedDiff>? commitFileFullDiffs,
     KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>? lastLineHistory,
     KeyedReadReply<ReflogKey, List<ReflogEntry>>? lastReflog,
     List<UndoEntry>? undoJournal,
@@ -1013,6 +1034,7 @@ class RepoSessionState {
       commitFiles: commitFiles ?? this.commitFiles,
       selectedCommitFileDiff:
           selectedCommitFileDiff ?? this.selectedCommitFileDiff,
+      commitFileFullDiffs: commitFileFullDiffs ?? this.commitFileFullDiffs,
       lastLineHistory: lastLineHistory ?? this.lastLineHistory,
       lastReflog: lastReflog ?? this.lastReflog,
       undoJournal: undoJournal ?? this.undoJournal,
@@ -1739,6 +1761,24 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
           if (diff != null) {
             state = state.copyWith(
               selectedCommitFileDiff: ParsedDiff.fromJson(diff),
+            );
+          }
+        }
+      case GbmEventType.commitFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final Map<String, dynamic>? diff =
+              payload['diff'] as Map<String, dynamic>?;
+          if (diff != null) {
+            state = state.copyWith(
+              commitFileFullDiffs: _mergedBounded(
+                state.commitFileFullDiffs,
+                commitFileFullDiffKey(
+                  payload['oid'] as String,
+                  payload['path'] as String,
+                ),
+                ParsedDiff.fromJson(diff),
+              ),
             );
           }
         }
@@ -3856,6 +3896,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// the key before re-inserting it moves it to the end of the
   /// insertion-ordered map, so the eviction drops the least recently
   /// answered entry.
+  /// [current] with [value] under [key], bounded to [kMaxCachedFullDiffs]
+  /// the way [_mergedDiffReply] is: re-inserting moves the key to the
+  /// newest end, and the oldest answered entry is dropped first.
+  static Map<String, ParsedDiff> _mergedBounded(
+    Map<String, ParsedDiff> current,
+    String key,
+    ParsedDiff value,
+  ) {
+    final Map<String, ParsedDiff> merged = <String, ParsedDiff>{...current}
+      ..remove(key)
+      ..[key] = value;
+    while (merged.length > kMaxCachedFullDiffs) {
+      merged.remove(merged.keys.first);
+    }
+    return merged;
+  }
+
   static Map<String, WorkingCopyDiffReply> _mergedDiffReply(
     Map<String, WorkingCopyDiffReply> current,
     WorkingCopyDiffReply reply,
@@ -4587,6 +4644,32 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
       _bindings.requestCommitFileDiff(_session, oidPtr, pathPtr, oldPathPtr);
+    } finally {
+      malloc.free(oidPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
+    }
+  }
+
+  /// [requestCommitFileDiff] with unlimited context, for History's full-file
+  /// view. Async: fires GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.commitFileFullDiffs] under [commitFileFullDiffKey].
+  void requestCommitFileFullDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    if (_session == nullptr) return;
+    final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      _bindings.requestCommitFileFullDiff(
+        _session,
+        oidPtr,
+        pathPtr,
+        oldPathPtr,
+      );
     } finally {
       malloc.free(oidPtr);
       malloc.free(pathPtr);

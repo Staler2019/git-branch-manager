@@ -77,6 +77,90 @@ void main() {
     expect(GbmEventType.workingCopyFullDiffReady, 41);
   });
 
+  // History's full-file read (gbm_request_commit_file_full_diff, plan S3-dv
+  // commit 1): its own map, never the single -U3 slot History and the
+  // file-history panel both draw from.
+  group('commitFileFullDiffs', () {
+    GbmEvent reply(int type, String oid, String path) => GbmEvent(
+      type,
+      utf8.encode(
+        jsonEncode(<String, dynamic>{
+          'oid': oid,
+          'path': path,
+          'diff': <String, dynamic>{
+            'files': <dynamic>[],
+            'truncated': false,
+            'inputBytes': 0,
+          },
+        }),
+      ),
+    );
+
+    test('the event id matches gbm_capi.h', () {
+      expect(GbmEventType.commitFileFullDiffReady, 42);
+    });
+
+    test(
+      'a full reply lands under (oid, path), leaving the -U3 slot alone',
+      () {
+        final FakeRepoSessionController c = _controller();
+        c.debugHandleEvent(
+          reply(GbmEventType.commitFileFullDiffReady, 'abc', 'a.dart'),
+        );
+
+        expect(c.state.commitFileFullDiffs.keys, <String>[
+          commitFileFullDiffKey('abc', 'a.dart'),
+        ]);
+        expect(c.state.selectedCommitFileDiff, isNull);
+      },
+    );
+
+    test('a -U3 reply never lands in the full map', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(
+        reply(GbmEventType.commitFileDiffReady, 'abc', 'a.dart'),
+      );
+      expect(c.state.commitFileFullDiffs, isEmpty);
+      expect(c.state.selectedCommitFileDiff, isNotNull);
+    });
+
+    test('is bounded, dropping the least recently answered', () {
+      final FakeRepoSessionController c = _controller();
+      for (int i = 0; i <= kMaxCachedFullDiffs; i++) {
+        c.debugHandleEvent(
+          reply(GbmEventType.commitFileFullDiffReady, 'abc', 'f$i.dart'),
+        );
+      }
+      expect(c.state.commitFileFullDiffs, hasLength(kMaxCachedFullDiffs));
+      expect(
+        c.state.commitFileFullDiffs.containsKey(
+          commitFileFullDiffKey('abc', 'f0.dart'),
+        ),
+        isFalse,
+      );
+
+      // Answered again: moves to the newest end, so the next drop is f2.
+      c.debugHandleEvent(
+        reply(GbmEventType.commitFileFullDiffReady, 'abc', 'f1.dart'),
+      );
+      c.debugHandleEvent(
+        reply(GbmEventType.commitFileFullDiffReady, 'abc', 'g.dart'),
+      );
+      expect(
+        c.state.commitFileFullDiffs.containsKey(
+          commitFileFullDiffKey('abc', 'f1.dart'),
+        ),
+        isTrue,
+      );
+      expect(
+        c.state.commitFileFullDiffs.containsKey(
+          commitFileFullDiffKey('abc', 'f2.dart'),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('workingCopyFullDiffs', () {
     test('a full-diff reply lands under the -U3 key, in its own map', () {
       final FakeRepoSessionController c = _controller();

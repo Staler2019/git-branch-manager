@@ -60,6 +60,7 @@ abstract final class GbmEventType {
   static const int cloneFinished = 39;
   static const int branchDeletionProbeReady = 40;
   static const int workingCopyFullDiffReady = 41;
+  static const int commitFileFullDiffReady = 42;
 }
 
 /// `void (*)(GbmSessionHandle, int32_t, const uint8_t*, int32_t, void*)`.
@@ -1787,6 +1788,11 @@ class GbmBindings {
             _RequestCommitFileDiffNative,
             RequestCommitFileDiffDart
           >('gbm_request_commit_file_diff'),
+      requestCommitFileFullDiff = library
+          .lookupFunction<
+            _RequestCommitFileDiffNative,
+            RequestCommitFileDiffDart
+          >('gbm_request_commit_file_full_diff'),
       requestCompareRefs = library
           .lookupFunction<_RequestCompareRefsNative, RequestCompareRefsDart>(
             'gbm_request_compare_refs',
@@ -2183,6 +2189,7 @@ class GbmBindings {
   final RequestCommitFileCountsDart requestCommitFileCounts;
   final RequestCommitFilesDart requestCommitFiles;
   final RequestCommitFileDiffDart requestCommitFileDiff;
+  final RequestCommitFileDiffDart requestCommitFileFullDiff;
   final RequestCompareRefsDart requestCompareRefs;
   final RequestCompareFileDiffDart requestCompareFileDiff;
   final RequestRemotePrunePreviewDart requestRemotePrunePreview;

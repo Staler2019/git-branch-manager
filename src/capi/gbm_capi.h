@@ -308,6 +308,11 @@ enum GbmEventType {
     /// the same shape as GBM_EVENT_WORKING_COPY_DIFF_READY. Reply to
     /// gbm_working_copy_full_diff(); its diff is one hunk of the whole file.
     GBM_EVENT_WORKING_COPY_FULL_DIFF_READY = 41,
+    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON},
+    /// the same shape as GBM_EVENT_COMMIT_FILE_DIFF_READY. Reply to
+    /// gbm_request_commit_file_full_diff(); its diff is one hunk of the whole
+    /// file.
+    GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY = 42,
 };
 
 typedef void (*GbmEventCallback)(GbmSessionHandle session,
@@ -525,6 +530,17 @@ GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,
                                           const char* oid,
                                           const char* path,
                                           const char* oldPath);
+
+/// The same diff as gbm_request_commit_file_diff() with unlimited context, so
+/// its one hunk holds every line of the file (DiffOptions::fullFile()), for
+/// History's full-file view. Queued behind other reads rather than in front of
+/// them, as gbm_working_copy_full_diff(). Async: fires
+/// GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
+/// failure. `oldPath` as for gbm_request_commit_file_diff().
+GBM_API void gbm_request_commit_file_full_diff(GbmSessionHandle session,
+                                               const char* oid,
+                                               const char* path,
+                                               const char* oldPath);
 
 // --- Compare (M6) ----------------------------------------------------------
 // Two-ref comparison queries backing the Compare tab (spec page 12): unlike

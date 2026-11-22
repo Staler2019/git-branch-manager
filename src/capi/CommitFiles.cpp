@@ -22,3 +22,14 @@ GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,
 } catch (...) {
     reportCurrentException(__func__);
 }
+
+GBM_API void gbm_request_commit_file_full_diff(GbmSessionHandle session,
+                                               const char* oid,
+                                               const char* path,
+                                               const char* oldPath) try {
+    toSession(session)->requestCommitFileFullDiff(oid != nullptr ? std::string(oid) : "",
+                                                  path != nullptr ? std::string(path) : "",
+                                                  oldPath != nullptr ? std::string(oldPath) : "");
+} catch (...) {
+    reportCurrentException(__func__);
+}

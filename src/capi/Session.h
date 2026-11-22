@@ -423,6 +423,12 @@ public:
                                     std::string path,
                                     std::string oldPath);
 
+    /// Async: see gbm_request_compare_with_working_copy_file_full_diff()'s
+    /// doc comment.
+    void requestCompareWithWorkingCopyFileFullDiff(std::string ref,
+                                                   std::string path,
+                                                   std::string oldPath);
+
     /// Async: see gbm_request_compare_with_working_copy()'s doc comment.
     void requestCompareWithWorkingCopy(std::string ref);
 

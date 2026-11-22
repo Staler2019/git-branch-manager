@@ -180,5 +180,24 @@ TEST(WorktreeReadFlags, CommitVsWorkingTreeCarriesThem) {
     EXPECT_TRUE(carriesNoFsmonitor(soleInvocationWith(runner, {"diff"}, {"--cached"})));
 }
 
+// Compare's per-file full read against the work tree (plan S3-dv commit 3)
+// narrows the same command to a pathspec; it keeps the flags, and the paths
+// come last, after a `--`.
+TEST(WorktreeReadFlags, CommitVsWorkingTreeForPathsCarriesThemAndEndsWithThePathspec) {
+    FakeProcessRunner runner;
+    DiffService diffs(runner, testPaths());
+    ASSERT_TRUE(
+        diffs.commitVsWorkingTree(ObjectId::fromHex("1111111111111111111111111111111111111111"),
+                                  DiffOptions::fullFile(),
+                                  CancellationToken{},
+                                  {"old.txt", "new.txt"}));
+
+    const std::vector<std::string> args = soleInvocationWith(runner, {"diff"}, {"--cached"});
+    EXPECT_TRUE(carriesNoFsmonitor(args));
+    ASSERT_GE(args.size(), 3u);
+    EXPECT_EQ(std::vector<std::string>(args.end() - 3, args.end()),
+              (std::vector<std::string>{"--", "old.txt", "new.txt"}));
+}
+
 }  // namespace
 }  // namespace gbm

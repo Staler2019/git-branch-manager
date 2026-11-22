@@ -259,9 +259,14 @@ public:
     /// Deliberately uncached, like workingTreeDiff: the work tree changes
     /// under us, and the only honest cache key would have to include every
     /// file's mtime and size.
+    ///
+    /// `paths` (empty: the whole tree) narrows it to a pathspec -- Compare's
+    /// per-file full read passes a renamed file's old and new names so git
+    /// can pair them ([GIT-rename-pathspec-needs-both-paths]).
     GitResult<ParsedDiffPtr> commitVsWorkingTree(const ObjectId& commit,
                                                  const DiffOptions& options,
-                                                 CancellationToken token);
+                                                 CancellationToken token,
+                                                 const std::vector<std::string>& paths = {});
 
     /// `git stash show -p stash@{N}`. Shells out to git's own stash-show
     /// rather than re-deriving the diff from a stash commit's parents (HEAD,

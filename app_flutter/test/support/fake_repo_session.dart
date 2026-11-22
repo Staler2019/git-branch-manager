@@ -1120,6 +1120,20 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void requestCompareWithWorkingCopyFileFullDiff(
+    String ref,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand(
+        'requestCompareWithWorkingCopyFileFullDiff',
+        <String, Object?>{'ref': ref, 'path': path, 'oldPath': oldPath},
+      ),
+    );
+  }
+
+  @override
   void requestBlame(
     String path, {
     String revision = '',

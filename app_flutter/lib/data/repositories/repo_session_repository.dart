@@ -109,7 +109,9 @@ const int kMaxCachedWorkingCopyDiffs = 4;
 
 /// Upper bound on each read-only full-file map History and Compare keep
 /// ([RepoSessionState.commitFileFullDiffs],
-/// [RepoSessionState.compareFileFullDiffs]): a whole file per entry, so
+/// [RepoSessionState.compareFileFullDiffs],
+/// [RepoSessionState.compareWorkingCopyFileFullDiffs]): a whole file per
+/// entry, so
 /// small. Keys are request-shaped (see [commitFileFullDiffKey]) and every
 /// distinct request is a distinct entry. Invalidated by nothing but this
 /// bound and by a newer reply for the same key replacing the entry -- a
@@ -121,6 +123,13 @@ const int kMaxCachedFullDiffs = 4;
 /// request named (a NUL cannot occur in either). Compare's map reuses
 /// [CompareFileDiffResult.key].
 String commitFileFullDiffKey(String oid, String path) => '$oid\u0000$path';
+
+/// [RepoSessionState.compareWorkingCopyFileFullDiffs]' key: the ref and the
+/// path the request named. Unlike History's and ref↔ref Compare's, this
+/// entry's content moves with the work tree; Compare re-reads it on every
+/// refresh sweep (plan S3-dv r1), and the newer reply replaces it.
+String compareWorkingCopyFileFullDiffKey(String ref, String path) =>
+    '$ref\u0000$path';
 
 /// One fingerprint string per (path, side) key reachable from [status],
 /// built from exactly the fields a diff *reply*'s content depends on.
@@ -591,6 +600,7 @@ class RepoSessionState {
     this.compareResults = const <String, CompareResult>{},
     this.compareFileDiffResults = const <String, CompareFileDiffResult>{},
     this.compareFileFullDiffs = const <String, ParsedDiff>{},
+    this.compareWorkingCopyFileFullDiffs = const <String, ParsedDiff>{},
     this.lastRemotePrunePreview,
     this.gonePendingByRemote = const <String, List<String>>{},
     this.goneRefsDeferredByClaim = const <String, List<String>>{},
@@ -824,6 +834,11 @@ class RepoSessionState {
   /// the -U3 diff.
   final Map<String, ParsedDiff> compareFileFullDiffs;
 
+  /// Compare-with-Working-Copy's per-file full reads
+  /// (GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY), under
+  /// [compareWorkingCopyFileFullDiffKey], bounded by [kMaxCachedFullDiffs].
+  final Map<String, ParsedDiff> compareWorkingCopyFileFullDiffs;
+
   /// The most recent GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY reply -- a single
   /// "latest" field is enough here, unlike [compareResults]: only one Prune
   /// dialog can be open at a time.
@@ -988,6 +1003,7 @@ class RepoSessionState {
     Map<String, CompareResult>? compareResults,
     Map<String, CompareFileDiffResult>? compareFileDiffResults,
     Map<String, ParsedDiff>? compareFileFullDiffs,
+    Map<String, ParsedDiff>? compareWorkingCopyFileFullDiffs,
     RemotePrunePreview? lastRemotePrunePreview,
     Map<String, List<String>>? gonePendingByRemote,
     Map<String, List<String>>? goneRefsDeferredByClaim,
@@ -1074,6 +1090,9 @@ class RepoSessionState {
       compareFileDiffResults:
           compareFileDiffResults ?? this.compareFileDiffResults,
       compareFileFullDiffs: compareFileFullDiffs ?? this.compareFileFullDiffs,
+      compareWorkingCopyFileFullDiffs:
+          compareWorkingCopyFileFullDiffs ??
+          this.compareWorkingCopyFileFullDiffs,
       lastRemotePrunePreview:
           lastRemotePrunePreview ?? this.lastRemotePrunePreview,
       gonePendingByRemote: gonePendingByRemote ?? this.gonePendingByRemote,
@@ -1872,6 +1891,24 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
           // refs that no longer exist.
           if (wasAutomatic) {
             _autoPruneUnclaimedRefs(preview);
+          }
+        }
+      case GbmEventType.compareWorkingCopyFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final Map<String, dynamic>? diff =
+              payload['diff'] as Map<String, dynamic>?;
+          if (diff != null) {
+            state = state.copyWith(
+              compareWorkingCopyFileFullDiffs: _mergedBounded(
+                state.compareWorkingCopyFileFullDiffs,
+                compareWorkingCopyFileFullDiffKey(
+                  payload['ref'] as String,
+                  payload['path'] as String,
+                ),
+                ParsedDiff.fromJson(diff),
+              ),
+            );
           }
         }
       case GbmEventType.compareWithWorkingCopyReady:
@@ -4818,6 +4855,35 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       _bindings.requestCompareWithWorkingCopy(_session, refPtr);
     } finally {
       malloc.free(refPtr);
+    }
+  }
+
+  /// One file of [requestCompareWithWorkingCopy]'s diff with unlimited
+  /// context, for Compare's full-file view. Async: fires
+  /// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.compareWorkingCopyFileFullDiffs] under
+  /// [compareWorkingCopyFileFullDiffKey]. [oldPath] as for
+  /// [requestCommitFileDiff].
+  void requestCompareWithWorkingCopyFileFullDiff(
+    String ref,
+    String path, {
+    required String oldPath,
+  }) {
+    if (_session == nullptr) return;
+    final Pointer<Utf8> refPtr = ref.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      _bindings.requestCompareWithWorkingCopyFileFullDiff(
+        _session,
+        refPtr,
+        pathPtr,
+        oldPathPtr,
+      );
+    } finally {
+      malloc.free(refPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
     }
   }
 

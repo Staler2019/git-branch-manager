@@ -52,3 +52,15 @@ GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, con
 } catch (...) {
     reportCurrentException(__func__);
 }
+
+GBM_API void gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
+                                                                  const char* ref,
+                                                                  const char* path,
+                                                                  const char* oldPath) try {
+    toSession(session)->requestCompareWithWorkingCopyFileFullDiff(
+        ref != nullptr ? std::string(ref) : "",
+        path != nullptr ? std::string(path) : "",
+        oldPath != nullptr ? std::string(oldPath) : "");
+} catch (...) {
+    reportCurrentException(__func__);
+}

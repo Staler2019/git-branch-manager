@@ -275,6 +275,74 @@ TEST_F(CompareApiTest, CompareFileDiffRepliesWithOnlyTheRequestedPath) {
     EXPECT_EQ(payload.find("\"unrelated\""), std::string::npos) << payload;
 }
 
+// Compare-with-Working-Copy's per-file full read
+// (gbm_request_compare_with_working_copy_file_full_diff, plan S3-dv commit 3):
+// one file against the live work tree, one hunk, on its own event.
+TEST_F(CompareApiTest, CompareWithWorkingCopyFileFullDiffIsOneHunkOfTheWholeFile) {
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) out << i << "\n";
+    }
+    ASSERT_EQ(runGit({"add", "long.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "long"}), 0);
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) {
+            if (i == 5 || i == 45)
+                out << "edited " << i << "\n";
+            else
+                out << i << "\n";
+        }
+    }
+    // A second changed file the whole-tree diff would also report.
+    std::ofstream(repo_ / "main-only.txt") << "uncommitted\n";
+
+    gbm_request_compare_with_working_copy_file_full_diff(
+        session_, "main", "long.txt", /*oldPath=*/nullptr);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string json =
+        log_.lastPayloadOfType(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    EXPECT_NE(json.find("\"ref\":\"main\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"path\":\"long.txt\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"oldStart\":1,\"oldCount\":50"), std::string::npos) << json;
+    EXPECT_EQ(json.find("\"oldCount\":", json.find("\"oldCount\":") + 1), std::string::npos)
+        << "exactly one hunk: " << json;
+    EXPECT_EQ(json.find("main-only.txt"), std::string::npos) << "only the asked file: " << json;
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY).empty())
+        << "the full diff answers on its own event";
+}
+
+// A staged `git mv` plus an edit, asked with its old path: git pairs the two
+// halves against the work tree (probed on git 2.56.1 before this was written).
+TEST_F(CompareApiTest, CompareWithWorkingCopyFileFullDiffOfAStagedRenameIsARename) {
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) out << i << "\n";
+    }
+    ASSERT_EQ(runGit({"add", "long.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "long"}), 0);
+    ASSERT_EQ(runGit({"mv", "long.txt", "moved.txt"}), 0);
+    {
+        std::ofstream out(repo_ / "moved.txt");
+        for (int i = 1; i <= 50; ++i) out << (i == 25 ? "edited" : std::to_string(i)) << "\n";
+    }
+
+    gbm_request_compare_with_working_copy_file_full_diff(session_, "main", "moved.txt", "long.txt");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string json =
+        log_.lastPayloadOfType(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    EXPECT_NE(json.find("\"oldPath\":\"long.txt\",\"newPath\":\"moved.txt\",\"kind\":3"),
+              std::string::npos)
+        << json;
+    EXPECT_NE(json.find("\"oldStart\":1,\"oldCount\":50"), std::string::npos) << json;
+}
+
 TEST_F(CompareApiTest, CompareRefsReportsAnErrorWhenARefIsEmpty) {
     gbm_request_compare_refs(session_, "main", "", /*threeDot=*/1);
     ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_ERROR_OCCURRED); }));

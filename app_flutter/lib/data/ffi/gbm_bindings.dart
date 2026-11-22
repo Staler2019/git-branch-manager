@@ -62,6 +62,7 @@ abstract final class GbmEventType {
   static const int workingCopyFullDiffReady = 41;
   static const int commitFileFullDiffReady = 42;
   static const int compareFileFullDiffReady = 43;
+  static const int compareWorkingCopyFileFullDiffReady = 44;
 }
 
 /// `void (*)(GbmSessionHandle, int32_t, const uint8_t*, int32_t, void*)`.
@@ -1828,6 +1829,12 @@ class GbmBindings {
             _RequestCompareWithWorkingCopyNative,
             RequestCompareWithWorkingCopyDart
           >('gbm_request_compare_with_working_copy'),
+      // (session, ref, path, oldPath): the same shape as the commit file read.
+      requestCompareWithWorkingCopyFileFullDiff = library
+          .lookupFunction<
+            _RequestCommitFileDiffNative,
+            RequestCommitFileDiffDart
+          >('gbm_request_compare_with_working_copy_file_full_diff'),
       requestFileHistory = library
           .lookupFunction<_RequestFileHistoryNative, RequestFileHistoryDart>(
             'gbm_request_file_history',
@@ -2204,6 +2211,7 @@ class GbmBindings {
   final RemoteAddDart remoteAdd;
   final RemoteRemoveDart remoteRemove;
   final RequestCompareWithWorkingCopyDart requestCompareWithWorkingCopy;
+  final RequestCommitFileDiffDart requestCompareWithWorkingCopyFileFullDiff;
   final RequestFileHistoryDart requestFileHistory;
   final RequestLineHistoryDart requestLineHistory;
   final RequestReflogDart requestReflog;

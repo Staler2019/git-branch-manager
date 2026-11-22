@@ -221,6 +221,58 @@ void main() {
     });
   });
 
+  // Compare-with-Working-Copy's per-file full read
+  // (gbm_request_compare_with_working_copy_file_full_diff, plan S3-dv commit
+  // 3): its own map under (ref, path).
+  group('compareWorkingCopyFileFullDiffs', () {
+    GbmEvent reply(String path) => GbmEvent(
+      GbmEventType.compareWorkingCopyFileFullDiffReady,
+      utf8.encode(
+        jsonEncode(<String, dynamic>{
+          'ref': 'main',
+          'path': path,
+          'diff': <String, dynamic>{
+            'files': <dynamic>[],
+            'truncated': false,
+            'inputBytes': 0,
+          },
+        }),
+      ),
+    );
+
+    test('the event id matches gbm_capi.h', () {
+      expect(GbmEventType.compareWorkingCopyFileFullDiffReady, 44);
+    });
+
+    test('a reply lands under (ref, path), leaving the whole-tree result '
+        'alone', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(reply('a.dart'));
+
+      expect(c.state.compareWorkingCopyFileFullDiffs.keys, <String>[
+        compareWorkingCopyFileFullDiffKey('main', 'a.dart'),
+      ]);
+      expect(c.state.compareWithWorkingCopyResults, isEmpty);
+    });
+
+    test('is bounded, dropping the least recently answered', () {
+      final FakeRepoSessionController c = _controller();
+      for (int i = 0; i <= kMaxCachedFullDiffs; i++) {
+        c.debugHandleEvent(reply('f$i.dart'));
+      }
+      expect(
+        c.state.compareWorkingCopyFileFullDiffs,
+        hasLength(kMaxCachedFullDiffs),
+      );
+      expect(
+        c.state.compareWorkingCopyFileFullDiffs.containsKey(
+          compareWorkingCopyFileFullDiffKey('main', 'f0.dart'),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('workingCopyFullDiffs', () {
     test('a full-diff reply lands under the -U3 key, in its own map', () {
       final FakeRepoSessionController c = _controller();

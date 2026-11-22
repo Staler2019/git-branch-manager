@@ -2274,6 +2274,51 @@ void Session::requestCompareWithWorkingCopy(std::string ref) {
         errorReply());
 }
 
+void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,
+                                                        std::string path,
+                                                        std::string oldPath) {
+    // post, not postFront, as requestCommitFileFullDiff
+    // ([CPP-interactive-reads-go-to-the-front]).
+    postRead(
+        ReadLane::Back,
+        "Session::requestCompareWithWorkingCopyFileFullDiff",
+        [this, ref = std::move(ref), path = std::move(path), oldPath = std::move(oldPath)]() {
+            const GitResult<ObjectId> resolved =
+                refStore_->resolveRevision(ref, readCancel_.token());
+            if (!resolved) {
+                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(resolved.error()));
+                return;
+            }
+            std::vector<std::string> paths;
+            if (!oldPath.empty() && oldPath != path) {
+                paths.push_back(oldPath);
+            }
+            paths.push_back(path);
+            const GitResult<DiffService::ParsedDiffPtr> result = diffs_->commitVsWorkingTree(
+                *resolved, DiffOptions::fullFile(), readCancel_.token(), paths);
+            if (!result) {
+                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                return;
+            }
+            // Same as emitWorkingCopyDiff: two pathspecs can answer with two
+            // files, and the reply describes only the one it names.
+            ParsedDiff onlyRequested = *result.value();
+            if (!oldPath.empty() && oldPath != path) {
+                std::erase_if(onlyRequested.files,
+                              [&path](const DiffFile& file) { return file.newPath != path; });
+            }
+            std::string payload = "{\"ref\":";
+            jsonAppendEscaped(payload, ref);
+            payload += ",\"path\":";
+            jsonAppendEscaped(payload, path);
+            payload += ",\"diff\":";
+            payload += toJson(onlyRequested);
+            payload += '}';
+            callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY, payload);
+        },
+        errorReply());
+}
+
 void Session::requestFileHistory(std::string path, std::string startRevision) {
     postRead(
         ReadLane::Front,

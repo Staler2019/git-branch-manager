@@ -319,6 +319,10 @@ enum GbmEventType {
     /// gbm_request_compare_file_full_diff(); its diff is one hunk of the
     /// whole file.
     GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY = 43,
+    /// payload: {"ref": string, "path": string, "diff": ParsedDiff JSON}.
+    /// Reply to gbm_request_compare_with_working_copy_file_full_diff(); its
+    /// diff holds the one requested file as one hunk of the whole file.
+    GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY = 44,
 };
 
 typedef void (*GbmEventCallback)(GbmSessionHandle session,
@@ -602,6 +606,19 @@ GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
 /// fires GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY, or
 /// GBM_EVENT_ERROR_OCCURRED on failure (e.g. `ref` does not resolve).
 GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref);
+
+/// One file of gbm_request_compare_with_working_copy()'s diff, with unlimited
+/// context, so its one hunk holds every line of the file, for Compare's
+/// full-file view. `oldPath` (NULL or empty for none) is the file's name in
+/// `ref` when it was renamed; it joins the pathspec so git can pair the
+/// rename, and the reply still holds only the file whose new path is `path`.
+/// Queued behind other reads rather than in front of them. Async: fires
+/// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY, or
+/// GBM_EVENT_ERROR_OCCURRED on failure (e.g. `ref` does not resolve).
+GBM_API void gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
+                                                                  const char* ref,
+                                                                  const char* path,
+                                                                  const char* oldPath);
 
 GBM_API int32_t gbm_graph_snapshot_lane_count(GbmSessionHandle session);
 GBM_API int32_t gbm_graph_snapshot_complete(GbmSessionHandle session);

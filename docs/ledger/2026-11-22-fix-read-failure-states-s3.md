@@ -4,6 +4,8 @@
 
 R-B（讀取失敗在畫面內一行訊息）要做 S3：Compare 與 History 明細的讀取失敗。動工前發現 Compare 頁本身沒照 P12：spec 的三段是「commits、files、diff」，app 沒有 commits 欄，`CompareResult.commits` 解析了卻沒有讀者（[CULT-orphan-wiring]），窗格是固定 `SizedBox(width: 260)` 而不是 P12 的 `.split-v`。`7a4f6a6a` 先把 conformance matrix 的 P12 CHANGEVIEWS 4 改判為部分。使用者裁定 S3 切成 S3a-0、S3-dv、S3a、S3b、S3c，S3a-0（「可能要先修目前樣式符合才能做」）先做；設計稿是 `docs/claude-design-demo/compare-page-p12-spec.html`。
 
+S3-dv（2026-11-22）：S3a-0 之後使用者要求「history 跟compare 要補齊 working copy 的 [2 file | unified] + Full file ，然後一樣行對齊」「應該不用卡片樣式」；History 只有 `side by side`／`unified`，Compare 只有 `DiffPage`，兩者都沒有 Full file。
+
 ## Task
 
 依已核准的 S3a-0 計畫（7 個 commit，ASK 模式）讓 Compare 頁照 P12：
@@ -11,6 +13,8 @@ R-B（讀取失敗在畫面內一行訊息）要做 S3：Compare 與 History 明
 - 工具列、ref chip（「(2)」）、range 文字切換（「i 一起做」）、merge base 移到狀態列且用共用元件（「用共用元件 (建議)」）。
 - ref↔ref diff 標題列補回「唯讀」（「5b補回來」）。
 - 開著的分頁跟 F5／切回視窗重讀（「加進 S3a-0 (建議)」）。
+
+S3-dv（ASK 模式，「核准，ASK 模式 (建議)」）：設定「設定照你建議」——`fullFileViewEnabled` 三頁共用、`diffViewMode` History 與 Compare 共用、Working Copy 保留自己的；三種全檔讀取（commit 檔、compare 檔、ref 對 Working Copy 檔）各一個事件；兩欄切換紀錄就地更正。停止條件：5000 行 `2 file` 每幀超過 16 ms 先問。
 
 ## Action
 
@@ -23,6 +27,17 @@ R-B（讀取失敗在畫面內一行訊息）要做 S3：Compare 與 History 明
 6. `4fa1aa6a` 重讀：`listenToRefreshSweep` → `_request(force: true)`；回覆到了才用新回覆的 files 重讀選中檔案的 diff（`renamedFrom` 推 `oldPath`，[GIT-rename-pathspec-needs-both-paths]），選中檔案不在新回覆裡就取消選取。結果物件沒有 `==`、controller 也不去重，所以 `select` 以 identity 判斷新回覆。首輪 9/9 紅，但另外補跑的「拿掉 `_lastRequested` 去重」存活：反向測試只改 session 沒改分頁，而 `_request` 只在分頁變動時被呼叫；補「捲動位置變了、ref 沒變」後只紅那一個，10/10。
 7. `bec7b1db` matrix CHANGEVIEWS 4 恢復符合、P12 小計回 8/9，舊判定以刪除線保留。
 
+S3-dv，十三個 commit：
+1. `3c71fff5`／`08d99af5`／`1656a9d8` 原生端事件 42／43／44：`DiffOptions::fullFile()`、`ReadLane::Back`、rename 帶 old path、事件 44 以 `commitVsWorkingTree` 新的 `paths` 加 `--` 再濾 newPath。Mutation 5/5、5/5、6/6。
+2. `93b2e0fa` `ReadOnlyFileDiffPane` 與 `chooseDiffForPane`（超過 `fullFileViewMaxLines` 顯示片段、按鈕停用、tooltip `File too large for full view`，照 WC）。Mutation 8/8。
+3. `d2511554` History、`c02e8853` Compare 改用窗格；Compare 的 F5 重讀在 Full file 開著時兩支都重讀全檔（WC 的全檔不在重讀回覆裡，plan-verifier REVISE #1）。Mutation 7/7、9/9。`9ab24efc` 紀錄就地更正。
+4. 停止條件觸發：profile 實測開啟一幀 build unified 1012 ms、2 file 1600 ms（1000 行 240–280 ms）。使用者裁定「改成 lazy（建議）」：`8c17b4e0`、`5289c626` 把檔案→hunk→行攤平成 `ListView.builder`，位置以 `9ab24efc` eager 版錄下的 rect 為 oracle。Mutation 5/4（存活的是沒有呼叫端的 `staged`）、6/6。第一個「改回 eager」mutation 寫成 `ListView(children:)`，它本身就是 lazy，0 紅不算數，換成單一 `Column` 才紅。
+5. lazy 後 5000 行開啟 build unified 83–119 ms、2 file 102–106 ms（預算 ≤ 100），捲動 p90 8／12 ms、最差一幀 16–18 ms。剩下成本是 `widestLineWidth` 整段排版（80–97 ms，配對 0.15 ms）。使用者裁定「接受現在的數字」。量測檔 `integration_test/perf/readonly_full_file_perf_test.dart` 初版捲的是 `GbmCodeHScroll` 的水平捲軸，已改成找垂直的那個。
+6. spec-auditor：43 值、35 符合、0 不符、8 無出處（3 個既有行為，5 個「唯讀」細節）。使用者裁定「實際上是唯讀，就加上」、範圍「History 和 Compare 全加」：`44c2c64a` 窗格一律顯示「唯讀」、拿掉 `readOnly`；`01ce9d7f` 設計稿與 matrix 就地更正。Mutation 3/3。
+7. `8b52c371` 使用者「ok 拿掉」：DiffPage 的 `staged` 自 `7abb7282` 起沒有呼叫端，只決定 05-G 停用項目的 Stage／Unstage 字樣。
+8. 接線稽核發現 `SideBySideDiffView` 不讀 `truncated`（History 的 2 file 既有，Compare 改用窗格後也碰得到）：`1ed80665`。Mutation 1/1。
+9. verifier REFUTED（F1，P2）：History 是不保留的 route、選取卻留在 provider，在 WC 開 Full file 再回 History 不會讀全檔。`fc1dcb42` 掛上時 post-frame 檢查一次。Mutation 4/4。A1：我在 matrix 寫的「`DiffPage` was not touched」不實，`a363f5e4` 就地更正。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -33,3 +48,10 @@ R-B（讀取失敗在畫面內一行訊息）要做 S3：Compare 與 History 明
   - P4：Enter 送出的短 hex 若是某選項標籤的子字串（如 `fe` 對 `feature/foo`），`RawAutocomplete` 會選高亮的選項而非當成 revision。
   - P4：sweep 觸發時若初次請求還沒回來，先到的舊回覆會清掉 `_sweepPending`，取消選取依舊檔案清單判斷（diff 內容仍是新讀的）；未重現。
 - PR 依裁定「先不開，繼續 S3-dv」，S3 做完再一起開。沒有值得提煉成規則的新事實。
+
+S3-dv：
+- 最終 `flutter test` +4815 ~19、analyze 0；ctest 1194/1194（第一次指錯建置目錄、第二次被 `| head` 截斷，兩次都沒有結果，第三次寫進檔案才完整）；`check-native-exception-guards.py` 通過。
+- 裝置層 27 個檔逐檔跑，26 綠；`cherry_pick_record_origin_flow_test` 第一次 1 紅 1 綠（只留了結果行，看不到原因），之後單獨重跑 4 次都 2/2。原因未查明。
+- verifier：首輪 REFUTED（F1），修正後複驗 CONFIRMED，含原 probe `fullReads=1`。
+- 照現狀、未修：全檔 diff 本身被 2 MB 上限拒絕時窗格退回片段且按鈕仍按下，與 WC 相同（接線稽核與 verifier A2）；讀取在途中時重新掛上會再送一次同樣的讀取（verifier P4）。
+- 沒有新規則：[FLU-listen-misses-the-current-value] 已涵蓋 F1 的形狀。

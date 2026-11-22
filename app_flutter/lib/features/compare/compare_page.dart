@@ -908,7 +908,7 @@ class _RefCompareFileList extends StatelessWidget {
     if (files.isEmpty) {
       return Column(
         children: <Widget>[
-          const _FileListPanelHeader(),
+          _FileListPanelHeader(count: files.length),
           Expanded(
             child: Center(
               child: Text(
@@ -922,7 +922,7 @@ class _RefCompareFileList extends StatelessWidget {
     }
     return Column(
       children: <Widget>[
-        const _FileListPanelHeader(),
+        _FileListPanelHeader(count: files.length),
         Expanded(
           child: viewMode == FileListViewMode.list
               ? NotificationListener<ScrollEndNotification>(
@@ -1009,8 +1009,13 @@ class _RefCompareFileList extends StatelessWidget {
 /// [_RefCompareFileList] and [_WorkingCopyFileList] -- spec page 03 item 10:
 /// the same List/Tree preference applies to Working Copy, History's Changed
 /// files, Compare's Files, and the Conflict window's file rail.
+///
+/// [count] is P12's `Files · 12`, as [CompareCommitsPane] counts its commits;
+/// null when there is no result to count (C1), so the heading reads `FILES`.
 class _FileListPanelHeader extends StatelessWidget {
-  const _FileListPanelHeader();
+  const _FileListPanelHeader({this.count});
+
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -1026,7 +1031,7 @@ class _FileListPanelHeader extends StatelessWidget {
         children: <Widget>[
           Expanded(
             child: Text(
-              'FILES',
+              count == null ? 'FILES' : 'FILES · $count',
               style: TextStyle(
                 fontSize: GbmTypography.textXs,
                 fontWeight: GbmTypography.weightSemibold,
@@ -1075,7 +1080,7 @@ class _WorkingCopyFileList extends StatelessWidget {
     if (files.isEmpty) {
       return Column(
         children: <Widget>[
-          const _FileListPanelHeader(),
+          _FileListPanelHeader(count: files.length),
           Expanded(
             child: Center(
               child: Text(
@@ -1089,7 +1094,7 @@ class _WorkingCopyFileList extends StatelessWidget {
     }
     return Column(
       children: <Widget>[
-        const _FileListPanelHeader(),
+        _FileListPanelHeader(count: files.length),
         Expanded(
           child: viewMode == FileListViewMode.list
               ? NotificationListener<ScrollEndNotification>(

@@ -1053,6 +1053,79 @@ void main() {
   // one compare read, so its failure belongs to the whole result area -- one
   // banner under the toolbar, across the three panes, which stand empty; the
   // status bar has no merge base to write and is left blank.
+  // P12's mock heads the list `Files · 12` (compare-page-p12-spec.html),
+  // as COMMITS carries its own count.
+  group('ComparePage FILES heading', () {
+    testWidgets('ref ↔ ref: counts the files', (tester) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main', right: 'feature'),
+        state: RepoSessionState(
+          compareResults: <String, CompareResult>{
+            CompareResult.key('main', 'feature', true): CompareResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              mergeBase: 'abc123',
+              commits: const <String>[],
+              files: <DiffFile>[_file('a.dart'), _file('b.dart')],
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.text('FILES · 2'), findsOneWidget);
+    });
+
+    testWidgets('ref ↔ ref: an empty result reads FILES · 0', (tester) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main', right: 'feature'),
+        state: RepoSessionState(
+          compareResults: <String, CompareResult>{
+            CompareResult.key('main', 'feature', true): const CompareResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              mergeBase: 'abc123',
+              commits: <String>[],
+              files: <DiffFile>[],
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.text('FILES · 0'), findsOneWidget);
+    });
+
+    testWidgets('Working Copy: counts the files', (tester) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main'),
+        state: RepoSessionState(
+          compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
+            CompareWithWorkingCopyResult.key(
+              'main',
+            ): CompareWithWorkingCopyResult(
+              ref: 'main',
+              commits: const <String>[],
+              diff: ParsedDiff(
+                files: <DiffFile>[_file('a.dart')],
+                truncated: false,
+                inputBytes: 0,
+              ),
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.text('FILES · 1'), findsOneWidget);
+    });
+  });
+
   group('ComparePage compare failure (C1)', () {
     const GitError error = GitError(
       code: 2,

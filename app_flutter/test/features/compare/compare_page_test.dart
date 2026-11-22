@@ -18,6 +18,7 @@ import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/compare/compare_page.dart';
 import 'package:gbm_flutter/features/compare/widgets/compare_commits_pane.dart';
+import 'package:gbm_flutter/features/compare/widgets/compare_ref_picker.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
@@ -368,6 +369,36 @@ void main() {
         tester.widget<Text>(find.text('two-dot')).style?.color,
         context.gbmColors.textTertiary,
       );
+    });
+
+    testWidgets('the ref chips hug their names; Swap follows the right chip '
+        'and the range toggle sits at the far end', (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(base),
+        viewMode: FileListViewMode.list,
+      );
+
+      final List<Rect> chips = <Rect>[
+        for (final Element e in find.byType(CompareRefPicker).evaluate())
+          tester.getRect(find.byWidget(e.widget)),
+      ];
+      expect(chips, hasLength(2));
+      for (final Rect chip in chips) {
+        expect(
+          chip.width,
+          lessThan(200),
+          reason: 'a chip, not a stretched field',
+        );
+      }
+      final Rect swap = tester.getRect(find.widgetWithText(GbmButton, 'Swap'));
+      expect(swap.left, chips[1].right + 7);
+      final Rect threeDot = tester.getRect(find.text('three-dot'));
+      expect(threeDot.right, 1280 - 10, reason: 'P12 mkbar padding 0 10');
     });
 
     testWidgets('tapping two-dot switches the tab to a two-dot range', (

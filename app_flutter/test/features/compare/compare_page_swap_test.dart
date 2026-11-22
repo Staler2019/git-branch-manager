@@ -34,20 +34,20 @@ final String _repoId = repoIdFor('/test/repo');
 
 /// The text each [CompareRefPicker] is actually showing, left to right.
 ///
-/// Read off the controllers rather than with `find.text`, because the claim
-/// is about *which* field carries which ref -- `find.text('develop')` is
-/// satisfied by either side ([FLU-finder-proves-existence-not-position]).
+/// Read per picker rather than with `find.text`, because the claim is about
+/// *which* picker carries which ref -- `find.text('develop')` is satisfied by
+/// either side ([FLU-finder-proves-existence-not-position]). At rest a picker
+/// is a chip whose one [Text] is its label.
 List<String> _pickerTexts(WidgetTester tester) => <String>[
   for (final Element element in find.byType(CompareRefPicker).evaluate())
     tester
-        .widget<TextField>(
+        .widget<Text>(
           find.descendant(
             of: find.byWidget(element.widget),
-            matching: find.byType(TextField),
+            matching: find.byType(Text),
           ),
         )
-        .controller!
-        .text,
+        .data!,
 ];
 
 void main() {

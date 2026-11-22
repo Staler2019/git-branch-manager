@@ -268,48 +268,65 @@ class _ComparePageState extends ConsumerState<ComparePage> {
             color: colors.surfacePanelRaised,
             border: Border(bottom: BorderSide(color: colors.borderSubtle)),
           ),
+          // The left group sits in an Expanded row of its own: two loose
+          // Flexible chips beside a Spacer would leave the Spacer a third of
+          // the free space, and the toggle short of the far end.
           child: Row(
             children: <Widget>[
-              LucideIcon('git-compare', size: 12, color: colors.textTertiary),
-              gap,
-              Text(
-                'Compare',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: GbmTypography.weightSemibold,
-                  color: colors.textSecondary,
-                ),
-              ),
-              gap,
               Expanded(
-                child: CompareRefPicker(
-                  options: leftOptions,
-                  value: spec.left,
-                  onChanged: (String? left) => _updateRefs(
-                    spec,
-                    left: left ?? spec.left,
-                    right: spec.right,
-                  ),
+                child: Row(
+                  children: <Widget>[
+                    LucideIcon(
+                      'git-compare',
+                      size: 12,
+                      color: colors.textTertiary,
+                    ),
+                    gap,
+                    Text(
+                      'Compare',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: GbmTypography.weightSemibold,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    gap,
+                    // Flexible, not Expanded: a chip hugs its name and only gives
+                    // way when the window is too narrow for both.
+                    Flexible(
+                      child: CompareRefPicker(
+                        options: leftOptions,
+                        value: spec.left,
+                        onChanged: (String? left) => _updateRefs(
+                          spec,
+                          left: left ?? spec.left,
+                          right: spec.right,
+                        ),
+                      ),
+                    ),
+                    gap,
+                    Text(
+                      '→',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                    gap,
+                    Flexible(
+                      child: CompareRefPicker(
+                        options: rightOptions,
+                        value: spec.right,
+                        onChanged: (String? right) =>
+                            _updateRefs(spec, left: spec.left, right: right),
+                      ),
+                    ),
+                    gap,
+                    _swapButton(spec),
+                  ],
                 ),
               ),
-              gap,
-              Text(
-                '→',
-                style: TextStyle(fontSize: 10.5, color: colors.textTertiary),
-              ),
-              gap,
-              Expanded(
-                child: CompareRefPicker(
-                  options: rightOptions,
-                  value: spec.right,
-                  onChanged: (String? right) =>
-                      _updateRefs(spec, left: spec.left, right: right),
-                ),
-              ),
-              gap,
-              _swapButton(spec),
               if (!spec.rightIsWorkingCopy) ...<Widget>[
-                gap,
                 _ThreeDotToggle(
                   threeDot: spec.threeDot,
                   onChanged: (bool value) => ref

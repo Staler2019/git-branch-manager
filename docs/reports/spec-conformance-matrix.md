@@ -486,7 +486,9 @@ the Working Copy are unchanged, and `DiffPage` was not touched.~~ Since
 fix/read-failure-states-s3 (S3-dv, user ruling 「history 跟compare 要補齊 working
 copy 的 [2 file | unified] + Full file」) Compare carries it too, through the
 shared `ReadOnlyFileDiffPane`; the panels and the Working Copy's own switch are
-unchanged, and `DiffPage` was not touched.
+unchanged~~, and `DiffPage` was not touched~~. `DiffPage` and `SideBySideDiffView`
+were changed in the same round: built lazily (5,000-line full files), `DiffPage`
+lost its caller-less `staged`, and `SideBySideDiffView` reads `truncated`.
 
 **The reason this correction is written here and not only in the ledger**: an
 orphan sweep reads this table. Left as it was, the row would have justified

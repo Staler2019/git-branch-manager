@@ -318,10 +318,11 @@ enum GbmEventType {
     /// file.
     GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY = 42,
     /// payload: {"left": string, "right": string, "threeDot": bool, "path":
-    /// string, "diff": ParsedDiff JSON}, the same shape as
+    /// string, "diff": ParsedDiff JSON or null, "error": GitError JSON or
+    /// null} -- exactly one of the last two is non-null; the same shape as
     /// GBM_EVENT_COMPARE_FILE_DIFF_READY. Reply to
-    /// gbm_request_compare_file_full_diff(); its diff is one hunk of the
-    /// whole file.
+    /// gbm_request_compare_file_full_diff(), on success and on failure; its
+    /// diff is one hunk of the whole file.
     GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY = 43,
     /// payload: {"ref": string, "path": string, "diff": ParsedDiff JSON or
     /// null, "error": GitError JSON or null} -- exactly one of the last two

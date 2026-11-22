@@ -17,10 +17,13 @@ import '../../widgets/file_change_glyph.dart';
 import '../../widgets/file_list_mode_switcher.dart';
 import '../../widgets/file_list_mode_toggle_button.dart';
 import '../../widgets/gbm_badge.dart';
+import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_diff_header_bar.dart';
 import '../../widgets/gbm_row.dart';
+import '../../widgets/lucide_icon.dart';
 import '../../widgets/split_pane.dart';
 import '../diff/diff_page.dart';
+import '../panels/panel_widgets.dart';
 import 'widgets/compare_commits_pane.dart';
 import 'widgets/compare_ref_picker.dart';
 
@@ -250,13 +253,34 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       includeWorkingCopy: true,
     );
 
+    // Spec page 12's toolbar (`.mkbar`, 34px, gap 7): git-compare icon,
+    // `Compare`, the two refs with a one-way `→` (the commit list is
+    // `left..right`, so the direction is real), a text Swap, then the range
+    // toggle.
+    const Widget gap = SizedBox(width: 7);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.all(GbmSpacing.space3),
+        Container(
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: colors.surfacePanelRaised,
+            border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+          ),
           child: Row(
             children: <Widget>[
+              LucideIcon('git-compare', size: 12, color: colors.textTertiary),
+              gap,
+              Text(
+                'Compare',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: GbmTypography.weightSemibold,
+                  color: colors.textSecondary,
+                ),
+              ),
+              gap,
               Expanded(
                 child: CompareRefPicker(
                   options: leftOptions,
@@ -268,17 +292,12 @@ class _ComparePageState extends ConsumerState<ComparePage> {
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: spec.rightIsWorkingCopy ? kSwapBlockedTooltip : 'Swap',
-                icon: Icon(Icons.swap_horiz, color: colors.textSecondary),
-                onPressed: spec.rightIsWorkingCopy
-                    ? null
-                    : () => _updateRefs(
-                        spec,
-                        left: spec.right!,
-                        right: spec.left,
-                      ),
+              gap,
+              Text(
+                '→',
+                style: TextStyle(fontSize: 10.5, color: colors.textTertiary),
               ),
+              gap,
               Expanded(
                 child: CompareRefPicker(
                   options: rightOptions,
@@ -287,8 +306,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
                       _updateRefs(spec, left: spec.left, right: right),
                 ),
               ),
+              gap,
+              _swapButton(spec),
               if (!spec.rightIsWorkingCopy) ...<Widget>[
-                const SizedBox(width: GbmSpacing.space2),
+                gap,
                 _ThreeDotToggle(
                   threeDot: spec.threeDot,
                   onChanged: (bool value) => ref
@@ -304,48 +325,81 @@ class _ComparePageState extends ConsumerState<ComparePage> {
             ],
           ),
         ),
-        if (!spec.rightIsWorkingCopy) _buildMergeBaseLine(context, spec),
-        const Divider(height: 1),
         Expanded(child: _buildResult(context, spec, session)),
+        PanelStatusBarText(text: _statusText(spec, session)),
       ],
     );
+  }
+
+  /// Working Copy is always the right side, so Swap is disabled there and the
+  /// tooltip says why ([kSwapBlockedTooltip]).
+  Widget _swapButton(CompareTabSpec spec) {
+    if (spec.rightIsWorkingCopy) {
+      return const Tooltip(
+        message: kSwapBlockedTooltip,
+        child: GbmButton(
+          label: 'Swap',
+          kind: GbmButtonKind.ghost,
+          size: GbmButtonSize.sm,
+          onPressed: null,
+        ),
+      );
+    }
+    return GbmButton(
+      label: 'Swap',
+      kind: GbmButtonKind.ghost,
+      size: GbmButtonSize.sm,
+      onPressed: () => _updateRefs(spec, left: spec.right!, right: spec.left),
+    );
+  }
+
+  /// P12 mock: `merge base 7c3d9e2 · 18 commits · 12 files · +420 −86`.
+  /// Against Working Copy there is no merge base, so the clause is dropped.
+  String _statusText(CompareTabSpec spec, RepoSessionState session) {
+    final List<String> commits;
+    final List<DiffFile> files;
+    String? mergeBaseClause;
+    if (spec.rightIsWorkingCopy) {
+      final CompareWithWorkingCopyResult? result =
+          session
+              .compareWithWorkingCopyResults[CompareWithWorkingCopyResult.key(
+            spec.left,
+          )];
+      if (result == null) return 'Comparing…';
+      commits = result.commits;
+      files = result.diff.files;
+    } else {
+      final CompareResult? result =
+          session.compareResults[CompareResult.key(
+            spec.left,
+            spec.right!,
+            spec.threeDot,
+          )];
+      if (result == null) return 'Comparing…';
+      commits = result.commits;
+      files = result.files;
+      mergeBaseClause = result.mergeBase.isEmpty
+          ? 'no merge base'
+          : 'merge base ${result.mergeBase.length > 7 ? result.mergeBase.substring(0, 7) : result.mergeBase}';
+    }
+    int added = 0;
+    int removed = 0;
+    for (final DiffFile f in files) {
+      added += f.addedLines;
+      removed += f.removedLines;
+    }
+    return <String>[
+      ?mergeBaseClause,
+      '${commits.length} ${commits.length == 1 ? 'commit' : 'commits'}',
+      '${files.length} ${files.length == 1 ? 'file' : 'files'}',
+      '+$added −$removed',
+    ].join(' · ');
   }
 
   void _updateRefs(CompareTabSpec spec, {required String left, String? right}) {
     ref
         .read(compareTabsProvider(widget.identity).notifier)
         .updateRefs(spec.id, left: left, right: right, threeDot: spec.threeDot);
-  }
-
-  Widget _buildMergeBaseLine(BuildContext context, CompareTabSpec spec) {
-    final GbmColors colors = context.gbmColors;
-    final RepoSessionState session = ref.watch(
-      repoSessionProvider(widget.identity),
-    );
-    final CompareResult? result =
-        session.compareResults[CompareResult.key(
-          spec.left,
-          spec.right!,
-          spec.threeDot,
-        )];
-    final String text = result == null
-        ? 'Comparing…'
-        : result.mergeBase.isEmpty
-        ? 'No common ancestor (unrelated histories)'
-        : 'Merge base: ${result.mergeBase.substring(0, result.mergeBase.length < 8 ? result.mergeBase.length : 8)}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: GbmSpacing.space3,
-        vertical: GbmSpacing.space1,
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: GbmTypography.textXs,
-          color: colors.textTertiary,
-        ),
-      ),
-    );
   }
 
   Widget _buildResult(
@@ -497,6 +551,8 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   }
 }
 
+/// P12 mock's `two-dot · three-dot`: the active range in accent, the other
+/// tertiary. Replaces a Material [SegmentedButton] reading `...` / `..`.
 class _ThreeDotToggle extends StatelessWidget {
   const _ThreeDotToggle({required this.threeDot, required this.onChanged});
 
@@ -505,13 +561,31 @@ class _ThreeDotToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<bool>(
-      segments: const <ButtonSegment<bool>>[
-        ButtonSegment<bool>(value: true, label: Text('...')),
-        ButtonSegment<bool>(value: false, label: Text('..')),
+    final GbmColors colors = context.gbmColors;
+    Widget word(String label, bool value) => MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // Tapping the active word is a no-op, as GbmSegmentedControl's is.
+        onTap: value == threeDot ? null : () => onChanged(value),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            color: value == threeDot ? colors.accent : colors.textTertiary,
+          ),
+        ),
+      ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        word('two-dot', false),
+        const SizedBox(width: 7),
+        Text('·', style: TextStyle(fontSize: 10.5, color: colors.textTertiary)),
+        const SizedBox(width: 7),
+        word('three-dot', true),
       ],
-      selected: <bool>{threeDot},
-      onSelectionChanged: (Set<bool> selection) => onChanged(selection.first),
     );
   }
 }

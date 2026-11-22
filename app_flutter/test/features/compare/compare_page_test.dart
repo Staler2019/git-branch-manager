@@ -23,6 +23,9 @@ import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
 import 'package:gbm_flutter/widgets/file_list_mode_toggle_button.dart';
 import 'package:gbm_flutter/widgets/file_tree_folder_row.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
+import 'package:gbm_flutter/widgets/lucide_icon.dart';
+import 'package:gbm_flutter/widgets/gbm_button.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
 import 'package:gbm_flutter/widgets/split_pane.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,6 +59,8 @@ Future<void> _pump(
   required CompareTabSpec tab,
   required RepoSessionState state,
   required FileListViewMode viewMode,
+  // A pending compare shows a spinner, which never settles.
+  bool settle = true,
 }) async {
   SharedPreferences.setMockInitialValues(<String, Object>{
     'fileListViewMode': viewMode == FileListViewMode.tree ? 'tree' : 'list',
@@ -92,7 +97,11 @@ Future<void> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
 void main() {
@@ -281,5 +290,182 @@ void main() {
         );
       });
     }
+  });
+
+  // Spec page 12's toolbar and status bar: the git-compare icon and
+  // `Compare`, the refs with a one-way `→` between them, a text Swap, the
+  // `two-dot · three-dot` text toggle; the merge base moves to the status
+  // bar as 7 hex chars (P12 mock: `merge base 7c3d9e2 · 18 commits · 12 files
+  // · +420 −86`).
+  group('ComparePage toolbar and status bar', () {
+    final String base = 'abcdef0${'1' * 33}';
+    DiffFile counted(String path, int added, int removed) => DiffFile(
+      oldPath: path,
+      newPath: path,
+      kind: FileChangeKind.modified,
+      oldMode: '100644',
+      newMode: '100644',
+      oldBlob: 'aaa',
+      newBlob: 'bbb',
+      binary: false,
+      similarity: 0,
+      addedLines: added,
+      removedLines: removed,
+      displayPath: path,
+      hunks: const <DiffHunk>[],
+    );
+    final List<DiffFile> files = <DiffFile>[
+      counted('a.dart', 10, 2),
+      counted('b.dart', 5, 0),
+    ];
+    RepoSessionState refState(String mergeBase) => RepoSessionState(
+      compareResults: <String, CompareResult>{
+        CompareResult.key('main', 'feature', true): CompareResult(
+          left: 'main',
+          right: 'feature',
+          threeDot: true,
+          mergeBase: mergeBase,
+          commits: const <String>['1111111aaaa', '2222222bbbb', '3333333cccc'],
+          files: files,
+        ),
+      },
+    );
+    const CompareTabSpec refTab = CompareTabSpec(
+      id: 'unused',
+      left: 'main',
+      right: 'feature',
+    );
+
+    testWidgets('the toolbar draws P12: icon + Compare, →, text Swap, '
+        'two-dot · three-dot', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(base),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.text('Compare'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (Widget w) => w is LucideIcon && w.name == 'git-compare',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('→'), findsOneWidget);
+      expect(find.widgetWithText(GbmButton, 'Swap'), findsOneWidget);
+      expect(find.text('two-dot'), findsOneWidget);
+      expect(find.text('three-dot'), findsOneWidget);
+      expect(find.byType(SegmentedButton<bool>), findsNothing);
+
+      // The active range word is accent, the other tertiary.
+      final BuildContext context = tester.element(find.text('three-dot'));
+      expect(
+        tester.widget<Text>(find.text('three-dot')).style?.color,
+        context.gbmColors.accent,
+      );
+      expect(
+        tester.widget<Text>(find.text('two-dot')).style?.color,
+        context.gbmColors.textTertiary,
+      );
+    });
+
+    testWidgets('tapping two-dot switches the tab to a two-dot range', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(base),
+        viewMode: FileListViewMode.list,
+      );
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(ComparePage)),
+      );
+
+      await tester.tap(find.text('two-dot'));
+      await tester.pump();
+
+      expect(
+        container.read(compareTabsProvider(_identity)).single.threeDot,
+        isFalse,
+      );
+    });
+
+    testWidgets('the status bar carries the merge base (7 chars) and the '
+        'counts; the old merge-base line is gone', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(base),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(
+        find.text('merge base abcdef0 · 3 commits · 2 files · +15 −2'),
+        findsOneWidget,
+      );
+      expect(find.byType(PanelStatusBarText), findsOneWidget);
+      expect(find.textContaining('Merge base:'), findsNothing);
+    });
+
+    testWidgets('unrelated histories say so in the status bar', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(''),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(
+        find.text('no merge base · 3 commits · 2 files · +15 −2'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('before the reply the status bar says Comparing…', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: const RepoSessionState(),
+        viewMode: FileListViewMode.list,
+        settle: false,
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(PanelStatusBarText),
+          matching: find.text('Comparing…'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('against Working Copy: counts only, no range toggle', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main'),
+        state: RepoSessionState(
+          compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
+            CompareWithWorkingCopyResult.key(
+              'main',
+            ): CompareWithWorkingCopyResult(
+              ref: 'main',
+              commits: const <String>['1111111aaaa'],
+              diff: ParsedDiff(files: files, truncated: false, inputBytes: 0),
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.text('1 commit · 2 files · +15 −2'), findsOneWidget);
+      expect(find.text('two-dot'), findsNothing);
+      expect(find.text('three-dot'), findsNothing);
+    });
   });
 }

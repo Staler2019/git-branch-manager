@@ -54,6 +54,8 @@ class ReadBindings extends FakeGbmBindings {
   final List<Map<String, Object?>> compareRefsRequests =
       <Map<String, Object?>>[];
   final List<String> compareWithWorkingCopyRequests = <String>[];
+  final List<Map<String, Object?>> compareWorkingCopyFileFullDiffRequests =
+      <Map<String, Object?>>[];
   final List<Map<String, Object?>> compareFileDiffRequests =
       <Map<String, Object?>>[];
   final List<Map<String, Object?>> compareFileFullDiffRequests =
@@ -295,6 +297,30 @@ class ReadBindings extends FakeGbmBindings {
         });
         if (answer == 0) {
           _stage(nativeErrorJson('gbm_request_compare_file_full_diff'));
+        }
+        return answer;
+      };
+
+  @override
+  RequestCompareWithWorkingCopyFileFullDiffDart
+  get requestCompareWithWorkingCopyFileFullDiff =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> ref,
+        Pointer<Utf8> path,
+        Pointer<Utf8> oldPath,
+      ) {
+        compareWorkingCopyFileFullDiffRequests.add(<String, Object?>{
+          'ref': ref.toDartString(),
+          'path': path.toDartString(),
+          'oldPath': oldPath.toDartString(),
+        });
+        if (answer == 0) {
+          _stage(
+            nativeErrorJson(
+              'gbm_request_compare_with_working_copy_file_full_diff',
+            ),
+          );
         }
         return answer;
       };

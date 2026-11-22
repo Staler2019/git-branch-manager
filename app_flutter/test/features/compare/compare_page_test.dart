@@ -979,6 +979,56 @@ void main() {
       );
     });
 
+    testWidgets('Working Copy: a failed full read keeps the excerpt under '
+        'the banner', (tester) async {
+      await _pump(
+        tester,
+        tab: wcTab,
+        state: RepoSessionState(
+          compareWithWorkingCopyResults:
+              wcState().compareWithWorkingCopyResults,
+          compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+            compareWorkingCopyFileFullDiffKey('main', 'a.dart'): fileError,
+          },
+        ),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('無法載入 a.dart 的完整檔案。fatal: bad object'), findsOneWidget);
+      expect(drawnText(tester), 'normal');
+      final Rect header = tester.getRect(find.byType(GbmDiffHeaderBar));
+      final Rect banner = tester.getRect(find.byType(GbmWarningBanner));
+      expect(banner.top, greaterThanOrEqualTo(header.bottom));
+      expect(
+        tester.getRect(find.byType(DiffPage)).top,
+        greaterThanOrEqualTo(banner.bottom),
+      );
+    });
+
+    testWidgets('Working Copy: with Full file off, a failed full read shows '
+        'no banner', (tester) async {
+      await _pump(
+        tester,
+        tab: wcTab,
+        state: RepoSessionState(
+          compareWithWorkingCopyResults:
+              wcState().compareWithWorkingCopyResults,
+          compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+            compareWorkingCopyFileFullDiffKey('main', 'a.dart'): fileError,
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GbmWarningBanner), findsNothing);
+      expect(drawnText(tester), 'normal');
+    });
+
     testWidgets('ref ↔ ref: with Full file off, a failed full read shows '
         'no banner', (tester) async {
       await _pump(

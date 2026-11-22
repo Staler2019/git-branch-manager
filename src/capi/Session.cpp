@@ -348,6 +348,24 @@ std::string compareFileDiffPayload(const CompareFileDiffRequest& request,
     return payload;
 }
 
+/// COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY's one shape: the ref and path as requested, then
+/// exactly one of `diff` and `error` non-null (read-failure-states-spec.html, C2).
+std::string compareWorkingCopyFileFullDiffPayload(const std::string& ref,
+                                                  const std::string& path,
+                                                  const ParsedDiff* diff,
+                                                  const GitError* error) {
+    std::string payload = "{\"ref\":";
+    jsonAppendEscaped(payload, ref);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 std::string branchDeletionProbePayload(std::uint64_t requestId,
                                        const std::vector<BranchDeletionProbe>& probes,
                                        const GitError* error) {
@@ -2329,11 +2347,15 @@ void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,
     postRead(
         ReadLane::Back,
         "Session::requestCompareWithWorkingCopyFileFullDiff",
-        [this, ref = std::move(ref), path = std::move(path), oldPath = std::move(oldPath)]() {
+        [this, ref, path, oldPath = std::move(oldPath)]() {
+            const auto fail = [this, &ref, &path](const GitError& error) {
+                callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                                compareWorkingCopyFileFullDiffPayload(ref, path, nullptr, &error));
+            };
             const GitResult<ObjectId> resolved =
                 refStore_->resolveRevision(ref, readCancel_.token());
             if (!resolved) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(resolved.error()));
+                fail(resolved.error());
                 return;
             }
             std::vector<std::string> paths;
@@ -2344,7 +2366,7 @@ void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,
             const GitResult<DiffService::ParsedDiffPtr> result = diffs_->commitVsWorkingTree(
                 *resolved, DiffOptions::fullFile(), readCancel_.token(), paths);
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                fail(result.error());
                 return;
             }
             // Same as emitWorkingCopyDiff: two pathspecs can answer with two
@@ -2354,16 +2376,14 @@ void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,
                 std::erase_if(onlyRequested.files,
                               [&path](const DiffFile& file) { return file.newPath != path; });
             }
-            std::string payload = "{\"ref\":";
-            jsonAppendEscaped(payload, ref);
-            payload += ",\"path\":";
-            jsonAppendEscaped(payload, path);
-            payload += ",\"diff\":";
-            payload += toJson(onlyRequested);
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY, payload);
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                compareWorkingCopyFileFullDiffPayload(ref, path, &onlyRequested, nullptr));
         },
-        errorReply());
+        [this, ref, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                            compareWorkingCopyFileFullDiffPayload(ref, path, nullptr, &error));
+        });
 }
 
 void Session::requestFileHistory(std::string path, std::string startRevision) {

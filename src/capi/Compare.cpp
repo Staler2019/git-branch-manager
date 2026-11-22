@@ -62,14 +62,16 @@ GBM_API int32_t gbm_request_compare_with_working_copy(GbmSessionHandle session,
     return 0;
 }
 
-GBM_API void gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
-                                                                  const char* ref,
-                                                                  const char* path,
-                                                                  const char* oldPath) try {
+GBM_API int32_t gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
+                                                                     const char* ref,
+                                                                     const char* path,
+                                                                     const char* oldPath) try {
     toSession(session)->requestCompareWithWorkingCopyFileFullDiff(
         ref != nullptr ? std::string(ref) : "",
         path != nullptr ? std::string(path) : "",
         oldPath != nullptr ? std::string(oldPath) : "");
+    return 1;
 } catch (...) {
-    reportCurrentException(__func__);
+    reportNativeException(__func__);
+    return 0;
 }

@@ -655,6 +655,13 @@ class _ComparePageState extends ConsumerState<ComparePage> {
                   spec.left,
                   _selectedPath!,
                 )],
+          fullDiffError: _selectedPath == null
+              ? null
+              : session
+                    .compareWorkingCopyFileFullDiffErrors[compareWorkingCopyFileFullDiffKey(
+                  spec.left,
+                  _selectedPath!,
+                )],
         ),
       );
     }

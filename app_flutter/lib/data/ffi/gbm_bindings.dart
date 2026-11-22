@@ -849,6 +849,22 @@ typedef RequestCommitFileDiffDart = void Function(
   Pointer<Utf8> oldPath,
 );
 
+// gbm_request_compare_with_working_copy_file_full_diff's own pair: it
+// returns whether the read was queued, which the commit file reads do not
+// yet.
+typedef _RequestCompareWithWorkingCopyFileFullDiffNative = Int32 Function(
+  Pointer<Void> session,
+  Pointer<Utf8> ref,
+  Pointer<Utf8> path,
+  Pointer<Utf8> oldPath,
+);
+typedef RequestCompareWithWorkingCopyFileFullDiffDart = int Function(
+  Pointer<Void> session,
+  Pointer<Utf8> ref,
+  Pointer<Utf8> path,
+  Pointer<Utf8> oldPath,
+);
+
 typedef _RequestCompareRefsNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
@@ -1829,11 +1845,10 @@ class GbmBindings {
             _RequestCompareWithWorkingCopyNative,
             RequestCompareWithWorkingCopyDart
           >('gbm_request_compare_with_working_copy'),
-      // (session, ref, path, oldPath): the same shape as the commit file read.
       requestCompareWithWorkingCopyFileFullDiff = library
           .lookupFunction<
-            _RequestCommitFileDiffNative,
-            RequestCommitFileDiffDart
+            _RequestCompareWithWorkingCopyFileFullDiffNative,
+            RequestCompareWithWorkingCopyFileFullDiffDart
           >('gbm_request_compare_with_working_copy_file_full_diff'),
       requestFileHistory = library
           .lookupFunction<_RequestFileHistoryNative, RequestFileHistoryDart>(
@@ -2211,7 +2226,8 @@ class GbmBindings {
   final RemoteAddDart remoteAdd;
   final RemoteRemoveDart remoteRemove;
   final RequestCompareWithWorkingCopyDart requestCompareWithWorkingCopy;
-  final RequestCommitFileDiffDart requestCompareWithWorkingCopyFileFullDiff;
+  final RequestCompareWithWorkingCopyFileFullDiffDart
+  requestCompareWithWorkingCopyFileFullDiff;
   final RequestFileHistoryDart requestFileHistory;
   final RequestLineHistoryDart requestLineHistory;
   final RequestReflogDart requestReflog;

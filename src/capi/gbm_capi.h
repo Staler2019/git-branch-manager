@@ -323,9 +323,12 @@ enum GbmEventType {
     /// gbm_request_compare_file_full_diff(); its diff is one hunk of the
     /// whole file.
     GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY = 43,
-    /// payload: {"ref": string, "path": string, "diff": ParsedDiff JSON}.
-    /// Reply to gbm_request_compare_with_working_copy_file_full_diff(); its
-    /// diff holds the one requested file as one hunk of the whole file.
+    /// payload: {"ref": string, "path": string, "diff": ParsedDiff JSON or
+    /// null, "error": GitError JSON or null} -- exactly one of the last two
+    /// is non-null. Reply to
+    /// gbm_request_compare_with_working_copy_file_full_diff(), on success and
+    /// on failure; its diff holds the one requested file as one hunk of the
+    /// whole file.
     GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY = 44,
 };
 
@@ -625,12 +628,14 @@ GBM_API int32_t gbm_request_compare_with_working_copy(GbmSessionHandle session, 
 /// `ref` when it was renamed; it joins the pathspec so git can pair the
 /// rename, and the reply still holds only the file whose new path is `path`.
 /// Queued behind other reads rather than in front of them. Async: fires
-/// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY, or
-/// GBM_EVENT_ERROR_OCCURRED on failure (e.g. `ref` does not resolve).
-GBM_API void gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
-                                                                  const char* ref,
-                                                                  const char* path,
-                                                                  const char* oldPath);
+/// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY on success and on
+/// failure (e.g. `ref` does not resolve), the failure with `"diff": null` and
+/// its `error`. Returns 1 when the read was queued (its reply will come), 0
+/// when it could not be and no reply will come (a native error is reported).
+GBM_API int32_t gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
+                                                                     const char* ref,
+                                                                     const char* path,
+                                                                     const char* oldPath);
 
 GBM_API int32_t gbm_graph_snapshot_lane_count(GbmSessionHandle session);
 GBM_API int32_t gbm_graph_snapshot_complete(GbmSessionHandle session);

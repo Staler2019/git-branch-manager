@@ -410,6 +410,38 @@ TEST_F(CompareApiTest, ASuccessfulFileDiffCarriesANullError) {
     EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
 }
 
+// The full-file read against Working Copy answers its failure under the ref and path it was asked
+// for, with `"diff":null`, so the pane keeps its -U3 excerpt under a C2 banner.
+TEST_F(CompareApiTest, AFailedWorkingCopyFullFileDiffRepliesUnderItsKeyAndNotOnTheErrorEvent) {
+    EXPECT_EQ(gbm_request_compare_with_working_copy_file_full_diff(
+                  session_, "does-not-exist-anywhere", "shared.txt", ""),
+              1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string payload =
+        log_.lastPayloadOfType(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"ref\":\"does-not-exist-anywhere\",\"path\":\"shared.txt\""),
+              std::string::npos)
+        << payload;
+    EXPECT_NE(payload.find("\"diff\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED), "");
+}
+
+TEST_F(CompareApiTest, ASuccessfulWorkingCopyFullFileDiffCarriesANullError) {
+    gbm_request_compare_with_working_copy_file_full_diff(session_, "main", "shared.txt", "");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string payload =
+        log_.lastPayloadOfType(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"diff\":{"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
+}
+
 // SetUp() leaves the work tree checked out on "main", with shared.txt
 // containing "base\n" and no uncommitted changes yet -- these two tests each
 // dirty it themselves so the two-side diff has something to report.

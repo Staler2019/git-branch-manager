@@ -604,6 +604,7 @@ class RepoSessionState {
     this.compareFileDiffErrors = const <String, GitError>{},
     this.compareFileFullDiffErrors = const <String, GitError>{},
     this.compareWorkingCopyFileFullDiffs = const <String, ParsedDiff>{},
+    this.compareWorkingCopyFileFullDiffErrors = const <String, GitError>{},
     this.lastRemotePrunePreview,
     this.gonePendingByRemote = const <String, List<String>>{},
     this.goneRefsDeferredByClaim = const <String, List<String>>{},
@@ -865,6 +866,11 @@ class RepoSessionState {
   /// [compareWorkingCopyFileFullDiffKey], bounded by [kMaxCachedFullDiffs].
   final Map<String, ParsedDiff> compareWorkingCopyFileFullDiffs;
 
+  /// The failed GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY replies,
+  /// as [compareFileFullDiffErrors] is to [compareFileFullDiffs]: a failure
+  /// also drops that key's full diff.
+  final Map<String, GitError> compareWorkingCopyFileFullDiffErrors;
+
   /// The most recent GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY reply -- a single
   /// "latest" field is enough here, unlike [compareResults]: only one Prune
   /// dialog can be open at a time.
@@ -1038,6 +1044,7 @@ class RepoSessionState {
     Map<String, GitError>? compareFileDiffErrors,
     Map<String, GitError>? compareFileFullDiffErrors,
     Map<String, ParsedDiff>? compareWorkingCopyFileFullDiffs,
+    Map<String, GitError>? compareWorkingCopyFileFullDiffErrors,
     RemotePrunePreview? lastRemotePrunePreview,
     Map<String, List<String>>? gonePendingByRemote,
     Map<String, List<String>>? goneRefsDeferredByClaim,
@@ -1133,6 +1140,9 @@ class RepoSessionState {
       compareWorkingCopyFileFullDiffs:
           compareWorkingCopyFileFullDiffs ??
           this.compareWorkingCopyFileFullDiffs,
+      compareWorkingCopyFileFullDiffErrors:
+          compareWorkingCopyFileFullDiffErrors ??
+          this.compareWorkingCopyFileFullDiffErrors,
       lastRemotePrunePreview:
           lastRemotePrunePreview ?? this.lastRemotePrunePreview,
       gonePendingByRemote: gonePendingByRemote ?? this.gonePendingByRemote,
@@ -1974,18 +1984,33 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.compareWorkingCopyFileFullDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final Map<String, dynamic>? diff =
-              payload['diff'] as Map<String, dynamic>?;
-          if (diff != null) {
+          final String key = compareWorkingCopyFileFullDiffKey(
+            payload['ref'] as String,
+            payload['path'] as String,
+          );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareWorkingCopyFileFullDiffs: <String, ParsedDiff>{
+                ...state.compareWorkingCopyFileFullDiffs,
+              }..remove(key),
+              compareWorkingCopyFileFullDiffErrors: _mergedBounded(
+                state.compareWorkingCopyFileFullDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else if (payload['diff'] case final Map<String, dynamic> diff) {
             state = state.copyWith(
               compareWorkingCopyFileFullDiffs: _mergedBounded(
                 state.compareWorkingCopyFileFullDiffs,
-                compareWorkingCopyFileFullDiffKey(
-                  payload['ref'] as String,
-                  payload['path'] as String,
-                ),
+                key,
                 ParsedDiff.fromJson(diff),
               ),
+              compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+                ...state.compareWorkingCopyFileFullDiffErrors,
+              }..remove(key),
             );
           }
         }
@@ -5048,24 +5073,40 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// context, for Compare's full-file view. Async: fires
   /// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY into
   /// [RepoSessionState.compareWorkingCopyFileFullDiffs] under
-  /// [compareWorkingCopyFileFullDiffKey]. [oldPath] as for
-  /// [requestCommitFileDiff].
+  /// [compareWorkingCopyFileFullDiffKey], or its failure into
+  /// [RepoSessionState.compareWorkingCopyFileFullDiffErrors] -- also when
+  /// the export queued nothing. [oldPath] as for [requestCommitFileDiff].
   void requestCompareWithWorkingCopyFileFullDiff(
     String ref,
     String path, {
     required String oldPath,
   }) {
     if (_session == nullptr) return;
+    final String key = compareWorkingCopyFileFullDiffKey(ref, path);
+    state = state.copyWith(
+      compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+        ...state.compareWorkingCopyFileFullDiffErrors,
+      }..remove(key),
+    );
     final Pointer<Utf8> refPtr = ref.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCompareWithWorkingCopyFileFullDiff(
+      final int queued = _bindings.requestCompareWithWorkingCopyFileFullDiff(
         _session,
         refPtr,
         pathPtr,
         oldPathPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareWorkingCopyFileFullDiffErrors: _mergedBounded(
+            state.compareWorkingCopyFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(refPtr);
       malloc.free(pathPtr);

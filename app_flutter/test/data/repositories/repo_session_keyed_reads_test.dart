@@ -1524,4 +1524,113 @@ void main() {
       expect(_errorLines(c), before);
     });
   });
+
+  // C2 against Working Copy: the full-file read (44) answers under its ref
+  // and path.
+  group('compare with Working Copy full diff (44)', () {
+    final String a = compareWorkingCopyFileFullDiffKey('main', 'a.dart');
+    final String b = compareWorkingCopyFileFullDiffKey('main', 'b.dart');
+    const int ready = GbmEventType.compareWorkingCopyFileFullDiffReady;
+    GbmEvent reply(String path, {String? text, String? error}) =>
+        readyEvent(ready, <String, dynamic>{
+          'ref': 'main',
+          'path': path,
+          'diff': text == null ? null : _fileDiffJson(text),
+          'error': error == null ? null : gitErrorJson(error),
+        });
+
+    test('a failure reply sets the error under its key and logs once', () {
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      final int before = _errorLines(c);
+      c.debugHandleEvent(reply('a.dart', error: 'bad'));
+
+      expect(c.state.compareWorkingCopyFileFullDiffErrors[a]?.message, 'bad');
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    // Plan R2, as for 43.
+    test('a failure drops that key\'s earlier full diff, and no other', () {
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      c.debugHandleEvent(reply('a.dart', text: 'only-in-full'));
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'b.dart',
+        oldPath: '',
+      );
+      c.debugHandleEvent(reply('b.dart', text: 'b-full'));
+
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      c.debugHandleEvent(reply('a.dart', error: 'bad'));
+
+      expect(c.state.compareWorkingCopyFileFullDiffs.containsKey(a), isFalse);
+      expect(c.state.compareWorkingCopyFileFullDiffs.containsKey(b), isTrue);
+      expect(
+        c.state.compareWorkingCopyFileFullDiffErrors.containsKey(b),
+        isFalse,
+      );
+    });
+
+    test('a success reply stores the diff and clears the error', () {
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      c.debugHandleEvent(reply('a.dart', error: 'bad'));
+      c.debugHandleEvent(reply('a.dart', text: 'whole'));
+
+      expect(
+        c.state.compareWorkingCopyFileFullDiffErrors.containsKey(a),
+        isFalse,
+      );
+      expect(c.state.compareWorkingCopyFileFullDiffs.containsKey(a), isTrue);
+    });
+
+    test('a request clears its key\'s error; an export 0 sets it without a '
+        'log line', () {
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      c.debugHandleEvent(reply('a.dart', error: 'bad'));
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+      expect(
+        c.state.compareWorkingCopyFileFullDiffErrors.containsKey(a),
+        isFalse,
+      );
+      expect(bindings.compareWorkingCopyFileFullDiffRequests.length, 2);
+
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+      c.requestCompareWithWorkingCopyFileFullDiff(
+        'main',
+        'a.dart',
+        oldPath: '',
+      );
+
+      expect(
+        c.state.compareWorkingCopyFileFullDiffErrors[a]?.message,
+        'Native error in gbm_request_compare_with_working_copy_file_full_diff',
+      );
+      expect(_errorLines(c), before);
+    });
+  });
 }

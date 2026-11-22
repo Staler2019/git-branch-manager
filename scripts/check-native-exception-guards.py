@@ -38,6 +38,7 @@ _OWN_FAILURE_VALUE = {
     'gbm_request_compare_file_diff': '0',
     'gbm_request_compare_file_full_diff': '0',
     'gbm_request_compare_with_working_copy': '0',
+    'gbm_request_compare_with_working_copy_file_full_diff': '0',
     'gbm_request_file_history': '0',
     'gbm_request_line_history': '0',
     'gbm_request_reflog': '0',

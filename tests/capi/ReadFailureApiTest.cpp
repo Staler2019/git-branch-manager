@@ -554,6 +554,52 @@ TEST_F(ReadFailureApiTest, ACompareFullFileDiffThatCannotBePostedRepliesWithAnEr
     EXPECT_EQ(failed, 1u);
 }
 
+TEST_F(ReadFailureApiTest, AWorkingCopyFullFileDiffThatThrowsRepliesUnderItsKeyWithAnError) {
+    gbm_test_fail_read("Session::requestCompareWithWorkingCopyFileFullDiff");
+    EXPECT_EQ(
+        gbm_request_compare_with_working_copy_file_full_diff(session_, "main", "file.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY));
+    const Events events = log_.snapshot();
+    const std::string reply = *firstOf(events, GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY);
+    EXPECT_TRUE(contains(reply, "\"ref\":\"main\",\"path\":\"file.txt\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"diff\":null")) << reply;
+    EXPECT_TRUE(contains(reply, "\"codeName\":\"Unknown\"")) << reply;
+    EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest,
+       AWorkingCopyFullFileDiffThatCannotBeHandedToPostReadReturnsZeroAndNeverReplies) {
+    gbm_test_fail_read("pre:Session::requestCompareWithWorkingCopyFileFullDiff");
+    EXPECT_EQ(
+        gbm_request_compare_with_working_copy_file_full_diff(session_, "main", "file.txt", ""), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY), 0u);
+    const std::vector<std::string> reports = nativeErrors();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(
+        contains(reports[0], "\"where\":\"gbm_request_compare_with_working_copy_file_full_diff\""))
+        << reports[0];
+}
+
+TEST_F(ReadFailureApiTest,
+       AWorkingCopyFullFileDiffThatCannotBePostedRepliesWithAnErrorAndReturnsOne) {
+    gbm_test_fail_read("post:Session::requestCompareWithWorkingCopyFileFullDiff");
+    EXPECT_EQ(
+        gbm_request_compare_with_working_copy_file_full_diff(session_, "main", "file.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY));
+    std::size_t failed = 0;
+    for (const auto& [type, payload] : log_.snapshot()) {
+        if (type == GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY &&
+            contains(payload, "\"error\":{"))
+            ++failed;
+    }
+    EXPECT_EQ(failed, 1u);
+}
+
 // A refreshed list that fails answers on its own *_UPDATED event with {"error": ...} instead of
 // ERROR_OCCURRED: the panel keeps the list it has and says the refresh failed
 // (read-failure-states-spec.html, R class). Success still sends no payload.

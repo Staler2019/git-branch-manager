@@ -307,6 +307,26 @@ std::string comparePayload(const std::string& left,
     return payload;
 }
 
+/// COMPARE_WITH_WORKING_COPY_READY's one shape: the ref as requested, then either `commits` and
+/// `diff` with `"error":null`, or `error` alone (read-failure-states-spec.html, C1).
+std::string compareWithWorkingCopyPayload(const std::string& ref,
+                                          const std::vector<ObjectId>* commits,
+                                          const ParsedDiff* diff,
+                                          const GitError* error) {
+    std::string payload = "{\"ref\":";
+    jsonAppendEscaped(payload, ref);
+    if (commits != nullptr && diff != nullptr) {
+        payload += ",\"commits\":";
+        payload += toJson(*commits);
+        payload += ",\"diff\":";
+        payload += toJson(*diff);
+    }
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 std::string branchDeletionProbePayload(std::uint64_t requestId,
                                        const std::vector<BranchDeletionProbe>& probes,
                                        const GitError* error) {
@@ -2252,17 +2272,21 @@ void Session::requestCompareWithWorkingCopy(std::string ref) {
     postRead(
         ReadLane::Front,
         "Session::requestCompareWithWorkingCopy",
-        [this, ref = std::move(ref)]() {
+        [this, ref]() {
+            const auto fail = [this, &ref](const GitError& error) {
+                callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                                compareWithWorkingCopyPayload(ref, nullptr, nullptr, &error));
+            };
             const GitResult<ObjectId> resolved =
                 refStore_->resolveRevision(ref, readCancel_.token());
             if (!resolved) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(resolved.error()));
+                fail(resolved.error());
                 return;
             }
             const GitResult<DiffService::ParsedDiffPtr> result =
                 diffs_->commitVsWorkingTree(*resolved, DiffOptions{}, readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                fail(result.error());
                 return;
             }
             // `ref..HEAD`: what the checked-out branch has that ref lacks. An
@@ -2274,21 +2298,19 @@ void Session::requestCompareWithWorkingCopy(std::string ref) {
                 GitResult<std::vector<ObjectId>> range =
                     compareStore_->commitsOnlyIn(ref, "HEAD", readCancel_.token());
                 if (!range) {
-                    callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(range.error()));
+                    fail(range.error());
                     return;
                 }
                 commits = std::move(*range);
             }
-            std::string payload = "{\"ref\":";
-            jsonAppendEscaped(payload, ref);
-            payload += ",\"commits\":";
-            payload += toJson(commits);
-            payload += ",\"diff\":";
-            payload += toJson(*result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY, payload);
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                compareWithWorkingCopyPayload(ref, &commits, result.value().get(), nullptr));
         },
-        errorReply());
+        [this, ref](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                            compareWithWorkingCopyPayload(ref, nullptr, nullptr, &error));
+        });
 }
 
 void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,

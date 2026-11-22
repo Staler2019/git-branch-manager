@@ -217,6 +217,23 @@ GbmEvent _compareFailed(String left, String right, String message) =>
       'error': gitErrorJson(message),
     });
 
+GbmEvent _wcCompareOk(String ref) =>
+    readyEvent(GbmEventType.compareWithWorkingCopyReady, <String, dynamic>{
+      'ref': ref,
+      'commits': <String>['c1'],
+      'diff': <String, dynamic>{
+        'files': <dynamic>[],
+        'truncated': false,
+        'inputBytes': 0,
+      },
+      'error': null,
+    });
+
+GbmEvent _wcCompareFailed(String ref, String message) => readyEvent(
+  GbmEventType.compareWithWorkingCopyReady,
+  <String, dynamic>{'ref': ref, 'error': gitErrorJson(message)},
+);
+
 GbmEvent _updated(int type) => GbmEvent(type, Uint8List(0));
 
 GbmEvent _refreshFailed(int type, String message) =>
@@ -1241,6 +1258,80 @@ void main() {
       expect(
         c.state.compareErrors[a]?.message,
         'Native error in gbm_request_compare_refs',
+      );
+      expect(_errorLines(c), before);
+      expect(c.state.lastError, isNull);
+    });
+  });
+
+  // C1 against Working Copy: same as compare refs (22), keyed by the ref.
+  group('compare with Working Copy (24)', () {
+    final String a = CompareWithWorkingCopyResult.key('main');
+    final String b = CompareWithWorkingCopyResult.key('feature');
+
+    test('a failure reply sets the error under its key and logs once', () {
+      c.requestCompareWithWorkingCopy('main');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(_wcCompareFailed('main', 'fatal: bad ref'));
+
+      expect(
+        c.state.compareWithWorkingCopyErrors[a]?.message,
+        'fatal: bad ref',
+      );
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    test('a failure reply removes that key\'s result and no other', () {
+      c.requestCompareWithWorkingCopy('main');
+      c.debugHandleEvent(_wcCompareOk('main'));
+      c.requestCompareWithWorkingCopy('feature');
+      c.debugHandleEvent(_wcCompareOk('feature'));
+
+      c.requestCompareWithWorkingCopy('main');
+      c.debugHandleEvent(_wcCompareFailed('main', 'fatal: bad ref'));
+
+      expect(c.state.compareWithWorkingCopyResults.containsKey(a), isFalse);
+      expect(c.state.compareWithWorkingCopyResults[b]?.commits, <String>['c1']);
+      expect(c.state.compareWithWorkingCopyErrors.containsKey(b), isFalse);
+    });
+
+    test('a success reply clears that key\'s error', () {
+      c.requestCompareWithWorkingCopy('main');
+      c.debugHandleEvent(_wcCompareFailed('main', 'fatal: bad ref'));
+      c.debugHandleEvent(_wcCompareOk('main'));
+
+      expect(c.state.compareWithWorkingCopyErrors.containsKey(a), isFalse);
+      expect(c.state.compareWithWorkingCopyResults[a]?.commits, <String>['c1']);
+    });
+
+    test('a request clears its key\'s error before any reply', () {
+      c.requestCompareWithWorkingCopy('main');
+      c.debugHandleEvent(_wcCompareFailed('main', 'fatal: bad ref'));
+      c.requestCompareWithWorkingCopy('feature');
+      c.debugHandleEvent(_wcCompareFailed('feature', 'fatal: other'));
+
+      c.requestCompareWithWorkingCopy('main');
+
+      expect(c.state.compareWithWorkingCopyErrors.containsKey(a), isFalse);
+      expect(c.state.compareWithWorkingCopyErrors[b]?.message, 'fatal: other');
+      expect(
+        bindings.compareWithWorkingCopyRequests
+            .where((r) => r == 'main')
+            .length,
+        2,
+      );
+    });
+
+    test('an export that queued nothing fails the read without a log line', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCompareWithWorkingCopy('main');
+
+      expect(
+        c.state.compareWithWorkingCopyErrors[a]?.message,
+        'Native error in gbm_request_compare_with_working_copy',
       );
       expect(_errorLines(c), before);
       expect(c.state.lastError, isNull);

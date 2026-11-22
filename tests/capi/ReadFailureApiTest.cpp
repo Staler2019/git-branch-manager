@@ -440,6 +440,46 @@ TEST_F(ReadFailureApiTest, ACompareThatCannotBePostedRepliesWithAnErrorAndReturn
     EXPECT_EQ(countFailedCompares(log_.snapshot()), 1u);
 }
 
+std::size_t countFailedWorkingCopyCompares(const Events& events) {
+    std::size_t n = 0;
+    for (const auto& [type, payload] : events) {
+        if (type == GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY && contains(payload, "\"error\":{")) ++n;
+    }
+    return n;
+}
+
+TEST_F(ReadFailureApiTest, ACompareWithWorkingCopyThatThrowsRepliesUnderItsRefWithAnError) {
+    gbm_test_fail_read("Session::requestCompareWithWorkingCopy");
+    EXPECT_EQ(gbm_request_compare_with_working_copy(session_, "main"), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY));
+    const Events events = log_.snapshot();
+    const std::string reply = *firstOf(events, GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    EXPECT_TRUE(contains(reply, "\"ref\":\"main\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"codeName\":\"Unknown\"")) << reply;
+    EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, ACompareWithWorkingCopyThatCannotBeHandedToPostReadReturnsZeroAndNeverReplies) {
+    gbm_test_fail_read("pre:Session::requestCompareWithWorkingCopy");
+    EXPECT_EQ(gbm_request_compare_with_working_copy(session_, "main"), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY), 0u);
+    const std::vector<std::string> reports = nativeErrors();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(contains(reports[0], "\"where\":\"gbm_request_compare_with_working_copy\"")) << reports[0];
+}
+
+TEST_F(ReadFailureApiTest, ACompareWithWorkingCopyThatCannotBePostedRepliesWithAnErrorAndReturnsOne) {
+    gbm_test_fail_read("post:Session::requestCompareWithWorkingCopy");
+    EXPECT_EQ(gbm_request_compare_with_working_copy(session_, "main"), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY));
+    EXPECT_EQ(countFailedWorkingCopyCompares(log_.snapshot()), 1u);
+}
+
 // A refreshed list that fails answers on its own *_UPDATED event with {"error": ...} instead of
 // ERROR_OCCURRED: the panel keeps the list it has and says the refresh failed
 // (read-failure-states-spec.html, R class). Success still sends no payload.

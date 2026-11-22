@@ -607,6 +607,7 @@ class RepoSessionState {
     this.goneRefsDeferredByClaim = const <String, List<String>>{},
     this.compareWithWorkingCopyResults =
         const <String, CompareWithWorkingCopyResult>{},
+    this.compareWithWorkingCopyErrors = const <String, GitError>{},
     this.originalOperationMessage,
     this.squashMessagePreview,
     this.preparedMessage,
@@ -904,6 +905,11 @@ class RepoSessionState {
   /// a different ref.
   final Map<String, CompareWithWorkingCopyResult> compareWithWorkingCopyResults;
 
+  /// The failed GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY replies, under
+  /// [CompareWithWorkingCopyResult.key]; kept as [compareErrors] keeps the
+  /// ref-vs-ref ones (read-failure-states-spec.html, C1).
+  final Map<String, GitError> compareWithWorkingCopyErrors;
+
   /// Git's own proposed commit message (MERGE_MSG / rebase-merge/message)
   /// for the commit currently stopped on in a conflicted cherry-pick or
   /// rebase -- the MSGS-table default the conflict resolve window's message
@@ -1018,6 +1024,7 @@ class RepoSessionState {
     Map<String, List<String>>? gonePendingByRemote,
     Map<String, List<String>>? goneRefsDeferredByClaim,
     Map<String, CompareWithWorkingCopyResult>? compareWithWorkingCopyResults,
+    Map<String, GitError>? compareWithWorkingCopyErrors,
     String? originalOperationMessage,
     bool clearOriginalOperationMessage = false,
     SquashMessagePreview? squashMessagePreview,
@@ -1111,6 +1118,8 @@ class RepoSessionState {
           goneRefsDeferredByClaim ?? this.goneRefsDeferredByClaim,
       compareWithWorkingCopyResults:
           compareWithWorkingCopyResults ?? this.compareWithWorkingCopyResults,
+      compareWithWorkingCopyErrors:
+          compareWithWorkingCopyErrors ?? this.compareWithWorkingCopyErrors,
       originalOperationMessage: clearOriginalOperationMessage
           ? null
           : (originalOperationMessage ?? this.originalOperationMessage),
@@ -1943,15 +1952,34 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.compareWithWorkingCopyReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareWithWorkingCopyResult result =
-              CompareWithWorkingCopyResult.fromJson(payload);
-          state = state.copyWith(
-            compareWithWorkingCopyResults:
-                <String, CompareWithWorkingCopyResult>{
-                  ...state.compareWithWorkingCopyResults,
-                  CompareWithWorkingCopyResult.key(result.ref): result,
-                },
+          final String key = CompareWithWorkingCopyResult.key(
+            payload['ref'] as String,
           );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareWithWorkingCopyResults:
+                  <String, CompareWithWorkingCopyResult>{
+                    ...state.compareWithWorkingCopyResults,
+                  }..remove(key),
+              compareWithWorkingCopyErrors: <String, GitError>{
+                ...state.compareWithWorkingCopyErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareWithWorkingCopyResults:
+                  <String, CompareWithWorkingCopyResult>{
+                    ...state.compareWithWorkingCopyResults,
+                    key: CompareWithWorkingCopyResult.fromJson(payload),
+                  },
+              compareWithWorkingCopyErrors: <String, GitError>{
+                ...state.compareWithWorkingCopyErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.originalOperationMessageReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -4894,12 +4922,31 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// (branch, tag, oid, HEAD~N, ...). Async: fires
   /// GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY into
   /// [RepoSessionState.compareWithWorkingCopyResults], keyed by
-  /// [CompareWithWorkingCopyResult.key].
+  /// [CompareWithWorkingCopyResult.key], or its failure into
+  /// [RepoSessionState.compareWithWorkingCopyErrors] under the same key --
+  /// also when the export queued nothing.
   void requestCompareWithWorkingCopy(String ref) {
     if (_session == nullptr) return;
+    final String key = CompareWithWorkingCopyResult.key(ref);
+    state = state.copyWith(
+      compareWithWorkingCopyErrors: <String, GitError>{
+        ...state.compareWithWorkingCopyErrors,
+      }..remove(key),
+    );
     final Pointer<Utf8> refPtr = ref.toNativeUtf8();
     try {
-      _bindings.requestCompareWithWorkingCopy(_session, refPtr);
+      final int queued = _bindings.requestCompareWithWorkingCopy(
+        _session,
+        refPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareWithWorkingCopyErrors: <String, GitError>{
+            ...state.compareWithWorkingCopyErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
     } finally {
       malloc.free(refPtr);
     }

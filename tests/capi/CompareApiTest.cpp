@@ -413,9 +413,30 @@ TEST_F(CompareApiTest, CompareWithWorkingCopyOnAnUnbornHeadHasNoCommits) {
     EXPECT_NE(payload.find("\"commits\":[]"), std::string::npos) << payload;
 }
 
-TEST_F(CompareApiTest, CompareWithWorkingCopyReportsAnErrorWhenTheRefDoesNotResolve) {
-    gbm_request_compare_with_working_copy(session_, "does-not-exist-anywhere");
-    ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_ERROR_OCCURRED); }));
+// Same as AFailedCompareRepliesUnderItsRefsAndNotOnTheErrorEvent, against Working Copy: the
+// reply names its ref so the tab that asked can tell it is its own failure.
+TEST_F(CompareApiTest, AFailedCompareWithWorkingCopyRepliesUnderItsRefAndNotOnTheErrorEvent) {
+    EXPECT_EQ(gbm_request_compare_with_working_copy(session_, "does-not-exist-anywhere"), 1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    EXPECT_NE(payload.find("\"ref\":\"does-not-exist-anywhere\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_EQ(payload.find("\"diff\""), std::string::npos) << payload;
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED), "");
+}
+
+TEST_F(CompareApiTest, ASuccessfulCompareWithWorkingCopyCarriesANullError) {
+    gbm_request_compare_with_working_copy(session_, "main");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY);
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"diff\":{"), std::string::npos) << payload;
 }
 
 }  // namespace

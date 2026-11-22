@@ -49,10 +49,13 @@ GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
     reportCurrentException(__func__);
 }
 
-GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref) try {
+GBM_API int32_t gbm_request_compare_with_working_copy(GbmSessionHandle session,
+                                                      const char* ref) try {
     toSession(session)->requestCompareWithWorkingCopy(ref != nullptr ? std::string(ref) : "");
+    return 1;
 } catch (...) {
-    reportCurrentException(__func__);
+    reportNativeException(__func__);
+    return 0;
 }
 
 GBM_API void gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,

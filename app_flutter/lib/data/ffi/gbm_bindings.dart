@@ -888,11 +888,11 @@ typedef RequestRemotePrunePreviewDart = void Function(
   Pointer<Utf8> remoteName,
 );
 
-typedef _RequestCompareWithWorkingCopyNative = Void Function(
+typedef _RequestCompareWithWorkingCopyNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );
-typedef RequestCompareWithWorkingCopyDart = void Function(
+typedef RequestCompareWithWorkingCopyDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );

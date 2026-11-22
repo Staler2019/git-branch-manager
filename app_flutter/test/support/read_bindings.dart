@@ -53,6 +53,7 @@ class ReadBindings extends FakeGbmBindings {
   final List<String> rebasePlanRequests = <String>[];
   final List<Map<String, Object?>> compareRefsRequests =
       <Map<String, Object?>>[];
+  final List<String> compareWithWorkingCopyRequests = <String>[];
 
   Uint8List _staged = Uint8List(0);
 
@@ -235,6 +236,16 @@ class ReadBindings extends FakeGbmBindings {
           'threeDot': threeDot,
         });
         if (answer == 0) _stage(nativeErrorJson('gbm_request_compare_refs'));
+        return answer;
+      };
+
+  @override
+  RequestCompareWithWorkingCopyDart get requestCompareWithWorkingCopy =>
+      (Pointer<Void> session, Pointer<Utf8> ref) {
+        compareWithWorkingCopyRequests.add(ref.toDartString());
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_compare_with_working_copy'));
+        }
         return answer;
       };
 

@@ -560,11 +560,11 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     final List<DiffFile> files;
     String? mergeBaseClause;
     if (spec.rightIsWorkingCopy) {
+      final String key = CompareWithWorkingCopyResult.key(spec.left);
+      // C1, as for ref ↔ ref below.
+      if (session.compareWithWorkingCopyErrors.containsKey(key)) return '';
       final CompareWithWorkingCopyResult? result =
-          session
-              .compareWithWorkingCopyResults[CompareWithWorkingCopyResult.key(
-            spec.left,
-          )];
+          session.compareWithWorkingCopyResults[key];
       if (result == null) return 'Comparing…';
       commits = result.commits;
       files = result.diff.files;
@@ -614,11 +614,23 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     final FileListViewMode viewMode = ref.watch(fileListViewModeProvider);
 
     if (spec.rightIsWorkingCopy) {
+      final String key = CompareWithWorkingCopyResult.key(spec.left);
+      if (session.compareWithWorkingCopyErrors[key] case final GitError error) {
+        return _failedResult(
+          '無法比較 ${spec.left} 與 Working Copy。${error.message}',
+          files: _WorkingCopyFileList(
+            controller: _fileListController,
+            onScrollEnd: _onScrollEnd,
+            files: const <DiffFile>[],
+            selectedPath: null,
+            viewMode: viewMode,
+            onSelect: (String _) {},
+            onCheckout: (String _) {},
+          ),
+        );
+      }
       final CompareWithWorkingCopyResult? result =
-          session
-              .compareWithWorkingCopyResults[CompareWithWorkingCopyResult.key(
-            spec.left,
-          )];
+          session.compareWithWorkingCopyResults[key];
       if (result == null) {
         return const Center(child: CircularProgressIndicator());
       }

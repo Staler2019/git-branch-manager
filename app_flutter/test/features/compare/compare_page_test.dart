@@ -939,6 +939,44 @@ void main() {
       );
     });
 
+    // Against Working Copy the message is inferred from 22's (design §6).
+    testWidgets('Working Copy: the same banner, naming the ref and Working '
+        'Copy, above empty panes, status bar blank', (tester) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main'),
+        state: RepoSessionState(
+          compareWithWorkingCopyErrors: <String, GitError>{
+            CompareWithWorkingCopyResult.key('main'): error,
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(
+        find.text('無法比較 main 與 Working Copy。fatal: bad revision'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GbmWarningBanner),
+          matching: find.byType(GbmOpenLogButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final Rect banner = tester.getRect(find.byType(GbmWarningBanner));
+      final Rect panes = tester.getRect(find.byType(GbmSplitPane).first);
+      expect(banner.bottom, lessThanOrEqualTo(panes.top));
+      expect(banner.width, panes.width);
+      expect(find.text('COMMITS'), findsOneWidget);
+      expect(find.byType(GbmRow), findsNothing);
+      expect(
+        tester.widget<PanelStatusBarText>(find.byType(PanelStatusBarText)).text,
+        '',
+      );
+    });
+
     testWidgets('another tab\'s failure leaves this tab spinning', (
       tester,
     ) async {

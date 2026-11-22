@@ -230,7 +230,8 @@ enum GbmEventType {
     /// reply.
     GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY = 31,
     /// payload: {"ref": string, "commits": [oid hex string], "diff":
-    /// ParsedDiff JSON}. Reply to
+    /// ParsedDiff JSON, "error": null}, or on failure {"ref", "error":
+    /// GitError JSON} with no result fields. Reply to
     /// gbm_request_compare_with_working_copy() -- the "compare a ref with
     /// Working Copy" side of the Compare tab, backed by
     /// DiffService::commitVsWorkingTree(). "ref" is echoed back from the
@@ -608,9 +609,11 @@ GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
 /// changes included) -- the "compare a ref with Working Copy" side of the
 /// Compare tab. `ref` may be any revision expression git accepts (branch,
 /// tag, oid, HEAD~N, ...); it is resolved to a commit internally. Async:
-/// fires GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY, or
-/// GBM_EVENT_ERROR_OCCURRED on failure (e.g. `ref` does not resolve).
-GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref);
+/// fires GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY on success and on
+/// failure, e.g. `ref` does not resolve (never GBM_EVENT_ERROR_OCCURRED).
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref);
 
 /// One file of gbm_request_compare_with_working_copy()'s diff, with unlimited
 /// context, so its one hunk holds every line of the file, for Compare's

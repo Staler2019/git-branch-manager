@@ -24,20 +24,13 @@ import 'widgets/diff_line.dart';
 /// Working Copy's diff and this one no longer has a mutating caller. The
 /// three callbacks and the checkbox selection set were removed rather than
 /// left behind, because a parameter no caller passes is this repo's
-/// recurring defect shape.
+/// recurring defect shape. `staged` followed for the same reason: it only
+/// chose 「Stage」 or 「Unstage」 for 05-G's item, which is disabled here, and
+/// no caller had passed it since the Working Copy moved to ScopedDiffView.
 class DiffPage extends ConsumerStatefulWidget {
-  const DiffPage({
-    super.key,
-    required this.diff,
-    this.staged = false,
-    this.scrollController,
-  });
+  const DiffPage({super.key, required this.diff, this.scrollController});
 
   final ParsedDiff diff;
-
-  /// Whether this diff is the staged side, which only changes the wording of
-  /// context menu 05-G's Stage/Unstage item.
-  final bool staged;
 
   /// Optional scroll controller for the diff ListView.
   /// If provided, allows external code to save/restore scroll position.
@@ -143,7 +136,6 @@ class _DiffPageState extends ConsumerState<DiffPage> {
             ),
             _Line(:final DiffLine line) => DiffLineView(
               line: line,
-              staged: widget.staged,
               softWrap: softWrap,
             ),
           },

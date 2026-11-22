@@ -618,15 +618,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       if (session.compareWithWorkingCopyErrors[key] case final GitError error) {
         return _failedResult(
           '無法比較 ${spec.left} 與 Working Copy。${error.message}',
-          files: _WorkingCopyFileList(
-            controller: _fileListController,
-            onScrollEnd: _onScrollEnd,
-            files: const <DiffFile>[],
-            selectedPath: null,
-            viewMode: viewMode,
-            onSelect: (String _) {},
-            onCheckout: (String _) {},
-          ),
         );
       }
       final CompareWithWorkingCopyResult? result =
@@ -670,14 +661,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     if (session.compareErrors[key] case final GitError error) {
       return _failedResult(
         '無法比較 ${spec.left} 與 ${spec.right}。${error.message}',
-        files: _RefCompareFileList(
-          controller: _fileListController,
-          onScrollEnd: _onScrollEnd,
-          files: const <DiffFile>[],
-          selectedPath: null,
-          viewMode: viewMode,
-          onSelect: (String _) {},
-        ),
       );
     }
     final CompareResult? result = session.compareResults[key];
@@ -708,7 +691,11 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   /// C1 (read-failure-states-spec.html §2b): the three panes all come from
   /// the one compare read, so its failure is one banner under the toolbar,
   /// across the three panes, which stand empty with uncounted headings.
-  Widget _failedResult(String message, {required Widget files}) {
+  /// The Files pane is its heading alone: an empty file list would say No
+  /// changes, which is not what happened. The diff pane is blank, as with no
+  /// file selected but without the hint, since there is nothing to select
+  /// (ruling 「留白」).
+  Widget _failedResult(String message) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -716,7 +703,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         Expanded(
           child: _panes(
             commits: null,
-            files: files,
+            files: const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[_FileListPanelHeader()],
+            ),
             diff: const SizedBox.shrink(),
           ),
         ),

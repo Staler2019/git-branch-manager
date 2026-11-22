@@ -1116,6 +1116,9 @@ void main() {
       expect(find.text('FILES'), findsOneWidget);
       expect(find.byType(GbmRow), findsNothing);
       expect(find.text('Select a file to view its diff'), findsNothing);
+      // The read failed: an empty list would say No changes, which is not
+      // what happened (the mock's Files pane is empty under its heading).
+      expect(find.text('No changes'), findsNothing);
     });
 
     testWidgets('ref ↔ ref: the status bar is blank', (tester) async {
@@ -1132,7 +1135,7 @@ void main() {
       );
     });
 
-    // Against Working Copy the message is inferred from 22's (design §6).
+    // Against Working Copy the message is inferred from 22's (design §5).
     testWidgets('Working Copy: the same banner, naming the ref and Working '
         'Copy, above empty panes, status bar blank', (tester) async {
       await _pump(
@@ -1163,7 +1166,9 @@ void main() {
       expect(banner.bottom, lessThanOrEqualTo(panes.top));
       expect(banner.width, panes.width);
       expect(find.text('COMMITS'), findsOneWidget);
+      expect(find.text('FILES'), findsOneWidget);
       expect(find.byType(GbmRow), findsNothing);
+      expect(find.text('No changes'), findsNothing);
       expect(
         tester.widget<PanelStatusBarText>(find.byType(PanelStatusBarText)).text,
         '',

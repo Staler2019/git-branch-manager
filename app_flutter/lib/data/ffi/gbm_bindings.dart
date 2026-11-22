@@ -862,7 +862,7 @@ typedef RequestCompareRefsDart = int Function(
   int threeDot,
 );
 
-typedef _RequestCompareFileDiffNative = Void Function(
+typedef _RequestCompareFileDiffNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
@@ -870,7 +870,7 @@ typedef _RequestCompareFileDiffNative = Void Function(
   Pointer<Utf8> path,
   Pointer<Utf8> oldPath,
 );
-typedef RequestCompareFileDiffDart = void Function(
+typedef RequestCompareFileDiffDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,

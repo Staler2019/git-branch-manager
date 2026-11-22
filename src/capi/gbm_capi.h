@@ -218,9 +218,10 @@ enum GbmEventType {
     /// Session::requestCompareRefs()'s doc comment.
     GBM_EVENT_COMPARE_READY = 29,
     /// payload: {"left": string, "right": string, "threeDot": bool, "path":
-    /// string, "diff": ParsedDiff JSON}. Reply to
-    /// gbm_request_compare_file_diff(), same echo-the-request reasoning as
-    /// GBM_EVENT_COMPARE_READY above.
+    /// string, "diff": ParsedDiff JSON or null, "error": GitError JSON or
+    /// null} -- exactly one of the last two is non-null. Reply to
+    /// gbm_request_compare_file_diff(), on success and on failure, same
+    /// echo-the-request reasoning as GBM_EVENT_COMPARE_READY above.
     GBM_EVENT_COMPARE_FILE_DIFF_READY = 30,
     /// payload: {"remote": string, "refs": RemotePrunePreviewEntry JSON
     /// array}. Reply to gbm_request_remote_prune_preview(). The real
@@ -578,32 +579,35 @@ GBM_API int32_t gbm_request_compare_refs(GbmSessionHandle session,
                                          int32_t threeDot);
 
 /// Requests one file's full diff between two refs. Async: fires
-/// GBM_EVENT_COMPARE_FILE_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
-/// failure.
+/// GBM_EVENT_COMPARE_FILE_DIFF_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
 ///
 /// `oldPath` (NULL or empty for none) is the file's left-side name when the
 /// range renamed it -- the compare file list's `oldPath`. It joins the
 /// pathspec so git can pair the rename; the reply holds only the file whose
 /// new path is `path`.
-GBM_API void gbm_request_compare_file_diff(GbmSessionHandle session,
-                                           const char* leftRef,
-                                           const char* rightRef,
-                                           int32_t threeDot,
-                                           const char* path,
-                                           const char* oldPath);
+GBM_API int32_t gbm_request_compare_file_diff(GbmSessionHandle session,
+                                              const char* leftRef,
+                                              const char* rightRef,
+                                              int32_t threeDot,
+                                              const char* path,
+                                              const char* oldPath);
 
 /// The same diff as gbm_request_compare_file_diff() with unlimited context, so
 /// its one hunk holds every line of the file, for Compare's full-file view.
 /// Queued behind other reads rather than in front of them, as
 /// gbm_working_copy_full_diff(). Async: fires
-/// GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
-/// failure. Arguments as for gbm_request_compare_file_diff().
-GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
-                                                const char* leftRef,
-                                                const char* rightRef,
-                                                int32_t threeDot,
-                                                const char* path,
-                                                const char* oldPath);
+/// GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Arguments and return value as for
+/// gbm_request_compare_file_diff().
+GBM_API int32_t gbm_request_compare_file_full_diff(GbmSessionHandle session,
+                                                   const char* leftRef,
+                                                   const char* rightRef,
+                                                   int32_t threeDot,
+                                                   const char* path,
+                                                   const char* oldPath);
 
 /// Requests the diff between `ref` and the live working tree (uncommitted
 /// changes included) -- the "compare a ref with Working Copy" side of the

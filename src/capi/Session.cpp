@@ -327,6 +327,27 @@ std::string compareWithWorkingCopyPayload(const std::string& ref,
     return payload;
 }
 
+/// COMPARE_FILE_DIFF_READY's and COMPARE_FILE_FULL_DIFF_READY's one shape: the refs and path as
+/// requested, then exactly one of `diff` and `error` non-null (read-failure-states-spec.html, C2).
+std::string compareFileDiffPayload(const CompareFileDiffRequest& request,
+                                   const ParsedDiff* diff,
+                                   const GitError* error) {
+    std::string payload = "{\"left\":";
+    jsonAppendEscaped(payload, request.leftRef);
+    payload += ",\"right\":";
+    jsonAppendEscaped(payload, request.rightRef);
+    payload += ",\"threeDot\":";
+    jsonAppendBool(payload, request.threeDot);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, request.path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 std::string branchDeletionProbePayload(std::uint64_t requestId,
                                        const std::vector<BranchDeletionProbe>& probes,
                                        const GitError* error) {
@@ -2194,24 +2215,23 @@ void Session::requestCompareFileDiff(std::string leftRef,
                                      bool threeDot,
                                      std::string path,
                                      std::string oldPath) {
+    CompareFileDiffRequest request;
+    request.leftRef = std::move(leftRef);
+    request.rightRef = std::move(rightRef);
+    request.threeDot = threeDot;
+    request.path = std::move(path);
+    request.oldPath = std::move(oldPath);
+
     postRead(
         ReadLane::Front,
         "Session::requestCompareFileDiff",
-        [this,
-         leftRef = std::move(leftRef),
-         rightRef = std::move(rightRef),
-         threeDot,
-         path = std::move(path),
-         oldPath = std::move(oldPath)]() {
-            CompareFileDiffRequest request;
-            request.leftRef = leftRef;
-            request.rightRef = rightRef;
-            request.threeDot = threeDot;
-            request.path = path;
-            request.oldPath = oldPath;
+        [this, request]() mutable {
             emitCompareFileDiff(std::move(request), GBM_EVENT_COMPARE_FILE_DIFF_READY);
         },
-        errorReply());
+        [this, request](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_FILE_DIFF_READY,
+                            compareFileDiffPayload(request, nullptr, &error));
+        });
 }
 
 void Session::requestCompareFileFullDiff(std::string leftRef,
@@ -2219,33 +2239,32 @@ void Session::requestCompareFileFullDiff(std::string leftRef,
                                          bool threeDot,
                                          std::string path,
                                          std::string oldPath) {
+    CompareFileDiffRequest request;
+    request.leftRef = std::move(leftRef);
+    request.rightRef = std::move(rightRef);
+    request.threeDot = threeDot;
+    request.path = std::move(path);
+    request.oldPath = std::move(oldPath);
+    request.fullFile = true;
+
     // post, not postFront, as requestCommitFileFullDiff
     // ([CPP-interactive-reads-go-to-the-front]).
     postRead(
         ReadLane::Back,
         "Session::requestCompareFileFullDiff",
-        [this,
-         leftRef = std::move(leftRef),
-         rightRef = std::move(rightRef),
-         threeDot,
-         path = std::move(path),
-         oldPath = std::move(oldPath)]() {
-            CompareFileDiffRequest request;
-            request.leftRef = leftRef;
-            request.rightRef = rightRef;
-            request.threeDot = threeDot;
-            request.path = path;
-            request.oldPath = oldPath;
-            request.fullFile = true;
+        [this, request]() mutable {
             emitCompareFileDiff(std::move(request), GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
         },
-        errorReply());
+        [this, request](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY,
+                            compareFileDiffPayload(request, nullptr, &error));
+        });
 }
 
 void Session::emitCompareFileDiff(CompareFileDiffRequest request, int32_t eventType) {
     GitResult<ParsedDiff> result = compareStore_->compareFileDiff(request, readCancel_.token());
     if (!result) {
-        callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+        callbacks_.emit(eventType, compareFileDiffPayload(request, nullptr, &result.error()));
         return;
     }
     // Same as emitWorkingCopyDiff: two pathspecs can answer with two files,
@@ -2254,18 +2273,7 @@ void Session::emitCompareFileDiff(CompareFileDiffRequest request, int32_t eventT
         std::erase_if(result->files,
                       [&request](const DiffFile& file) { return file.newPath != request.path; });
     }
-    std::string payload = "{\"left\":";
-    jsonAppendEscaped(payload, request.leftRef);
-    payload += ",\"right\":";
-    jsonAppendEscaped(payload, request.rightRef);
-    payload += ",\"threeDot\":";
-    jsonAppendBool(payload, request.threeDot);
-    payload += ",\"path\":";
-    jsonAppendEscaped(payload, request.path);
-    payload += ",\"diff\":";
-    payload += toJson(result.value());
-    payload += '}';
-    callbacks_.emit(eventType, payload);
+    callbacks_.emit(eventType, compareFileDiffPayload(request, &result.value(), nullptr));
 }
 
 void Session::requestCompareWithWorkingCopy(std::string ref) {

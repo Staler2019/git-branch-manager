@@ -743,32 +743,46 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   }
 
   Widget _buildSelectedFileDiff(RepoSessionState session, CompareTabSpec spec) {
+    final String key = CompareFileDiffResult.key(
+      spec.left,
+      spec.right!,
+      spec.threeDot,
+      _selectedPath!,
+    );
+    // C2 (read-failure-states-spec.html §2b): only this file's diff failed,
+    // so the banner is the diff pane's own; commits and files stay.
+    if (session.compareFileDiffErrors[key] case final GitError error) {
+      return _readOnlyPane(
+        title: _selectedPath!,
+        file: null,
+        fullDiffFile: null,
+        truncated: false,
+        banner: _failureBanner('無法載入 $_selectedPath 的 diff。${error.message}'),
+      );
+    }
     final CompareFileDiffResult? diffResult =
-        session.compareFileDiffResults[CompareFileDiffResult.key(
-          spec.left,
-          spec.right!,
-          spec.threeDot,
-          _selectedPath!,
-        )];
+        session.compareFileDiffResults[key];
     if (diffResult == null) {
       return const Center(child: CircularProgressIndicator());
     }
     return _buildDiffView(
       diffResult.diff,
-      fullDiff:
-          session.compareFileFullDiffs[CompareFileDiffResult.key(
-            spec.left,
-            spec.right!,
-            spec.threeDot,
-            _selectedPath!,
-          )],
+      fullDiff: session.compareFileFullDiffs[key],
+      fullDiffError: session.compareFileFullDiffErrors[key],
     );
   }
+
+  static Widget _failureBanner(String message) =>
+      GbmWarningBanner(message: message, action: const GbmOpenLogButton());
 
   /// Both branches say 唯讀 in the title bar ([ReadOnlyFileDiffPane]): P12's
   /// 「結果一律唯讀」 (ruling 「5b補回來」), and against Working Copy too by
   /// user ruling 「實際上是唯讀，就加上」.
-  Widget _buildDiffView(ParsedDiff diff, {required ParsedDiff? fullDiff}) {
+  Widget _buildDiffView(
+    ParsedDiff diff, {
+    required ParsedDiff? fullDiff,
+    GitError? fullDiffError,
+  }) {
     if (_selectedPath == null) {
       return DiffPage(diff: diff);
     }
@@ -786,10 +800,36 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       ),
     );
     final DiffFile? file = filtered.firstOrNull;
-    return ReadOnlyFileDiffPane(
+    return _readOnlyPane(
       title: file?.headerText ?? _selectedPath!,
       file: file,
       fullDiffFile: fullDiff?.files.firstOrNull,
+      truncated: diff.truncated,
+      // C2 over the -U3 excerpt (ruling 「C2 banner，片段照留」); only while
+      // Full file is on, since with it off nothing asked for the full read.
+      banner: fullDiffError != null && fullFilePref.on
+          ? _failureBanner('無法載入 $_selectedPath 的完整檔案。${fullDiffError.message}')
+          : null,
+    );
+  }
+
+  Widget _readOnlyPane({
+    required String title,
+    required DiffFile? file,
+    required DiffFile? fullDiffFile,
+    required bool truncated,
+    Widget? banner,
+  }) {
+    final ({bool on, int maxLines}) fullFilePref = ref.watch(
+      appPreferencesProvider.select(
+        (AppPreferences p) =>
+            (on: p.fullFileViewEnabled, maxLines: p.fullFileViewMaxLines),
+      ),
+    );
+    return ReadOnlyFileDiffPane(
+      title: title,
+      file: file,
+      fullDiffFile: fullDiffFile,
       fullFile: fullFilePref.on,
       fullFileMaxLines: fullFilePref.maxLines,
       mode: ref.watch(diffViewModeProvider),
@@ -797,7 +837,8 @@ class _ComparePageState extends ConsumerState<ComparePage> {
           ref.read(diffViewModeProvider.notifier).setMode(mode),
       onToggleFullFile: () =>
           ref.read(appPreferencesProvider.notifier).toggleFullFileView(),
-      truncated: diff.truncated,
+      truncated: truncated,
+      banner: banner,
     );
   }
 }

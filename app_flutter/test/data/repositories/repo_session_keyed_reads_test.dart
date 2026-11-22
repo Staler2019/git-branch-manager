@@ -234,6 +234,54 @@ GbmEvent _wcCompareFailed(String ref, String message) => readyEvent(
   <String, dynamic>{'ref': ref, 'error': gitErrorJson(message)},
 );
 
+Map<String, dynamic> _fileDiffJson(String text) => <String, dynamic>{
+  'files': <dynamic>[
+    <String, dynamic>{
+      'oldPath': 'a.dart',
+      'newPath': 'a.dart',
+      'kind': 1,
+      'oldMode': '100644',
+      'newMode': '100644',
+      'oldBlob': 'aaa',
+      'newBlob': 'bbb',
+      'binary': false,
+      'similarity': 0,
+      'addedLines': 0,
+      'removedLines': 0,
+      'displayPath': 'a.dart',
+      'hunks': <dynamic>[
+        <String, dynamic>{
+          'oldStart': 1,
+          'oldCount': 1,
+          'newStart': 1,
+          'newCount': 1,
+          'heading': '',
+          'lines': <dynamic>[
+            <String, dynamic>{
+              'kind': 0,
+              'oldLine': 1,
+              'newLine': 1,
+              'text': text,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  'truncated': false,
+  'inputBytes': 0,
+};
+
+GbmEvent _fileDiffReply(int type, String path, {String? text, String? error}) =>
+    readyEvent(type, <String, dynamic>{
+      'left': 'main',
+      'right': 'feature',
+      'threeDot': true,
+      'path': path,
+      'diff': text == null ? null : _fileDiffJson(text),
+      'error': error == null ? null : gitErrorJson(error),
+    });
+
 GbmEvent _updated(int type) => GbmEvent(type, Uint8List(0));
 
 GbmEvent _refreshFailed(int type, String message) =>
@@ -1335,6 +1383,145 @@ void main() {
       );
       expect(_errorLines(c), before);
       expect(c.state.lastError, isNull);
+    });
+  });
+
+  // C2: one file's diff (23) and its full-file twin (43) answer under the
+  // refs and path they were asked for.
+  group('compare file diff (23) and full diff (43)', () {
+    final String a = CompareFileDiffResult.key(
+      'main',
+      'feature',
+      true,
+      'a.dart',
+    );
+    final String b = CompareFileDiffResult.key(
+      'main',
+      'feature',
+      true,
+      'b.dart',
+    );
+    const int diffReady = GbmEventType.compareFileDiffReady;
+    const int fullReady = GbmEventType.compareFileFullDiffReady;
+
+    test('23: a failure reply sets the error under its key and logs once', () {
+      c.requestCompareFileDiff('main', 'feature', 'a.dart', oldPath: '');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(_fileDiffReply(diffReady, 'a.dart', error: 'bad'));
+
+      expect(c.state.compareFileDiffErrors[a]?.message, 'bad');
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    test('23: a success reply stores the diff and clears the error', () {
+      c.requestCompareFileDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(diffReady, 'a.dart', error: 'bad'));
+      c.debugHandleEvent(_fileDiffReply(diffReady, 'a.dart', text: 'one'));
+
+      expect(c.state.compareFileDiffErrors.containsKey(a), isFalse);
+      expect(
+        c
+            .state
+            .compareFileDiffResults[a]
+            ?.diff
+            .files
+            .single
+            .hunks
+            .single
+            .lines
+            .single
+            .text,
+        'one',
+      );
+    });
+
+    test('23: a request clears its key\'s error and no other', () {
+      c.requestCompareFileDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(diffReady, 'a.dart', error: 'bad'));
+      c.requestCompareFileDiff('main', 'feature', 'b.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(diffReady, 'b.dart', error: 'other'));
+
+      c.requestCompareFileDiff('main', 'feature', 'a.dart', oldPath: '');
+
+      expect(c.state.compareFileDiffErrors.containsKey(a), isFalse);
+      expect(c.state.compareFileDiffErrors[b]?.message, 'other');
+      expect(
+        bindings.compareFileDiffRequests
+            .where((r) => r['path'] == 'a.dart')
+            .length,
+        2,
+      );
+    });
+
+    test('23: an export that queued nothing fails the read without a log '
+        'line', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCompareFileDiff('main', 'feature', 'a.dart', oldPath: '');
+
+      expect(
+        c.state.compareFileDiffErrors[a]?.message,
+        'Native error in gbm_request_compare_file_diff',
+      );
+      expect(_errorLines(c), before);
+    });
+
+    test('43: a failure reply sets the error and logs once', () {
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', error: 'bad'));
+
+      expect(c.state.compareFileFullDiffErrors[a]?.message, 'bad');
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    // A sweep re-read that fails after an earlier success must not leave
+    // the old full file under the banner: the pane draws any full diff it
+    // is given, so the controller drops it (plan R2).
+    test('43: a failure drops that key\'s earlier full diff, and no other', () {
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(
+        _fileDiffReply(fullReady, 'a.dart', text: 'only-in-full'),
+      );
+      c.requestCompareFileFullDiff('main', 'feature', 'b.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'b.dart', text: 'b-full'));
+
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', error: 'bad'));
+
+      expect(c.state.compareFileFullDiffs.containsKey(a), isFalse);
+      expect(c.state.compareFileFullDiffs.containsKey(b), isTrue);
+      expect(c.state.compareFileFullDiffErrors.containsKey(b), isFalse);
+    });
+
+    test('43: a success reply clears the error', () {
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', error: 'bad'));
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', text: 'whole'));
+
+      expect(c.state.compareFileFullDiffErrors.containsKey(a), isFalse);
+      expect(c.state.compareFileFullDiffs.containsKey(a), isTrue);
+    });
+
+    test('43: a request clears its key\'s error; an export 0 sets it '
+        'without a log line', () {
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', error: 'bad'));
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+      expect(c.state.compareFileFullDiffErrors.containsKey(a), isFalse);
+
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+      c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
+
+      expect(
+        c.state.compareFileFullDiffErrors[a]?.message,
+        'Native error in gbm_request_compare_file_full_diff',
+      );
+      expect(_errorLines(c), before);
     });
   });
 }

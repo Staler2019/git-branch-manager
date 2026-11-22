@@ -854,6 +854,149 @@ void main() {
 
       expect(drawnText(tester), 'whole');
     });
+
+    // C2 (read-failure-states-spec.html §2b): only the diff failed, so the
+    // banner sits in the diff pane under its title bar and the commits and
+    // files stay usable. Nothing is drawn under it -- the mock has no body
+    // there, and an empty diff would say No changes, which is not true.
+    const GitError fileError = GitError(
+      code: 2,
+      codeName: 'CommandFailed',
+      message: 'fatal: bad object',
+      detail: '',
+      argv: <String>['git', 'diff'],
+      exitCode: 128,
+    );
+    RepoSessionState fileFailedState() => RepoSessionState(
+      compareResults: <String, CompareResult>{
+        CompareResult.key('main', 'feature', true): CompareResult(
+          left: 'main',
+          right: 'feature',
+          threeDot: true,
+          mergeBase: 'abc123',
+          commits: const <String>['1111111aaaa'],
+          files: <DiffFile>[_file('a.dart'), _file('b.dart')],
+        ),
+      },
+      compareFileDiffErrors: <String, GitError>{refKey: fileError},
+    );
+
+    for (final (String, String) mode in <(String, String)>[
+      ('unified', 'unified'),
+      ('2 file', 'sideBySide'),
+    ]) {
+      testWidgets('ref ↔ ref, ${mode.$1}: a failed file diff shows the '
+          'banner under the title bar and nothing under it', (tester) async {
+        await _pump(
+          tester,
+          tab: refTab,
+          state: fileFailedState(),
+          viewMode: FileListViewMode.list,
+        );
+        await tester.tap(find.text('a.dart'));
+        await tester.pumpAndSettle();
+        if (mode.$2 == 'sideBySide') {
+          await tester.tap(find.text('2 file'));
+          await tester.pumpAndSettle();
+        }
+
+        expect(
+          find.text('無法載入 a.dart 的 diff。fatal: bad object'),
+          findsOneWidget,
+        );
+        final Rect header = tester.getRect(find.byType(GbmDiffHeaderBar));
+        final Rect banner = tester.getRect(find.byType(GbmWarningBanner));
+        expect(banner.top, greaterThanOrEqualTo(header.bottom));
+        expect(banner.left, header.left);
+        expect(banner.width, header.width);
+        expect(
+          find.descendant(
+            of: find.byType(GbmWarningBanner),
+            matching: find.byType(GbmOpenLogButton),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('No changes'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+    }
+
+    testWidgets('ref ↔ ref: after a failed file diff the commits and files '
+        'stay, and picking another file asks for its diff', (tester) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: refTab,
+        state: fileFailedState(),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('COMMITS · 1'), findsOneWidget);
+
+      // b.dart's diff is now pending, and its spinner never settles.
+      await tester.tap(find.text('b.dart'));
+      await tester.pump();
+
+      expect(
+        fake.commandLog
+            .where(
+              (FakeCommand c) =>
+                  c.name == 'requestCompareFileDiff' &&
+                  c.args['path'] == 'b.dart',
+            )
+            .length,
+        1,
+      );
+    });
+
+    // 43 failed: the ruled C2 banner over the -U3 excerpt (「C2 banner，片段
+    // 照留」). The controller drops a stale full diff on that failure, so
+    // the state here has none.
+    testWidgets('ref ↔ ref: a failed full read keeps the excerpt under the '
+        'banner', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: RepoSessionState(
+          compareResults: refState().compareResults,
+          compareFileDiffResults: refState().compareFileDiffResults,
+          compareFileFullDiffErrors: <String, GitError>{refKey: fileError},
+        ),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('無法載入 a.dart 的完整檔案。fatal: bad object'), findsOneWidget);
+      expect(drawnText(tester), 'normal');
+      final Rect header = tester.getRect(find.byType(GbmDiffHeaderBar));
+      final Rect banner = tester.getRect(find.byType(GbmWarningBanner));
+      expect(banner.top, greaterThanOrEqualTo(header.bottom));
+      expect(
+        tester.getRect(find.byType(DiffPage)).top,
+        greaterThanOrEqualTo(banner.bottom),
+      );
+    });
+
+    testWidgets('ref ↔ ref: with Full file off, a failed full read shows '
+        'no banner', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: RepoSessionState(
+          compareResults: refState().compareResults,
+          compareFileDiffResults: refState().compareFileDiffResults,
+          compareFileFullDiffErrors: <String, GitError>{refKey: fileError},
+        ),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GbmWarningBanner), findsNothing);
+      expect(drawnText(tester), 'normal');
+    });
   });
 
   // C1 (read-failure-states-spec.html §2b): the three panes all come from the

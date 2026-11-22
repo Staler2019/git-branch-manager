@@ -52,6 +52,8 @@ Future<void> _pump(
   DiffViewMode mode = DiffViewMode.unified,
   bool fullFile = false,
   DiffFile? full,
+  Widget? banner,
+  bool noFile = false,
 }) async {
   _toggles = 0;
   _modes = <DiffViewMode>[];
@@ -65,8 +67,9 @@ Future<void> _pump(
         home: Scaffold(
           body: ReadOnlyFileDiffPane(
             title: 'a.txt',
-            file: _file(3, text: 'normal'),
+            file: noFile ? null : _file(3, text: 'normal'),
             fullDiffFile: full,
+            banner: banner,
             fullFile: fullFile,
             fullFileMaxLines: 5000,
             mode: mode,
@@ -181,5 +184,53 @@ void main() {
     expect(bar.left, pane.left);
     expect(bar.top, pane.top);
     expect(bar.width, pane.width);
+  });
+
+  // C2 (read-failure-states-spec.html §2b): a failure banner sits under the
+  // title bar, across the pane, above the body.
+  group('banner', () {
+    const Widget banner = SizedBox(key: Key('banner'), height: 30);
+
+    for (final DiffViewMode mode in DiffViewMode.values) {
+      testWidgets('${mode.name}: between the title bar and the body', (
+        tester,
+      ) async {
+        await _pump(tester, mode: mode, banner: banner);
+
+        final Rect header = tester.getRect(find.byType(GbmDiffHeaderBar));
+        final Rect drawn = tester.getRect(find.byKey(const Key('banner')));
+        expect(drawn.top, header.bottom);
+        expect(drawn.width, header.width);
+        expect(find.text('normal'), findsWidgets);
+        final Finder body = mode == DiffViewMode.unified
+            ? find.byType(DiffPage)
+            : find.byType(SideBySideDiffView);
+        expect(tester.getRect(body).top, drawn.bottom);
+      });
+
+      // The read that would fill the body failed: an empty diff would say
+      // No changes, which is not what happened.
+      testWidgets('${mode.name}: with a banner and no file, no body', (
+        tester,
+      ) async {
+        await _pump(tester, mode: mode, banner: banner, noFile: true);
+
+        expect(find.byKey(const Key('banner')), findsOneWidget);
+        expect(find.text('No changes'), findsNothing);
+        expect(find.byType(DiffPage), findsNothing);
+        expect(find.byType(SideBySideDiffView), findsNothing);
+      });
+    }
+
+    testWidgets('no banner, nothing between the title bar and the body', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      expect(
+        tester.getRect(find.byType(DiffPage)).top,
+        tester.getRect(find.byType(GbmDiffHeaderBar)).bottom,
+      );
+    });
   });
 }

@@ -601,6 +601,8 @@ class RepoSessionState {
     this.compareErrors = const <String, GitError>{},
     this.compareFileDiffResults = const <String, CompareFileDiffResult>{},
     this.compareFileFullDiffs = const <String, ParsedDiff>{},
+    this.compareFileDiffErrors = const <String, GitError>{},
+    this.compareFileFullDiffErrors = const <String, GitError>{},
     this.compareWorkingCopyFileFullDiffs = const <String, ParsedDiff>{},
     this.lastRemotePrunePreview,
     this.gonePendingByRemote = const <String, List<String>>{},
@@ -844,6 +846,20 @@ class RepoSessionState {
   /// the -U3 diff.
   final Map<String, ParsedDiff> compareFileFullDiffs;
 
+  /// The failed GBM_EVENT_COMPARE_FILE_DIFF_READY replies, under
+  /// [CompareFileDiffResult.key]. A request and a success clear the key; the
+  /// page reads this before [compareFileDiffResults], so an older diff left
+  /// there is never drawn under the failure (read-failure-states-spec.html,
+  /// C2).
+  final Map<String, GitError> compareFileDiffErrors;
+
+  /// The failed GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY replies, bounded as
+  /// [compareFileFullDiffs]. A failure also drops that key's full diff: the
+  /// pane draws any full diff it is given, so a re-read that fails after an
+  /// earlier success would otherwise leave the old full file under the
+  /// banner instead of the -U3 excerpt (ruling 「C2 banner，片段照留」).
+  final Map<String, GitError> compareFileFullDiffErrors;
+
   /// Compare-with-Working-Copy's per-file full reads
   /// (GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY), under
   /// [compareWorkingCopyFileFullDiffKey], bounded by [kMaxCachedFullDiffs].
@@ -1019,6 +1035,8 @@ class RepoSessionState {
     Map<String, GitError>? compareErrors,
     Map<String, CompareFileDiffResult>? compareFileDiffResults,
     Map<String, ParsedDiff>? compareFileFullDiffs,
+    Map<String, GitError>? compareFileDiffErrors,
+    Map<String, GitError>? compareFileFullDiffErrors,
     Map<String, ParsedDiff>? compareWorkingCopyFileFullDiffs,
     RemotePrunePreview? lastRemotePrunePreview,
     Map<String, List<String>>? gonePendingByRemote,
@@ -1108,6 +1126,10 @@ class RepoSessionState {
       compareFileDiffResults:
           compareFileDiffResults ?? this.compareFileDiffResults,
       compareFileFullDiffs: compareFileFullDiffs ?? this.compareFileFullDiffs,
+      compareFileDiffErrors:
+          compareFileDiffErrors ?? this.compareFileDiffErrors,
+      compareFileFullDiffErrors:
+          compareFileFullDiffErrors ?? this.compareFileFullDiffErrors,
       compareWorkingCopyFileFullDiffs:
           compareWorkingCopyFileFullDiffs ??
           this.compareWorkingCopyFileFullDiffs,
@@ -1865,39 +1887,57 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.compareFileFullDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareFileDiffResult result = CompareFileDiffResult.fromJson(
-            payload,
-          );
-          state = state.copyWith(
-            compareFileFullDiffs: _mergedBounded(
-              state.compareFileFullDiffs,
-              CompareFileDiffResult.key(
-                result.left,
-                result.right,
-                result.threeDot,
-                result.path,
+          final String key = _compareFileDiffKeyOf(payload);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareFileFullDiffs: <String, ParsedDiff>{
+                ...state.compareFileFullDiffs,
+              }..remove(key),
+              compareFileFullDiffErrors: _mergedBounded(
+                state.compareFileFullDiffErrors,
+                key,
+                error,
               ),
-              result.diff,
-            ),
-          );
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareFileFullDiffs: _mergedBounded(
+                state.compareFileFullDiffs,
+                key,
+                CompareFileDiffResult.fromJson(payload).diff,
+              ),
+              compareFileFullDiffErrors: <String, GitError>{
+                ...state.compareFileFullDiffErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.compareFileDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareFileDiffResult result = CompareFileDiffResult.fromJson(
-            payload,
-          );
-          state = state.copyWith(
-            compareFileDiffResults: <String, CompareFileDiffResult>{
-              ...state.compareFileDiffResults,
-              CompareFileDiffResult.key(
-                result.left,
-                result.right,
-                result.threeDot,
-                result.path,
-              ): result,
-            },
-          );
+          final String key = _compareFileDiffKeyOf(payload);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareFileDiffErrors: <String, GitError>{
+                ...state.compareFileDiffErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareFileDiffResults: <String, CompareFileDiffResult>{
+                ...state.compareFileDiffResults,
+                key: CompareFileDiffResult.fromJson(payload),
+              },
+              compareFileDiffErrors: <String, GitError>{
+                ...state.compareFileDiffErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.branchDeletionProbeReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -4602,6 +4642,17 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     if (reply.error case final GitError error) _logReadFailure(error);
   }
 
+  /// The [CompareFileDiffResult.key] a COMPARE_FILE_DIFF_READY or
+  /// COMPARE_FILE_FULL_DIFF_READY payload answers, read from the request
+  /// fields both shapes echo.
+  static String _compareFileDiffKeyOf(Map<String, dynamic> payload) =>
+      CompareFileDiffResult.key(
+        payload['left'] as String,
+        payload['right'] as String,
+        payload['threeDot'] as bool,
+        payload['path'] as String,
+      );
+
   /// A read's failure reply, logged as the session-wide `ERROR_OCCURRED`
   /// handler logs one, without [RepoSessionState.lastError].
   void _logReadFailure(GitError error) {
@@ -4849,7 +4900,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// One file's full diff between two refs. Async: fires
   /// GBM_EVENT_COMPARE_FILE_DIFF_READY into
   /// [RepoSessionState.compareFileDiffResults], keyed by
-  /// [CompareFileDiffResult.key].
+  /// [CompareFileDiffResult.key], or its failure into
+  /// [RepoSessionState.compareFileDiffErrors] under the same key -- also
+  /// when the export queued nothing.
   ///
   /// [oldPath] is the file's left-side name when the range renamed it (`''`
   /// otherwise) -- see [requestCommitFileDiff]'s, which it mirrors.
@@ -4861,12 +4914,22 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     bool threeDot = true,
   }) {
     if (_session == nullptr) return;
+    final String key = CompareFileDiffResult.key(
+      leftRef,
+      rightRef,
+      threeDot,
+      path,
+    );
+    state = state.copyWith(
+      compareFileDiffErrors: <String, GitError>{...state.compareFileDiffErrors}
+        ..remove(key),
+    );
     final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
     final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCompareFileDiff(
+      final int queued = _bindings.requestCompareFileDiff(
         _session,
         leftPtr,
         rightPtr,
@@ -4874,6 +4937,14 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         pathPtr,
         oldPathPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareFileDiffErrors: <String, GitError>{
+            ...state.compareFileDiffErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
     } finally {
       malloc.free(leftPtr);
       malloc.free(rightPtr);
@@ -4884,7 +4955,8 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
 
   /// [requestCompareFileDiff] with unlimited context, for Compare's
   /// full-file view. Async: fires GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY into
-  /// [RepoSessionState.compareFileFullDiffs] under [CompareFileDiffResult.key].
+  /// [RepoSessionState.compareFileFullDiffs] under [CompareFileDiffResult.key],
+  /// or its failure into [RepoSessionState.compareFileFullDiffErrors].
   void requestCompareFileFullDiff(
     String leftRef,
     String rightRef,
@@ -4893,12 +4965,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     bool threeDot = true,
   }) {
     if (_session == nullptr) return;
+    final String key = CompareFileDiffResult.key(
+      leftRef,
+      rightRef,
+      threeDot,
+      path,
+    );
+    state = state.copyWith(
+      compareFileFullDiffErrors: <String, GitError>{
+        ...state.compareFileFullDiffErrors,
+      }..remove(key),
+    );
     final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
     final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCompareFileFullDiff(
+      final int queued = _bindings.requestCompareFileFullDiff(
         _session,
         leftPtr,
         rightPtr,
@@ -4906,6 +4989,15 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         pathPtr,
         oldPathPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareFileFullDiffErrors: _mergedBounded(
+            state.compareFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(leftPtr);
       malloc.free(rightPtr);

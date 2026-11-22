@@ -368,6 +368,48 @@ TEST_F(CompareApiTest, ASuccessfulCompareCarriesANullError) {
         << payload;
 }
 
+// One file's diff (and its full-file twin) that git refuses answers on its own event under the
+// refs and path it was asked for, with `"diff":null` -- C2 draws the failure in the diff pane and
+// keeps the commits and files (read-failure-states-spec.html §2b).
+TEST_F(CompareApiTest, AFailedFileDiffRepliesUnderItsKeyAndNotOnTheErrorEvent) {
+    EXPECT_EQ(gbm_request_compare_file_diff(session_, "nope", "feature", 1, "shared.txt", ""), 1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_FILE_DIFF_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_DIFF_READY);
+    EXPECT_NE(payload.find("\"left\":\"nope\",\"right\":\"feature\",\"threeDot\":true,\"path\":\"shared.txt\""),
+              std::string::npos)
+        << payload;
+    EXPECT_NE(payload.find("\"diff\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED), "");
+}
+
+TEST_F(CompareApiTest, AFailedFullFileDiffRepliesUnderItsKeyAndNotOnTheErrorEvent) {
+    EXPECT_EQ(gbm_request_compare_file_full_diff(session_, "nope", "feature", 1, "shared.txt", ""), 1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"path\":\"shared.txt\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"diff\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED), "");
+}
+
+TEST_F(CompareApiTest, ASuccessfulFileDiffCarriesANullError) {
+    gbm_request_compare_file_diff(session_, "main", "feature", 1, "shared.txt", "");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_FILE_DIFF_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_DIFF_READY);
+    EXPECT_NE(payload.find("\"diff\":{"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
+}
+
 // SetUp() leaves the work tree checked out on "main", with shared.txt
 // containing "base\n" and no uncommitted changes yet -- these two tests each
 // dirty it themselves so the two-side diff has something to report.

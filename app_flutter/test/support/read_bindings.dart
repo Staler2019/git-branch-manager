@@ -54,6 +54,10 @@ class ReadBindings extends FakeGbmBindings {
   final List<Map<String, Object?>> compareRefsRequests =
       <Map<String, Object?>>[];
   final List<String> compareWithWorkingCopyRequests = <String>[];
+  final List<Map<String, Object?>> compareFileDiffRequests =
+      <Map<String, Object?>>[];
+  final List<Map<String, Object?>> compareFileFullDiffRequests =
+      <Map<String, Object?>>[];
 
   Uint8List _staged = Uint8List(0);
 
@@ -245,6 +249,52 @@ class ReadBindings extends FakeGbmBindings {
         compareWithWorkingCopyRequests.add(ref.toDartString());
         if (answer == 0) {
           _stage(nativeErrorJson('gbm_request_compare_with_working_copy'));
+        }
+        return answer;
+      };
+
+  @override
+  RequestCompareFileDiffDart get requestCompareFileDiff =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> leftRef,
+        Pointer<Utf8> rightRef,
+        int threeDot,
+        Pointer<Utf8> path,
+        Pointer<Utf8> oldPath,
+      ) {
+        compareFileDiffRequests.add(<String, Object?>{
+          'left': leftRef.toDartString(),
+          'right': rightRef.toDartString(),
+          'threeDot': threeDot,
+          'path': path.toDartString(),
+          'oldPath': oldPath.toDartString(),
+        });
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_compare_file_diff'));
+        }
+        return answer;
+      };
+
+  @override
+  RequestCompareFileDiffDart get requestCompareFileFullDiff =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> leftRef,
+        Pointer<Utf8> rightRef,
+        int threeDot,
+        Pointer<Utf8> path,
+        Pointer<Utf8> oldPath,
+      ) {
+        compareFileFullDiffRequests.add(<String, Object?>{
+          'left': leftRef.toDartString(),
+          'right': rightRef.toDartString(),
+          'threeDot': threeDot,
+          'path': path.toDartString(),
+          'oldPath': oldPath.toDartString(),
+        });
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_compare_file_full_diff'));
         }
         return answer;
       };

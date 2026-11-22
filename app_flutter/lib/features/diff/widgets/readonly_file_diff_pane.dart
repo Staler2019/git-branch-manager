@@ -31,6 +31,7 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
     required this.onModeChanged,
     required this.onToggleFullFile,
     this.truncated = false,
+    this.banner,
   });
 
   final String title;
@@ -51,6 +52,12 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
 
   /// The -U3 read's own `truncated`, carried to the body.
   final bool truncated;
+
+  /// A failed read's `GbmWarningBanner`, under the title bar and above the
+  /// body (C2, read-failure-states-spec.html §2b). With no [file] there is
+  /// no body: the read that would fill it failed, and an empty diff would
+  /// say No changes.
+  final Widget? banner;
 
   @override
   Widget build(BuildContext context) {
@@ -123,11 +130,14 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
             ),
           ],
         ),
+        ?banner,
         Expanded(
-          child: switch (mode) {
-            DiffViewMode.sideBySide => SideBySideDiffView(diff: body),
-            DiffViewMode.unified => DiffPage(diff: body),
-          },
+          child: banner != null && normal == null
+              ? const SizedBox.shrink()
+              : switch (mode) {
+                  DiffViewMode.sideBySide => SideBySideDiffView(diff: body),
+                  DiffViewMode.unified => DiffPage(diff: body),
+                },
         ),
       ],
     );

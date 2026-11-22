@@ -6,15 +6,17 @@
 using namespace gbm;
 using namespace gbm::capi;
 
-GBM_API void gbm_request_compare_refs(GbmSessionHandle session,
-                                      const char* leftRef,
-                                      const char* rightRef,
-                                      int32_t threeDot) try {
+GBM_API int32_t gbm_request_compare_refs(GbmSessionHandle session,
+                                         const char* leftRef,
+                                         const char* rightRef,
+                                         int32_t threeDot) try {
     toSession(session)->requestCompareRefs(leftRef != nullptr ? std::string(leftRef) : "",
                                            rightRef != nullptr ? std::string(rightRef) : "",
                                            threeDot != 0);
+    return 1;
 } catch (...) {
-    reportCurrentException(__func__);
+    reportNativeException(__func__);
+    return 0;
 }
 
 GBM_API void gbm_request_compare_file_diff(GbmSessionHandle session,

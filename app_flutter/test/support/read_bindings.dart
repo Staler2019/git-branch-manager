@@ -51,6 +51,8 @@ class ReadBindings extends FakeGbmBindings {
       <Map<String, Object?>>[];
   final List<String> reflogRequests = <String>[];
   final List<String> rebasePlanRequests = <String>[];
+  final List<Map<String, Object?>> compareRefsRequests =
+      <Map<String, Object?>>[];
 
   Uint8List _staged = Uint8List(0);
 
@@ -218,6 +220,23 @@ class ReadBindings extends FakeGbmBindings {
     _stage(submodulesList);
     return 0;
   };
+
+  @override
+  RequestCompareRefsDart get requestCompareRefs =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> leftRef,
+        Pointer<Utf8> rightRef,
+        int threeDot,
+      ) {
+        compareRefsRequests.add(<String, Object?>{
+          'left': leftRef.toDartString(),
+          'right': rightRef.toDartString(),
+          'threeDot': threeDot,
+        });
+        if (answer == 0) _stage(nativeErrorJson('gbm_request_compare_refs'));
+        return answer;
+      };
 
   @override
   RequestBlameDart get requestBlame =>

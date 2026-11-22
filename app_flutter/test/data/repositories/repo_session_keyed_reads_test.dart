@@ -198,6 +198,25 @@ Map<String, dynamic> _worktree(String path) => <String, dynamic>{
   'createdAtUnix': 0,
 };
 
+GbmEvent _compareOk(String left, String right, {List<String>? commits}) =>
+    readyEvent(GbmEventType.compareReady, <String, dynamic>{
+      'left': left,
+      'right': right,
+      'threeDot': true,
+      'mergeBase': 'abc1234',
+      'commits': commits ?? <String>['c1'],
+      'files': <dynamic>[],
+      'error': null,
+    });
+
+GbmEvent _compareFailed(String left, String right, String message) =>
+    readyEvent(GbmEventType.compareReady, <String, dynamic>{
+      'left': left,
+      'right': right,
+      'threeDot': true,
+      'error': gitErrorJson(message),
+    });
+
 GbmEvent _updated(int type) => GbmEvent(type, Uint8List(0));
 
 GbmEvent _refreshFailed(int type, String message) =>
@@ -1150,6 +1169,81 @@ void main() {
       expect(reply()?.key, const StashDiffKey(1));
       expect(reply()?.error?.message, 'Native error in gbm_stash_request_diff');
       expect(_errorLines(c), before);
+    });
+  });
+
+  // C1 (read-failure-states-spec.html §2b): a compare answers under its own
+  // refs, so each Compare tab's failure is its own. The result maps stay
+  // string-keyed because several tabs accumulate side by side.
+  group('compare refs (22)', () {
+    final String a = CompareResult.key('main', 'feature', true);
+    final String b = CompareResult.key('main', 'other', true);
+
+    test('a failure reply sets the error under its key and logs once', () {
+      c.requestCompareRefs('main', 'feature');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(_compareFailed('main', 'feature', 'fatal: bad ref'));
+
+      expect(c.state.compareErrors[a]?.message, 'fatal: bad ref');
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    // A refresh that fails must not leave the previous result under the
+    // banner (C1 「結果全部清空」).
+    test('a failure reply removes that key\'s result and no other', () {
+      c.requestCompareRefs('main', 'feature');
+      c.debugHandleEvent(_compareOk('main', 'feature'));
+      c.requestCompareRefs('main', 'other');
+      c.debugHandleEvent(_compareOk('main', 'other'));
+
+      c.requestCompareRefs('main', 'feature');
+      c.debugHandleEvent(_compareFailed('main', 'feature', 'fatal: bad ref'));
+
+      expect(c.state.compareResults.containsKey(a), isFalse);
+      expect(c.state.compareResults[b]?.commits, <String>['c1']);
+      expect(c.state.compareErrors.containsKey(b), isFalse);
+    });
+
+    test('a success reply clears that key\'s error', () {
+      c.requestCompareRefs('main', 'feature');
+      c.debugHandleEvent(_compareFailed('main', 'feature', 'fatal: bad ref'));
+      c.debugHandleEvent(_compareOk('main', 'feature'));
+
+      expect(c.state.compareErrors.containsKey(a), isFalse);
+      expect(c.state.compareResults[a]?.commits, <String>['c1']);
+    });
+
+    test('a request clears its key\'s error before any reply', () {
+      c.requestCompareRefs('main', 'feature');
+      c.debugHandleEvent(_compareFailed('main', 'feature', 'fatal: bad ref'));
+      c.requestCompareRefs('main', 'other');
+      c.debugHandleEvent(_compareFailed('main', 'other', 'fatal: other'));
+
+      c.requestCompareRefs('main', 'feature');
+
+      expect(c.state.compareErrors.containsKey(a), isFalse);
+      expect(c.state.compareErrors[b]?.message, 'fatal: other');
+      expect(
+        bindings.compareRefsRequests
+            .where((r) => r['right'] == 'feature')
+            .length,
+        2,
+      );
+    });
+
+    test('an export that queued nothing fails the read without a log line', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCompareRefs('main', 'feature');
+
+      expect(
+        c.state.compareErrors[a]?.message,
+        'Native error in gbm_request_compare_refs',
+      );
+      expect(_errorLines(c), before);
+      expect(c.state.lastError, isNull);
     });
   });
 }

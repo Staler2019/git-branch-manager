@@ -43,7 +43,7 @@ String _oid(int i) => i.toRadixString(16).padLeft(7, '0').padRight(40, 'f');
 
 Future<FakeRepoSessionController> _pump(
   WidgetTester tester, {
-  required List<String> oids,
+  required List<String>? oids,
   Map<String, CommitMeta> cache = const <String, CommitMeta>{},
   double height = 400,
 }) async {
@@ -192,5 +192,23 @@ void main() {
           .where((GbmRow r) => r.selected),
       isEmpty,
     );
+  });
+
+  // C1 (read-failure-states-spec.html §6): a failed compare has no list to
+  // count, so the heading carries no number -- ruling 「沒結果時只寫 COMMITS」.
+  // A real empty list still counts.
+  testWidgets('with no result the header says COMMITS with no count', (
+    tester,
+  ) async {
+    await _pump(tester, oids: null);
+
+    expect(find.text('COMMITS'), findsOneWidget);
+    expect(find.textContaining('COMMITS ·'), findsNothing);
+  });
+
+  testWidgets('an empty result still counts: COMMITS · 0', (tester) async {
+    await _pump(tester, oids: const <String>[]);
+
+    expect(find.text('COMMITS · 0'), findsOneWidget);
   });
 }

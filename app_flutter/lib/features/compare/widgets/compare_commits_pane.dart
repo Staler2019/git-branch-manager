@@ -33,7 +33,12 @@ class CompareCommitsPane extends ConsumerStatefulWidget {
   });
 
   final RepoIdentity identity;
-  final List<String> oids;
+
+  /// `null` when there is no result to list -- a failed compare (C1,
+  /// read-failure-states-spec.html §6): the heading then carries no count,
+  /// by ruling 「沒結果時只寫 COMMITS」. An empty list is a real result and
+  /// still counts.
+  final List<String>? oids;
 
   @override
   ConsumerState<CompareCommitsPane> createState() => _CompareCommitsPaneState();
@@ -92,7 +97,9 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'COMMITS · ${widget.oids.length}',
+                widget.oids == null
+                    ? 'COMMITS'
+                    : 'COMMITS · ${widget.oids!.length}',
                 style: TextStyle(
                   fontSize: GbmTypography.textXs,
                   fontWeight: GbmTypography.weightSemibold,
@@ -105,9 +112,9 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
         ),
         Expanded(
           child: ListView.builder(
-            itemCount: widget.oids.length,
+            itemCount: widget.oids?.length ?? 0,
             itemBuilder: (BuildContext context, int index) {
-              final String oid = widget.oids[index];
+              final String oid = widget.oids![index];
               final CommitMeta? commit = meta[oid];
               if (commit == null) _noteBuilt(oid);
               return GbmRow(

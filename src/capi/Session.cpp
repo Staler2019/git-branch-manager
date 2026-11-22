@@ -279,6 +279,34 @@ std::string stashDiffPayload(int index, const ParsedDiff* diff, const GitError* 
     return payload;
 }
 
+/// COMPARE_READY's one shape, for a result and for its failure: the refs as requested, then
+/// either the result's fields with `"error":null`, or `error` alone (read-failure-states-spec.html,
+/// C1).
+std::string comparePayload(const std::string& left,
+                           const std::string& right,
+                           bool threeDot,
+                           const CompareResult* result,
+                           const GitError* error) {
+    std::string payload = "{\"left\":";
+    jsonAppendEscaped(payload, left);
+    payload += ",\"right\":";
+    jsonAppendEscaped(payload, right);
+    payload += ",\"threeDot\":";
+    jsonAppendBool(payload, threeDot);
+    if (result != nullptr) {
+        payload += ",\"mergeBase\":";
+        jsonAppendEscaped(payload, result->mergeBase.hex());
+        payload += ",\"commits\":";
+        payload += toJson(result->commits);
+        payload += ",\"files\":";
+        payload += toJson(result->files);
+    }
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 std::string branchDeletionProbePayload(std::uint64_t requestId,
                                        const std::vector<BranchDeletionProbe>& probes,
                                        const GitError* error) {
@@ -2123,33 +2151,22 @@ void Session::requestCompareRefs(std::string leftRef, std::string rightRef, bool
     postRead(
         ReadLane::Front,
         "Session::requestCompareRefs",
-        [this, leftRef = std::move(leftRef), rightRef = std::move(rightRef), threeDot]() {
+        [this, leftRef, rightRef, threeDot]() {
             CompareRequest request;
             request.leftRef = leftRef;
             request.rightRef = rightRef;
             request.threeDot = threeDot;
             const GitResult<CompareResult> result =
                 compareStore_->compare(std::move(request), readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            std::string payload = "{\"left\":";
-            jsonAppendEscaped(payload, leftRef);
-            payload += ",\"right\":";
-            jsonAppendEscaped(payload, rightRef);
-            payload += ",\"threeDot\":";
-            jsonAppendBool(payload, threeDot);
-            payload += ",\"mergeBase\":";
-            jsonAppendEscaped(payload, result->mergeBase.hex());
-            payload += ",\"commits\":";
-            payload += toJson(result->commits);
-            payload += ",\"files\":";
-            payload += toJson(result->files);
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_READY, payload);
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_READY,
+                result ? comparePayload(leftRef, rightRef, threeDot, &result.value(), nullptr)
+                       : comparePayload(leftRef, rightRef, threeDot, nullptr, &result.error()));
         },
-        errorReply());
+        [this, leftRef, rightRef, threeDot](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_READY,
+                            comparePayload(leftRef, rightRef, threeDot, nullptr, &error));
+        });
 }
 
 void Session::requestCompareFileDiff(std::string leftRef,

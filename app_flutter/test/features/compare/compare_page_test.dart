@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
 import 'package:gbm_flutter/data/repositories/compare_tabs_repository.dart';
@@ -29,6 +30,8 @@ import 'package:gbm_flutter/widgets/file_tree_folder_row.dart';
 import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/lucide_icon.dart';
 import 'package:gbm_flutter/widgets/gbm_button.dart';
+import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
 import 'package:gbm_flutter/widgets/split_pane.dart';
@@ -850,6 +853,109 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(drawnText(tester), 'whole');
+    });
+  });
+
+  // C1 (read-failure-states-spec.html §2b): the three panes all come from the
+  // one compare read, so its failure belongs to the whole result area -- one
+  // banner under the toolbar, across the three panes, which stand empty; the
+  // status bar has no merge base to write and is left blank.
+  group('ComparePage compare failure (C1)', () {
+    const GitError error = GitError(
+      code: 2,
+      codeName: 'CommandFailed',
+      message: 'fatal: bad revision',
+      detail: '',
+      argv: <String>['git', 'rev-list'],
+      exitCode: 128,
+    );
+    final RepoSessionState failed = RepoSessionState(
+      compareErrors: <String, GitError>{
+        CompareResult.key('main', 'feature', true): error,
+      },
+    );
+    const CompareTabSpec refTab = CompareTabSpec(
+      id: 'unused',
+      left: 'main',
+      right: 'feature',
+    );
+
+    testWidgets('ref ↔ ref: one banner naming both refs, with Open log, and '
+        'no spinner', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: failed,
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(find.byType(GbmWarningBanner), findsOneWidget);
+      expect(
+        find.text('無法比較 main 與 feature。fatal: bad revision'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GbmWarningBanner),
+          matching: find.byType(GbmOpenLogButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('ref ↔ ref: the banner sits above the three panes and spans '
+        'them; the panes stand empty, headings without counts', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: failed,
+        viewMode: FileListViewMode.list,
+      );
+
+      final Rect banner = tester.getRect(find.byType(GbmWarningBanner));
+      final Rect panes = tester.getRect(find.byType(GbmSplitPane).first);
+      expect(banner.bottom, lessThanOrEqualTo(panes.top));
+      expect(banner.left, panes.left);
+      expect(banner.width, panes.width);
+
+      expect(find.text('COMMITS'), findsOneWidget);
+      expect(find.text('FILES'), findsOneWidget);
+      expect(find.byType(GbmRow), findsNothing);
+      expect(find.text('Select a file to view its diff'), findsNothing);
+    });
+
+    testWidgets('ref ↔ ref: the status bar is blank', (tester) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: failed,
+        viewMode: FileListViewMode.list,
+      );
+
+      expect(
+        tester.widget<PanelStatusBarText>(find.byType(PanelStatusBarText)).text,
+        '',
+      );
+    });
+
+    testWidgets('another tab\'s failure leaves this tab spinning', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: RepoSessionState(
+          compareErrors: <String, GitError>{
+            CompareResult.key('main', 'other', true): error,
+          },
+        ),
+        viewMode: FileListViewMode.list,
+        settle: false,
+      );
+
+      expect(find.byType(GbmWarningBanner), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
   });
 }

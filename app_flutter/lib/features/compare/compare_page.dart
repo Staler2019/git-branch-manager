@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/models/git_error.dart';
 import '../../data/models/parsed_diff.dart';
 import '../../data/models/ref_snapshot.dart';
 import '../../data/models/stash_entry.dart';
@@ -19,7 +20,9 @@ import '../../widgets/file_change_glyph.dart';
 import '../../widgets/file_list_mode_switcher.dart';
 import '../../widgets/file_list_mode_toggle_button.dart';
 import '../../widgets/gbm_badge.dart';
+import '../../widgets/gbm_banner.dart';
 import '../../widgets/gbm_button.dart';
+import '../../widgets/gbm_open_log_button.dart';
 import '../../widgets/gbm_row.dart';
 import '../../widgets/lucide_icon.dart';
 import '../../widgets/split_pane.dart';
@@ -566,12 +569,14 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       commits = result.commits;
       files = result.diff.files;
     } else {
-      final CompareResult? result =
-          session.compareResults[CompareResult.key(
-            spec.left,
-            spec.right!,
-            spec.threeDot,
-          )];
+      final String key = CompareResult.key(
+        spec.left,
+        spec.right!,
+        spec.threeDot,
+      );
+      // C1: no merge base to write, so the bar is left blank.
+      if (session.compareErrors.containsKey(key)) return '';
+      final CompareResult? result = session.compareResults[key];
       if (result == null) return 'Comparing…';
       commits = result.commits;
       files = result.files;
@@ -642,12 +647,21 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       );
     }
 
-    final CompareResult? result =
-        session.compareResults[CompareResult.key(
-          spec.left,
-          spec.right!,
-          spec.threeDot,
-        )];
+    final String key = CompareResult.key(spec.left, spec.right!, spec.threeDot);
+    if (session.compareErrors[key] case final GitError error) {
+      return _failedResult(
+        '無法比較 ${spec.left} 與 ${spec.right}。${error.message}',
+        files: _RefCompareFileList(
+          controller: _fileListController,
+          onScrollEnd: _onScrollEnd,
+          files: const <DiffFile>[],
+          selectedPath: null,
+          viewMode: viewMode,
+          onSelect: (String _) {},
+        ),
+      );
+    }
+    final CompareResult? result = session.compareResults[key];
     if (result == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -672,12 +686,31 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     );
   }
 
+  /// C1 (read-failure-states-spec.html §2b): the three panes all come from
+  /// the one compare read, so its failure is one banner under the toolbar,
+  /// across the three panes, which stand empty with uncounted headings.
+  Widget _failedResult(String message, {required Widget files}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        GbmWarningBanner(message: message, action: const GbmOpenLogButton()),
+        Expanded(
+          child: _panes(
+            commits: null,
+            files: files,
+            diff: const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Spec page 12's three panes, commits | files | diff, both dividers
   /// draggable. Two nested extent splitters, because an extent splitter takes
   /// exactly two children. Their storage ids are constants, so every Compare
   /// tab shares one pair of widths.
   Widget _panes({
-    required List<String> commits,
+    required List<String>? commits,
     required Widget files,
     required Widget diff,
   }) {

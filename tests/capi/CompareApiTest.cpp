@@ -343,9 +343,29 @@ TEST_F(CompareApiTest, CompareWithWorkingCopyFileFullDiffOfAStagedRenameIsARenam
     EXPECT_NE(json.find("\"oldStart\":1,\"oldCount\":50"), std::string::npos) << json;
 }
 
-TEST_F(CompareApiTest, CompareRefsReportsAnErrorWhenARefIsEmpty) {
-    gbm_request_compare_refs(session_, "main", "", /*threeDot=*/1);
-    ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_ERROR_OCCURRED); }));
+// A compare git refuses is answered on COMPARE_READY under its own refs, never on the
+// session-wide ERROR_OCCURRED, which matches no Compare tab and left it spinning
+// (read-failure-states-spec.html, C1).
+TEST_F(CompareApiTest, AFailedCompareRepliesUnderItsRefsAndNotOnTheErrorEvent) {
+    EXPECT_EQ(gbm_request_compare_refs(session_, "main", "", /*threeDot=*/1), 1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_COMPARE_READY); }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_READY);
+    EXPECT_NE(payload.find("\"left\":\"main\",\"right\":\"\",\"threeDot\":true"), std::string::npos)
+        << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_EQ(payload.find("\"commits\""), std::string::npos) << payload;
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED), "");
+}
+
+TEST_F(CompareApiTest, ASuccessfulCompareCarriesANullError) {
+    gbm_request_compare_refs(session_, "main", "feature", /*threeDot=*/1);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) { return anyEventOfType(events, GBM_EVENT_COMPARE_READY); }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_READY);
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"commits\":[\"" + oidOf("feature") + "\"]"), std::string::npos)
+        << payload;
 }
 
 // SetUp() leaves the work tree checked out on "main", with shared.txt

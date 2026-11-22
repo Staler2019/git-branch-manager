@@ -849,13 +849,13 @@ typedef RequestCommitFileDiffDart = void Function(
   Pointer<Utf8> oldPath,
 );
 
-typedef _RequestCompareRefsNative = Void Function(
+typedef _RequestCompareRefsNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
   Int32 threeDot,
 );
-typedef RequestCompareRefsDart = void Function(
+typedef RequestCompareRefsDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,

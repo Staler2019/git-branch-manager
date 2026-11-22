@@ -598,6 +598,7 @@ class RepoSessionState {
     this.deleteBranchChoices = const <OperationChoice>[],
     this.deleteBranchRecoveryProbe,
     this.compareResults = const <String, CompareResult>{},
+    this.compareErrors = const <String, GitError>{},
     this.compareFileDiffResults = const <String, CompareFileDiffResult>{},
     this.compareFileFullDiffs = const <String, ParsedDiff>{},
     this.compareWorkingCopyFileFullDiffs = const <String, ParsedDiff>{},
@@ -823,6 +824,14 @@ class RepoSessionState {
   /// on-screen result.
   final Map<String, CompareResult> compareResults;
 
+  /// The failed GBM_EVENT_COMPARE_READY replies, under the same
+  /// [CompareResult.key] as [compareResults]; a key is in at most one of the
+  /// two. A request clears its key, a success clears it, and a failure
+  /// removes the key from [compareResults] too, so a refresh that fails
+  /// does not leave the last result under the banner
+  /// (read-failure-states-spec.html, C1).
+  final Map<String, GitError> compareErrors;
+
   /// Every GBM_EVENT_COMPARE_FILE_DIFF_READY reply received this session,
   /// keyed by [CompareFileDiffResult.key]. Same accumulate-not-replace
   /// reasoning as [compareResults].
@@ -1001,6 +1010,7 @@ class RepoSessionState {
     BranchDeletionProbeReply? deleteBranchRecoveryProbe,
     bool clearDeleteBranchRecoveryProbe = false,
     Map<String, CompareResult>? compareResults,
+    Map<String, GitError>? compareErrors,
     Map<String, CompareFileDiffResult>? compareFileDiffResults,
     Map<String, ParsedDiff>? compareFileFullDiffs,
     Map<String, ParsedDiff>? compareWorkingCopyFileFullDiffs,
@@ -1087,6 +1097,7 @@ class RepoSessionState {
           ? null
           : (deleteBranchRecoveryProbe ?? this.deleteBranchRecoveryProbe),
       compareResults: compareResults ?? this.compareResults,
+      compareErrors: compareErrors ?? this.compareErrors,
       compareFileDiffResults:
           compareFileDiffResults ?? this.compareFileDiffResults,
       compareFileFullDiffs: compareFileFullDiffs ?? this.compareFileFullDiffs,
@@ -1815,14 +1826,32 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.compareReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareResult result = CompareResult.fromJson(payload);
-          state = state.copyWith(
-            compareResults: <String, CompareResult>{
-              ...state.compareResults,
-              CompareResult.key(result.left, result.right, result.threeDot):
-                  result,
-            },
+          final String key = CompareResult.key(
+            payload['left'] as String,
+            payload['right'] as String,
+            payload['threeDot'] as bool,
           );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareResults: <String, CompareResult>{...state.compareResults}
+                ..remove(key),
+              compareErrors: <String, GitError>{
+                ...state.compareErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareResults: <String, CompareResult>{
+                ...state.compareResults,
+                key: CompareResult.fromJson(payload),
+              },
+              compareErrors: <String, GitError>{...state.compareErrors}
+                ..remove(key),
+            );
+          }
         }
       case GbmEventType.compareFileFullDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -4542,16 +4571,20 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }) {
     if (current == null || current.key != reply.key) return;
     write(reply);
-    if (reply.error case final GitError error) {
-      state = state.withOperationRecord(
-        AppLogEvents.errorOccurred(
-          codeName: error.codeName,
-          message: error.message,
-          atEpochMs: _nowEpochMs(),
-        ),
-        maxEntries: maxOperationLogEntries,
-      );
-    }
+    if (reply.error case final GitError error) _logReadFailure(error);
+  }
+
+  /// A read's failure reply, logged as the session-wide `ERROR_OCCURRED`
+  /// handler logs one, without [RepoSessionState.lastError].
+  void _logReadFailure(GitError error) {
+    state = state.withOperationRecord(
+      AppLogEvents.errorOccurred(
+        codeName: error.codeName,
+        message: error.message,
+        atEpochMs: _nowEpochMs(),
+      ),
+      maxEntries: maxOperationLogEntries,
+    );
   }
 
   /// The error a refreshed list's `*_UPDATED` event carries when the refresh
@@ -4749,22 +4782,36 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// (symmetric difference off the merge base, GitHub's PR-diff semantics).
   /// False: `left..right` (only what right has that left doesn't). Async:
   /// fires GBM_EVENT_COMPARE_READY into [RepoSessionState.compareResults],
-  /// keyed by [CompareResult.key].
+  /// keyed by [CompareResult.key], or its failure into
+  /// [RepoSessionState.compareErrors] under the same key -- also when the
+  /// export queued nothing.
   void requestCompareRefs(
     String leftRef,
     String rightRef, {
     bool threeDot = true,
   }) {
     if (_session == nullptr) return;
+    final String key = CompareResult.key(leftRef, rightRef, threeDot);
+    state = state.copyWith(
+      compareErrors: <String, GitError>{...state.compareErrors}..remove(key),
+    );
     final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
     final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
     try {
-      _bindings.requestCompareRefs(
+      final int queued = _bindings.requestCompareRefs(
         _session,
         leftPtr,
         rightPtr,
         threeDot ? 1 : 0,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareErrors: <String, GitError>{
+            ...state.compareErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
     } finally {
       malloc.free(leftPtr);
       malloc.free(rightPtr);

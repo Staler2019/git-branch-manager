@@ -205,7 +205,9 @@ enum GbmEventType {
 
     /// payload: {"left": string, "right": string, "threeDot": bool,
     /// "mergeBase": string, "commits": [oid hex string], "files": DiffFile
-    /// JSON array}. Reply to gbm_request_compare_refs(). "commits" is
+    /// JSON array, "error": null}, or on failure {"left", "right",
+    /// "threeDot", "error": GitError JSON} with no result fields. Reply to
+    /// gbm_request_compare_refs(). "commits" is
     /// `git rev-list left..right`, newest first, whatever "threeDot" says --
     /// only what right has that left lacks.
     /// "mergeBase" is "" when the two refs share no common ancestor -- that
@@ -564,12 +566,15 @@ GBM_API void gbm_request_commit_file_full_diff(GbmSessionHandle session,
 /// changed-file summary for two refs, in one round trip (opening a Compare
 /// tab always wants all three). `threeDot` non-zero: `left...right`
 /// (symmetric difference off the merge base). Zero: `left..right` (only
-/// what right has that left doesn't). Async: fires GBM_EVENT_COMPARE_READY,
-/// or GBM_EVENT_ERROR_OCCURRED on failure (e.g. either ref empty).
-GBM_API void gbm_request_compare_refs(GbmSessionHandle session,
-                                      const char* leftRef,
-                                      const char* rightRef,
-                                      int32_t threeDot);
+/// what right has that left doesn't). Async: fires GBM_EVENT_COMPARE_READY
+/// on success and on failure, e.g. either ref empty (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_compare_refs(GbmSessionHandle session,
+                                         const char* leftRef,
+                                         const char* rightRef,
+                                         int32_t threeDot);
 
 /// Requests one file's full diff between two refs. Async: fires
 /// GBM_EVENT_COMPARE_FILE_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on

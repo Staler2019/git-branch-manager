@@ -481,8 +481,12 @@ from `7abb728^`; the view was rewritten, because the deleted one had three
 defects no test at any tier could see (a context line took its number from
 `kind` rather than from its column, so the *left* column printed the *new*
 file's line numbers; blank padding was a fixed 20px beside a wrapped line; and
-there was no `SelectionArea`). Scope is History only — Compare, the panels and
-the Working Copy are unchanged, and `DiffPage` was not touched.
+there was no `SelectionArea`). ~~Scope is History only — Compare, the panels and
+the Working Copy are unchanged, and `DiffPage` was not touched.~~ Since
+fix/read-failure-states-s3 (S3-dv, user ruling 「history 跟compare 要補齊 working
+copy 的 [2 file | unified] + Full file」) Compare carries it too, through the
+shared `ReadOnlyFileDiffPane`; the panels and the Working Copy's own switch are
+unchanged, and `DiffPage` was not touched.
 
 **The reason this correction is written here and not only in the ledger**: an
 orphan sweep reads this table. Left as it was, the row would have justified

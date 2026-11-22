@@ -3,11 +3,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../theme/theme_mode_provider.dart';
 
-/// How History's commit detail lays out one file's diff.
+/// How History's commit detail **and Compare** lay out one file's diff
+/// (`ReadOnlyFileDiffPane`); the two share this one preference.
 ///
 /// **Not the same switch as the Working Copy's `2 file` / `unified`**
-/// ([WorkingCopyDiffMode], `working_copy_diff_pane.dart`), and deliberately
-/// not sharing its stored value: that one's two columns are *unstaged* and
+/// ([WorkingCopyDiffMode], `working_copy_diff_pane.dart`), though it now
+/// carries the same labels, and deliberately not sharing its stored value:
+/// that one's two columns are *unstaged* and
 /// *staged*, this one's are *old* and *new*. They look alike and mean
 /// different things, so one preference flipping both would be a surprise in
 /// whichever view the user was not looking at.

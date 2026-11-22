@@ -62,9 +62,11 @@ Future<FakeRepoSessionController> _pump(
   WidgetTester tester, {
   required CompareTabSpec tab,
   required RepoSessionState state,
+  bool fullFileOn = false,
 }) async {
   SharedPreferences.setMockInitialValues(<String, Object>{
     'fileListViewMode': 'list',
+    if (fullFileOn) 'appPrefs.fullFileViewEnabled': true,
   });
   final SharedPreferences prefs = await SharedPreferences.getInstance();
   final FakeRepoSessionController fake = FakeRepoSessionController(
@@ -269,6 +271,74 @@ void main() {
 
     expect(find.byType(GbmDiffHeaderBar), findsNothing);
     expect(_diffRequests(fake), isEmpty);
+  });
+
+  // Plan S3-dv r1: with Full file on, a sweep re-reads the selected file's
+  // full diff on both branches -- against Working Copy above all, the one
+  // side whose content moves; its -U3 diff is inside the sweep's reply, its
+  // full diff is not.
+  group('Full file', () {
+    int fullReads(FakeRepoSessionController fake, String name) =>
+        fake.commandLog.where((FakeCommand c) => c.name == name).length;
+
+    for (final bool on in <bool>[true, false]) {
+      testWidgets('ref ↔ ref: the sweep reply re-reads the full diff '
+          '${on ? 'once when on' : 'never when off'}', (tester) async {
+        final List<DiffFile> files = <DiffFile>[_file('a.dart')];
+        final FakeRepoSessionController fake = await _pump(
+          tester,
+          tab: _refTab,
+          state: RepoSessionState(compareResults: _refResults(files)),
+          fullFileOn: on,
+        );
+        await tester.tap(find.text('a.dart'));
+        await tester.pump();
+        fake.commandLog.clear();
+
+        await startRefreshSweep(tester, fake);
+        fake.emit(fake.state.copyWith(compareResults: _refResults(files)));
+        await tester.pump();
+
+        expect(fullReads(fake, 'requestCompareFileFullDiff'), on ? 1 : 0);
+      });
+
+      testWidgets('Working Copy: the sweep reply re-reads the full diff '
+          '${on ? 'once when on' : 'never when off'}', (tester) async {
+        Map<String, CompareWithWorkingCopyResult> wc() =>
+            <String, CompareWithWorkingCopyResult>{
+              CompareWithWorkingCopyResult.key(
+                'main',
+              ): CompareWithWorkingCopyResult(
+                ref: 'main',
+                commits: const <String>[],
+                diff: ParsedDiff(
+                  files: <DiffFile>[_file('a.dart')],
+                  truncated: false,
+                  inputBytes: 0,
+                ),
+              ),
+            };
+        final FakeRepoSessionController fake = await _pump(
+          tester,
+          tab: const CompareTabSpec(id: 'unused', left: 'main'),
+          state: RepoSessionState(compareWithWorkingCopyResults: wc()),
+          fullFileOn: on,
+        );
+        await tester.tap(find.text('a.dart'));
+        await tester.pump();
+        fake.commandLog.clear();
+
+        await startRefreshSweep(tester, fake);
+        fake.emit(fake.state.copyWith(compareWithWorkingCopyResults: wc()));
+        await tester.pump();
+
+        expect(
+          fullReads(fake, 'requestCompareWithWorkingCopyFileFullDiff'),
+          on ? 1 : 0,
+        );
+        expect(_diffRequests(fake), isEmpty, reason: 'no -U3 re-read for WC');
+      });
+    }
   });
 
   testWidgets('without a sweep, a state or tab change that keeps the refs '

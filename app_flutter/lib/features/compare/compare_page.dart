@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import '../../data/models/parsed_diff.dart';
 import '../../data/models/ref_snapshot.dart';
 import '../../data/models/stash_entry.dart';
+import '../../data/repositories/app_preferences_repository.dart';
 import '../../data/repositories/compare_tabs_repository.dart';
+import '../../data/repositories/diff_view_mode_repository.dart';
 import '../../data/repositories/file_list_view_mode_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
@@ -18,11 +20,11 @@ import '../../widgets/file_list_mode_switcher.dart';
 import '../../widgets/file_list_mode_toggle_button.dart';
 import '../../widgets/gbm_badge.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_diff_header_bar.dart';
 import '../../widgets/gbm_row.dart';
 import '../../widgets/lucide_icon.dart';
 import '../../widgets/split_pane.dart';
 import '../diff/diff_page.dart';
+import '../diff/widgets/readonly_file_diff_pane.dart';
 import '../panels/panel_widgets.dart';
 import '../panels/refresh_sweep_listener.dart';
 import 'widgets/compare_commits_pane.dart';
@@ -189,6 +191,85 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         );
   }
 
+  /// The selected file's full-context diff, for the pane's Full file view:
+  /// ref ↔ ref and Working Copy each have their own read, both with the old
+  /// path of a rename.
+  void _requestFullFileDiff(
+    CompareTabSpec spec,
+    List<DiffFile> files,
+    String path,
+  ) {
+    final String oldPath =
+        files
+            .where((DiffFile f) => f.displayPath == path)
+            .firstOrNull
+            ?.renamedFrom ??
+        '';
+    final RepoSessionController controller = ref.read(
+      repoSessionProvider(widget.identity).notifier,
+    );
+    if (spec.rightIsWorkingCopy) {
+      controller.requestCompareWithWorkingCopyFileFullDiff(
+        spec.left,
+        path,
+        oldPath: oldPath,
+      );
+    } else {
+      controller.requestCompareFileFullDiff(
+        spec.left,
+        spec.right!,
+        path,
+        oldPath: oldPath,
+        threeDot: spec.threeDot,
+      );
+    }
+  }
+
+  bool get _fullFileOn => ref.read(appPreferencesProvider).fullFileViewEnabled;
+
+  /// A file picked in either list: its -U3 diff (ref ↔ ref only -- against
+  /// Working Copy it is in the reply), and its full diff when Full file is on.
+  void _select(CompareTabSpec spec, List<DiffFile> files, String path) {
+    setState(() => _selectedPath = path);
+    if (!spec.rightIsWorkingCopy) _requestFileDiff(spec, files, path);
+    if (_fullFileOn) _requestFullFileDiff(spec, files, path);
+  }
+
+  /// The current result's files, for a re-read outside a reply.
+  List<DiffFile>? _filesOf(CompareTabSpec spec) {
+    final RepoSessionState s = ref.read(repoSessionProvider(widget.identity));
+    if (spec.rightIsWorkingCopy) {
+      return s
+          .compareWithWorkingCopyResults[CompareWithWorkingCopyResult.key(
+            spec.left,
+          )]
+          ?.diff
+          .files;
+    }
+    return s
+        .compareResults[CompareResult.key(
+          spec.left,
+          spec.right!,
+          spec.threeDot,
+        )]
+        ?.files;
+  }
+
+  /// Full file turned on from anywhere -- the pane's button or View → Full
+  /// file: the selected file's full diff is read now. Turned on while nothing
+  /// is selected, [_select] reads it later.
+  void _onFullFileTurnedOn() {
+    final String? path = _selectedPath;
+    if (path == null) return;
+    final CompareTabSpec? spec = _findSpec(
+      ref.read(compareTabsProvider(widget.identity)),
+    );
+    if (spec == null) return;
+    final List<DiffFile>? files = _filesOf(spec);
+    if (files == null) return;
+    _requestFullFileDiff(spec, files, path);
+  }
+
   void _onSweep() {
     final CompareTabSpec? spec = _findSpec(
       ref.read(compareTabsProvider(widget.identity)),
@@ -199,8 +280,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   }
 
   /// The sweep's reply: a selected file still in it has its diff re-read
-  /// (ref ↔ ref only -- against Working Copy the diff is part of the reply);
-  /// one gone from it is deselected.
+  /// (ref ↔ ref only -- against Working Copy the diff is part of the reply),
+  /// and its full diff with Full file on, on **both** branches: the Working
+  /// Copy is the side whose content moves, and its full diff is not in the
+  /// reply (plan S3-dv r1). One gone from it is deselected.
   void _onSweptReply(CompareTabSpec spec, List<DiffFile> files) {
     _sweepPending = false;
     final String? path = _selectedPath;
@@ -210,6 +293,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       return;
     }
     if (!spec.rightIsWorkingCopy) _requestFileDiff(spec, files, path);
+    if (_fullFileOn) _requestFullFileDiff(spec, files, path);
   }
 
   void _onScrollEnd() {
@@ -276,6 +360,14 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     // Deliberately outside the sweep (the tab is its only reader), so it
     // follows the sweep itself while it is on screen (ruling 「加進 S3a-0」).
     listenToRefreshSweep(ref, widget.identity, _onSweep);
+    ref.listen<bool>(
+      appPreferencesProvider.select(
+        (AppPreferences p) => p.fullFileViewEnabled,
+      ),
+      (bool? was, bool now) {
+        if (was != true && now) _onFullFileTurnedOn();
+      },
+    );
     if (spec != null) {
       if (spec.rightIsWorkingCopy) {
         ref.listen<CompareWithWorkingCopyResult?>(
@@ -533,11 +625,21 @@ class _ComparePageState extends ConsumerState<ComparePage> {
           files: result.diff.files,
           selectedPath: _selectedPath,
           viewMode: viewMode,
-          onSelect: (String path) => setState(() => _selectedPath = path),
+          onSelect: (String path) => _select(spec, result.diff.files, path),
           onCheckout: (String path) =>
               _confirmCheckout(context, path: path, source: spec.left),
         ),
-        diff: _buildDiffView(result.diff, readOnly: false),
+        diff: _buildDiffView(
+          result.diff,
+          readOnly: false,
+          fullDiff: _selectedPath == null
+              ? null
+              : session
+                    .compareWorkingCopyFileFullDiffs[compareWorkingCopyFileFullDiffKey(
+                  spec.left,
+                  _selectedPath!,
+                )],
+        ),
       );
     }
 
@@ -558,10 +660,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         files: result.files,
         selectedPath: _selectedPath,
         viewMode: viewMode,
-        onSelect: (String path) {
-          setState(() => _selectedPath = path);
-          _requestFileDiff(spec, result.files, path);
-        },
+        onSelect: (String path) => _select(spec, result.files, path),
       ),
       diff: _selectedPath == null
           ? Center(
@@ -610,51 +709,57 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     if (diffResult == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return _buildDiffView(diffResult.diff, readOnly: true);
+    return _buildDiffView(
+      diffResult.diff,
+      readOnly: true,
+      fullDiff:
+          session.compareFileFullDiffs[CompareFileDiffResult.key(
+            spec.left,
+            spec.right!,
+            spec.threeDot,
+            _selectedPath!,
+          )],
+    );
   }
 
   /// [readOnly] is P12's 「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔
   /// checkout 覆蓋」: ref ↔ ref says 唯讀 in the title bar (ruling
   /// 「5b補回來」), Working Copy does not.
-  Widget _buildDiffView(ParsedDiff diff, {required bool readOnly}) {
+  Widget _buildDiffView(
+    ParsedDiff diff, {
+    required bool readOnly,
+    required ParsedDiff? fullDiff,
+  }) {
     if (_selectedPath == null) {
       return DiffPage(diff: diff);
     }
     final List<DiffFile> filtered = diff.files
         .where((DiffFile f) => f.displayPath == _selectedPath)
         .toList(growable: false);
-    // One file is on screen now, so it gets a header; before a pick the
-    // pane holds every file and has none. Spec:
+    // One file is on screen now, so it gets the read-only pane's title bar
+    // (path, 唯讀 for ref ↔ ref, Full file, 2 file / unified); before a pick
+    // the pane holds every file and has none. Spec:
     // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 2.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        GbmDiffHeaderBar(
-          text: filtered.firstOrNull?.headerText ?? _selectedPath!,
-          trailing: <Widget>[
-            if (readOnly)
-              Padding(
-                padding: const EdgeInsets.only(left: GbmSpacing.space2),
-                child: Text(
-                  '唯讀',
-                  style: TextStyle(
-                    fontSize: GbmTypography.textXs,
-                    color: context.gbmColors.textTertiary,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        Expanded(
-          child: DiffPage(
-            diff: ParsedDiff(
-              files: filtered,
-              truncated: diff.truncated,
-              inputBytes: diff.inputBytes,
-            ),
-          ),
-        ),
-      ],
+    final ({bool on, int maxLines}) fullFilePref = ref.watch(
+      appPreferencesProvider.select(
+        (AppPreferences p) =>
+            (on: p.fullFileViewEnabled, maxLines: p.fullFileViewMaxLines),
+      ),
+    );
+    final DiffFile? file = filtered.firstOrNull;
+    return ReadOnlyFileDiffPane(
+      title: file?.headerText ?? _selectedPath!,
+      file: file,
+      fullDiffFile: fullDiff?.files.firstOrNull,
+      fullFile: fullFilePref.on,
+      fullFileMaxLines: fullFilePref.maxLines,
+      mode: ref.watch(diffViewModeProvider),
+      onModeChanged: (DiffViewMode mode) =>
+          ref.read(diffViewModeProvider.notifier).setMode(mode),
+      onToggleFullFile: () =>
+          ref.read(appPreferencesProvider.notifier).toggleFullFileView(),
+      truncated: diff.truncated,
+      readOnly: readOnly,
     );
   }
 }

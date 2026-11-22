@@ -17,6 +17,8 @@ import 'package:gbm_flutter/data/repositories/file_list_view_mode_repository.dar
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/compare/compare_page.dart';
+import 'package:gbm_flutter/features/diff/diff_page.dart';
+import 'package:gbm_flutter/features/diff/side_by_side_diff_view.dart';
 import 'package:gbm_flutter/features/compare/widgets/compare_commits_pane.dart';
 import 'package:gbm_flutter/features/compare/widgets/compare_ref_picker.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
@@ -56,16 +58,18 @@ DiffFile _file(String path) => DiffFile(
 /// SharedPreferences (read once at container construction -- see
 /// fileListViewModeRepositoryProvider), backed by [state]'s compare
 /// results.
-Future<void> _pump(
+Future<FakeRepoSessionController> _pump(
   WidgetTester tester, {
   required CompareTabSpec tab,
   required RepoSessionState state,
   required FileListViewMode viewMode,
   // A pending compare shows a spinner, which never settles.
   bool settle = true,
+  bool fullFileOn = false,
 }) async {
   SharedPreferences.setMockInitialValues(<String, Object>{
     'fileListViewMode': viewMode == FileListViewMode.tree ? 'tree' : 'list',
+    if (fullFileOn) 'appPrefs.fullFileViewEnabled': true,
   });
   final SharedPreferences prefs = await SharedPreferences.getInstance();
 
@@ -104,6 +108,7 @@ Future<void> _pump(
   } else {
     await tester.pump();
   }
+  return fake;
 }
 
 void main() {
@@ -590,6 +595,259 @@ void main() {
 
       expect(find.byType(GbmDiffHeaderBar), findsOneWidget);
       expect(find.text('唯讀'), findsNothing);
+    });
+  });
+
+  // User ruling 「history 跟compare 要補齊 working copy 的 [2 file | unified]
+  // + Full file」 (plan S3-dv commit 6), on both of Compare's branches.
+  group('ComparePage diff modes', () {
+    DiffFile hunkFile(String text) => DiffFile(
+      oldPath: 'a.dart',
+      newPath: 'a.dart',
+      kind: FileChangeKind.modified,
+      oldMode: '100644',
+      newMode: '100644',
+      oldBlob: 'aaa',
+      newBlob: 'bbb',
+      binary: false,
+      similarity: 0,
+      addedLines: 1,
+      removedLines: 0,
+      displayPath: 'a.dart',
+      hunks: <DiffHunk>[
+        DiffHunk(
+          oldStart: 1,
+          oldCount: 1,
+          newStart: 1,
+          newCount: 1,
+          heading: '',
+          lines: <DiffLine>[
+            DiffLine(
+              kind: DiffLineKind.context,
+              oldLine: 1,
+              newLine: 1,
+              text: text,
+            ),
+          ],
+        ),
+      ],
+    );
+    ParsedDiff diffOf(String text) => ParsedDiff(
+      files: <DiffFile>[hunkFile(text)],
+      truncated: false,
+      inputBytes: 0,
+    );
+    const CompareTabSpec refTab = CompareTabSpec(
+      id: 'unused',
+      left: 'main',
+      right: 'feature',
+    );
+    const CompareTabSpec wcTab = CompareTabSpec(id: 'unused', left: 'main');
+    final String refKey = CompareFileDiffResult.key(
+      'main',
+      'feature',
+      true,
+      'a.dart',
+    );
+
+    RepoSessionState refState({Map<String, ParsedDiff>? full}) =>
+        RepoSessionState(
+          compareResults: <String, CompareResult>{
+            CompareResult.key('main', 'feature', true): CompareResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              mergeBase: 'abc123',
+              commits: const <String>[],
+              files: <DiffFile>[_file('a.dart')],
+            ),
+          },
+          compareFileDiffResults: <String, CompareFileDiffResult>{
+            refKey: CompareFileDiffResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              path: 'a.dart',
+              diff: diffOf('normal'),
+            ),
+          },
+          compareFileFullDiffs: full ?? const <String, ParsedDiff>{},
+        );
+
+    RepoSessionState wcState({Map<String, ParsedDiff>? full}) =>
+        RepoSessionState(
+          compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
+            CompareWithWorkingCopyResult.key(
+              'main',
+            ): CompareWithWorkingCopyResult(
+              ref: 'main',
+              commits: const <String>[],
+              diff: diffOf('normal'),
+            ),
+          },
+          compareWorkingCopyFileFullDiffs: full ?? const <String, ParsedDiff>{},
+        );
+
+    int count(FakeRepoSessionController fake, String name) =>
+        fake.commandLog.where((FakeCommand c) => c.name == name).length;
+
+    String drawnText(WidgetTester tester) {
+      final DiffPage page = tester.widget(find.byType(DiffPage));
+      return page.diff.files.single.hunks.single.lines.single.text;
+    }
+
+    for (final (String, CompareTabSpec, RepoSessionState Function()) branch
+        in <(String, CompareTabSpec, RepoSessionState Function())>[
+          ('ref ↔ ref', refTab, refState),
+          ('Working Copy', wcTab, wcState),
+        ]) {
+      testWidgets('${branch.$1}: the title bar offers Full file and the '
+          '2 file / unified switch, and 2 file draws two columns', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          tab: branch.$2,
+          state: branch.$3(),
+          viewMode: FileListViewMode.list,
+        );
+        await tester.tap(find.text('a.dart'));
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Full file'), findsOneWidget);
+        expect(find.byType(DiffPage), findsOneWidget);
+        await tester.tap(find.text('2 file'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SideBySideDiffView), findsOneWidget);
+        // History's preference: one store for both read-only views.
+        final SharedPreferences prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('diffViewMode'), 'sideBySide');
+      });
+    }
+
+    testWidgets('ref ↔ ref: a file selected with Full file on asks both '
+        'reads once each', (tester) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: refTab,
+        state: refState(),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(count(fake, 'requestCompareFileDiff'), 1);
+      expect(count(fake, 'requestCompareFileFullDiff'), 1);
+    });
+
+    testWidgets('ref ↔ ref: with Full file off, no full read', (tester) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: refTab,
+        state: refState(),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(count(fake, 'requestCompareFileFullDiff'), 0);
+    });
+
+    testWidgets('Working Copy: a file selected with Full file on asks its '
+        'full read once', (tester) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: wcTab,
+        state: wcState(),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(count(fake, 'requestCompareWithWorkingCopyFileFullDiff'), 1);
+      final FakeCommand read = fake.commandLog.singleWhere(
+        (FakeCommand c) =>
+            c.name == 'requestCompareWithWorkingCopyFileFullDiff',
+      );
+      expect(read.args, <String, Object?>{
+        'ref': 'main',
+        'path': 'a.dart',
+        'oldPath': '',
+      });
+    });
+
+    testWidgets('Working Copy: with Full file off, no full read', (
+      tester,
+    ) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: wcTab,
+        state: wcState(),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(count(fake, 'requestCompareWithWorkingCopyFileFullDiff'), 0);
+    });
+
+    testWidgets('the Full file button turns it on and asks the selected '
+        "file's full read", (tester) async {
+      final FakeRepoSessionController fake = await _pump(
+        tester,
+        tab: refTab,
+        state: refState(),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Full file'));
+      await tester.pumpAndSettle();
+
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('appPrefs.fullFileViewEnabled'), isTrue);
+      expect(count(fake, 'requestCompareFileFullDiff'), 1);
+    });
+
+    testWidgets('ref ↔ ref: on, with the full diff read, it is drawn', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: refTab,
+        state: refState(full: <String, ParsedDiff>{refKey: diffOf('whole')}),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(drawnText(tester), 'whole');
+    });
+
+    testWidgets('Working Copy: on, with the full diff read, it is drawn', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: wcTab,
+        state: wcState(
+          full: <String, ParsedDiff>{
+            compareWorkingCopyFileFullDiffKey('main', 'a.dart'): diffOf(
+              'whole',
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+        fullFileOn: true,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(drawnText(tester), 'whole');
     });
   });
 }

@@ -24,6 +24,7 @@ import '../../widgets/lucide_icon.dart';
 import '../../widgets/split_pane.dart';
 import '../diff/diff_page.dart';
 import '../panels/panel_widgets.dart';
+import '../panels/refresh_sweep_listener.dart';
 import 'widgets/compare_commits_pane.dart';
 import 'widgets/compare_ref_picker.dart';
 
@@ -113,6 +114,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   late final ScrollController _fileListController;
   (String, String?, bool)? _lastRequested;
 
+  /// A focus/F5 sweep re-read this tab and its reply has not landed yet; the
+  /// reply re-reads the selected file's diff (see [_onSweptReply]).
+  bool _sweepPending = false;
+
   @override
   void initState() {
     super.initState();
@@ -141,9 +146,11 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     return null;
   }
 
-  void _request(CompareTabSpec spec) {
+  /// [force] is the sweep's re-read of a key already asked for; every other
+  /// caller is deduped, since a tab rebuilds far more often than it changes.
+  void _request(CompareTabSpec spec, {bool force = false}) {
     final (String, String?, bool) key = (spec.left, spec.right, spec.threeDot);
-    if (_lastRequested == key) return;
+    if (!force && _lastRequested == key) return;
     _lastRequested = key;
     final RepoSessionController controller = ref.read(
       repoSessionProvider(widget.identity).notifier,
@@ -157,6 +164,52 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         threeDot: spec.threeDot,
       );
     }
+  }
+
+  /// The selected file's diff, read against [files] so a rename carries its
+  /// old path too ([GIT-rename-pathspec-needs-both-paths]).
+  void _requestFileDiff(
+    CompareTabSpec spec,
+    List<DiffFile> files,
+    String path,
+  ) {
+    ref
+        .read(repoSessionProvider(widget.identity).notifier)
+        .requestCompareFileDiff(
+          spec.left,
+          spec.right!,
+          path,
+          oldPath:
+              files
+                  .where((DiffFile f) => f.displayPath == path)
+                  .firstOrNull
+                  ?.renamedFrom ??
+              '',
+          threeDot: spec.threeDot,
+        );
+  }
+
+  void _onSweep() {
+    final CompareTabSpec? spec = _findSpec(
+      ref.read(compareTabsProvider(widget.identity)),
+    );
+    if (spec == null) return;
+    _sweepPending = true;
+    _request(spec, force: true);
+  }
+
+  /// The sweep's reply: a selected file still in it has its diff re-read
+  /// (ref ↔ ref only -- against Working Copy the diff is part of the reply);
+  /// one gone from it is deselected.
+  void _onSweptReply(CompareTabSpec spec, List<DiffFile> files) {
+    _sweepPending = false;
+    final String? path = _selectedPath;
+    if (path == null) return;
+    if (!files.any((DiffFile f) => f.displayPath == path)) {
+      setState(() => _selectedPath = null);
+      return;
+    }
+    if (!spec.rightIsWorkingCopy) _requestFileDiff(spec, files, path);
   }
 
   void _onScrollEnd() {
@@ -219,6 +272,41 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       final CompareTabSpec? nextSpec = _findSpec(next);
       if (nextSpec != null) _request(nextSpec);
     });
+
+    // Deliberately outside the sweep (the tab is its only reader), so it
+    // follows the sweep itself while it is on screen (ruling 「加進 S3a-0」).
+    listenToRefreshSweep(ref, widget.identity, _onSweep);
+    if (spec != null) {
+      if (spec.rightIsWorkingCopy) {
+        ref.listen<CompareWithWorkingCopyResult?>(
+          repoSessionProvider(widget.identity).select(
+            (RepoSessionState s) =>
+                s.compareWithWorkingCopyResults[CompareWithWorkingCopyResult.key(
+                  spec.left,
+                )],
+          ),
+          (_, CompareWithWorkingCopyResult? next) {
+            if (_sweepPending && next != null) {
+              _onSweptReply(spec, next.diff.files);
+            }
+          },
+        );
+      } else {
+        ref.listen<CompareResult?>(
+          repoSessionProvider(widget.identity).select(
+            (RepoSessionState s) =>
+                s.compareResults[CompareResult.key(
+                  spec.left,
+                  spec.right!,
+                  spec.threeDot,
+                )],
+          ),
+          (_, CompareResult? next) {
+            if (_sweepPending && next != null) _onSweptReply(spec, next.files);
+          },
+        );
+      }
+    }
 
     if (spec == null) {
       // Closed mid-navigation (e.g. Ctrl/Cmd+W raced a route change) --
@@ -472,20 +560,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         viewMode: viewMode,
         onSelect: (String path) {
           setState(() => _selectedPath = path);
-          ref
-              .read(repoSessionProvider(widget.identity).notifier)
-              .requestCompareFileDiff(
-                spec.left,
-                spec.right!,
-                path,
-                oldPath:
-                    result.files
-                        .where((DiffFile f) => f.displayPath == path)
-                        .firstOrNull
-                        ?.renamedFrom ??
-                    '',
-                threeDot: spec.threeDot,
-              );
+          _requestFileDiff(spec, result.files, path);
         },
       ),
       diff: _selectedPath == null

@@ -1512,6 +1512,16 @@ void main() {
       c.debugHandleEvent(_fileDiffReply(fullReady, 'a.dart', error: 'bad'));
       c.requestCompareFileFullDiff('main', 'feature', 'a.dart', oldPath: '');
       expect(c.state.compareFileFullDiffErrors.containsKey(a), isFalse);
+      expect(bindings.compareFileFullDiffRequests, <Map<String, Object?>>[
+        for (int i = 0; i < 2; i++)
+          <String, Object?>{
+            'left': 'main',
+            'right': 'feature',
+            'threeDot': 1,
+            'path': 'a.dart',
+            'oldPath': '',
+          },
+      ]);
 
       bindings.answer = 0;
       final int before = _errorLines(c);

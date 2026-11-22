@@ -10,6 +10,7 @@
 // the store round-trips but never renders anything. This file is the seam
 // between them, and it is the only tier that fails if CommitDetailPanel
 // forgets to call setMode.
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
@@ -234,6 +235,8 @@ void main() {
           selectedCommitProvider(_identity).overrideWith((ref) => 'abc123'),
         ],
         historyBuilder: (context, state) => HistoryPage(identity: _identity),
+        workingCopyBuilder: (context, state) =>
+            const SizedBox(key: Key('wc-stub')),
       );
       pumped.router.go(
         RoutePaths.historyFor(Uri.encodeComponent(_identity.workDir)),
@@ -289,6 +292,68 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fullReads(pumped), hasLength(1));
+    });
+
+    // History is a route, not kept alive, while its selection is a provider
+    // that outlives it: turned on from the Working Copy, the listener above
+    // was not there to hear it, and `listen` never fires for the value already
+    // present ([FLU-listen-misses-the-current-value]). Found by the S3-dv
+    // verifier.
+    group('turned on while History is not on screen', () {
+      Future<void> leaveTurnOnAndReturn(
+        WidgetTester tester,
+        PumpedWorkspace pumped,
+      ) async {
+        final String repoId = Uri.encodeComponent(_identity.workDir);
+        pumped.router.go(RoutePaths.workingCopyFor(repoId));
+        await tester.pumpAndSettle();
+        expect(find.byType(HistoryPage), findsNothing);
+        await pumped.container
+            .read(appPreferencesProvider.notifier)
+            .toggleFullFileView();
+        await tester.pumpAndSettle();
+        pumped.router.go(RoutePaths.historyFor(repoId));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('coming back asks the selected file\'s full diff once', (
+        tester,
+      ) async {
+        final PumpedWorkspace pumped = await pumpHistory(tester);
+        await leaveTurnOnAndReturn(tester, pumped);
+
+        expect(fullReads(pumped), hasLength(1));
+        expect(fullReads(pumped).single.args, <String, Object?>{
+          'oid': 'abc123',
+          'path': 'a.dart',
+          'oldPath': 'old.dart',
+        });
+      });
+
+      testWidgets('coming back with it already read asks nothing', (
+        tester,
+      ) async {
+        final PumpedWorkspace pumped = await pumpHistory(
+          tester,
+          fullDiffs: <String, ParsedDiff>{
+            commitFileFullDiffKey('abc123', 'a.dart'): _diff,
+          },
+        );
+        await leaveTurnOnAndReturn(tester, pumped);
+
+        expect(fullReads(pumped), isEmpty);
+      });
+
+      testWidgets('coming back with it off asks nothing', (tester) async {
+        final PumpedWorkspace pumped = await pumpHistory(tester);
+        final String repoId = Uri.encodeComponent(_identity.workDir);
+        pumped.router.go(RoutePaths.workingCopyFor(repoId));
+        await tester.pumpAndSettle();
+        pumped.router.go(RoutePaths.historyFor(repoId));
+        await tester.pumpAndSettle();
+
+        expect(fullReads(pumped), isEmpty);
+      });
     });
 
     testWidgets('turned on with the full diff already read asks nothing', (

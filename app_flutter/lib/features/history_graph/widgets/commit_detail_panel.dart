@@ -20,13 +20,62 @@ import '../../diff/widgets/readonly_file_diff_pane.dart';
 
 /// Container: watches the selected commit/file providers for [identity] and
 /// resolves the metadata or diff to show.
-class CommitDetailPanel extends ConsumerWidget {
+class CommitDetailPanel extends ConsumerStatefulWidget {
   const CommitDetailPanel({super.key, required this.identity});
 
   final RepoIdentity identity;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CommitDetailPanel> createState() => _CommitDetailPanelState();
+}
+
+class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
+  RepoIdentity get identity => widget.identity;
+
+  @override
+  void initState() {
+    super.initState();
+    // History is a route, not kept alive, and its selection outlives it: Full
+    // file turned on from the Working Copy while History was away had no
+    // listener to hear it, and `listen` never fires for the value already
+    // present ([FLU-listen-misses-the-current-value]). So mounting checks
+    // too. After the frame, because the read writes session state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(appPreferencesProvider).fullFileViewEnabled) {
+        _readFullDiffIfMissing();
+      }
+    });
+  }
+
+  /// The selected file's full diff, unless it is already read or nothing is
+  /// selected.
+  void _readFullDiffIfMissing() {
+    final String? oid = ref.read(selectedCommitProvider(identity));
+    final String? path = ref.read(selectedCommitFilePathProvider(identity));
+    if (oid == null || path == null) return;
+    if (ref
+        .read(repoSessionProvider(identity))
+        .commitFileFullDiffs
+        .containsKey(commitFileFullDiffKey(oid, path))) {
+      return;
+    }
+    requestCommitFileFullDiff(
+      ref,
+      identity,
+      oid,
+      path,
+      oldPath:
+          ref
+              .read(commitFilesProvider(identity))
+              .where((ChangedFile f) => f.path == path)
+              .firstOrNull
+              ?.renamedFrom ??
+          '',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final String? selectedFilePath = ref.watch(
       selectedCommitFilePathProvider(identity),
     );
@@ -64,29 +113,7 @@ class CommitDetailPanel extends ConsumerWidget {
         (AppPreferences p) => p.fullFileViewEnabled,
       ),
       (bool? was, bool now) {
-        if (was == true || !now) return;
-        final String? oid = ref.read(selectedCommitProvider(identity));
-        final String? path = ref.read(selectedCommitFilePathProvider(identity));
-        if (oid == null || path == null) return;
-        if (ref
-            .read(repoSessionProvider(identity))
-            .commitFileFullDiffs
-            .containsKey(commitFileFullDiffKey(oid, path))) {
-          return;
-        }
-        requestCommitFileFullDiff(
-          ref,
-          identity,
-          oid,
-          path,
-          oldPath:
-              ref
-                  .read(commitFilesProvider(identity))
-                  .where((ChangedFile f) => f.path == path)
-                  .firstOrNull
-                  ?.renamedFrom ??
-              '',
-        );
+        if (was != true && now) _readFullDiffIfMissing();
       },
     );
     // Non-null only while History's uncommitted row is the selection. It is

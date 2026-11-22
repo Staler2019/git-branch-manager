@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/models/changed_file.dart';
+import '../../../data/repositories/app_preferences_repository.dart';
 import '../../../data/repositories/compare_tabs_repository.dart';
 import '../../../data/repositories/panel_tabs_repository.dart';
 import '../../../data/repositories/file_list_view_mode_repository.dart';
@@ -204,18 +205,30 @@ class _ChangedFilesPanelState extends ConsumerState<ChangedFilesPanel> {
                       .read(selectedCommitFilePathProvider(identity).notifier)
                       .state =
                   path;
+              final String oldPath =
+                  files
+                      .where((ChangedFile f) => f.path == path)
+                      .firstOrNull
+                      ?.renamedFrom ??
+                  '';
               requestCommitFileDiff(
                 ref,
                 identity,
                 selectedCommitOid,
                 path,
-                oldPath:
-                    files
-                        .where((ChangedFile f) => f.path == path)
-                        .firstOrNull
-                        ?.renamedFrom ??
-                    '',
+                oldPath: oldPath,
               );
+              // With Full file already on, the pane needs both reads; the
+              // commit detail asks only when the preference turns on.
+              if (ref.read(appPreferencesProvider).fullFileViewEnabled) {
+                requestCommitFileFullDiff(
+                  ref,
+                  identity,
+                  selectedCommitOid,
+                  path,
+                  oldPath: oldPath,
+                );
+              }
             },
       // Both became tabs in Tier 6c (spec page 14 `IAMAP`), so these
       // register the tab and `go` rather than pushing a dialog -- see

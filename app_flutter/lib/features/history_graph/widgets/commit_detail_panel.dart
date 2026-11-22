@@ -2,21 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../data/models/changed_file.dart';
 import '../../../data/models/commit_meta.dart';
 import '../../../data/models/parsed_diff.dart';
 import '../../../data/models/working_copy_status.dart';
+import '../../../data/repositories/app_preferences_repository.dart';
 import '../../../data/repositories/diff_view_mode_repository.dart';
 import '../../../data/repositories/history_repository.dart';
 import '../../../data/repositories/repo_identity.dart';
+import '../../../data/repositories/repo_session_repository.dart';
 import '../../../data/repositories/working_copy_repository.dart';
 import '../../../routing/route_paths.dart';
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/tokens.dart';
 import '../../../widgets/gbm_button.dart';
-import '../../../widgets/gbm_diff_header_bar.dart';
-import '../../../widgets/gbm_segmented_control.dart';
-import '../../diff/diff_page.dart';
-import '../../diff/side_by_side_diff_view.dart';
+import '../../diff/widgets/readonly_file_diff_pane.dart';
 
 /// Container: watches the selected commit/file providers for [identity] and
 /// resolves the metadata or diff to show.
@@ -39,6 +39,56 @@ class CommitDetailPanel extends ConsumerWidget {
     final ParsedDiff? diff = selectedFilePath == null
         ? null
         : ref.watch(commitFileDiffProvider(identity));
+    final ({bool on, int maxLines}) fullFilePref = ref.watch(
+      appPreferencesProvider.select(
+        (AppPreferences p) =>
+            (on: p.fullFileViewEnabled, maxLines: p.fullFileViewMaxLines),
+      ),
+    );
+    final String? fullKey =
+        selectedCommitOid == null || selectedFilePath == null
+        ? null
+        : commitFileFullDiffKey(selectedCommitOid, selectedFilePath);
+    final ParsedDiff? fullDiff = fullKey == null
+        ? null
+        : ref.watch(
+            repoSessionProvider(identity)
+                .select((RepoSessionState s) => s.commitFileFullDiffs[fullKey]),
+          );
+    // Turned on from anywhere -- this pane's button or View → Full file --
+    // the selected file needs its full diff read. A file tapped while it is
+    // already on asks for itself (changed_files_panel.dart); `listen` never
+    // fires for the value already present ([FLU-listen-misses-the-current-value]).
+    ref.listen<bool>(
+      appPreferencesProvider.select(
+        (AppPreferences p) => p.fullFileViewEnabled,
+      ),
+      (bool? was, bool now) {
+        if (was == true || !now) return;
+        final String? oid = ref.read(selectedCommitProvider(identity));
+        final String? path = ref.read(selectedCommitFilePathProvider(identity));
+        if (oid == null || path == null) return;
+        if (ref
+            .read(repoSessionProvider(identity))
+            .commitFileFullDiffs
+            .containsKey(commitFileFullDiffKey(oid, path))) {
+          return;
+        }
+        requestCommitFileFullDiff(
+          ref,
+          identity,
+          oid,
+          path,
+          oldPath:
+              ref
+                  .read(commitFilesProvider(identity))
+                  .where((ChangedFile f) => f.path == path)
+                  .firstOrNull
+                  ?.renamedFrom ??
+              '',
+        );
+      },
+    );
     // Non-null only while History's uncommitted row is the selection. It is
     // read through workingCopyRowSelectedProvider rather than inferred from
     // `selectedCommitOid == null`, which is also true with nothing selected
@@ -68,6 +118,11 @@ class CommitDetailPanel extends ConsumerWidget {
       diffViewMode: ref.watch(diffViewModeProvider),
       onDiffViewModeChanged: (DiffViewMode mode) =>
           ref.read(diffViewModeProvider.notifier).setMode(mode),
+      fullDiff: fullDiff,
+      fullFile: fullFilePref.on,
+      fullFileMaxLines: fullFilePref.maxLines,
+      onToggleFullFile: () =>
+          ref.read(appPreferencesProvider.notifier).toggleFullFileView(),
     );
   }
 }
@@ -91,6 +146,10 @@ class CommitDetailPanelCore extends StatelessWidget {
     required this.diff,
     required this.diffViewMode,
     required this.onDiffViewModeChanged,
+    required this.fullDiff,
+    required this.fullFile,
+    required this.fullFileMaxLines,
+    required this.onToggleFullFile,
   });
 
   final String? selectedFilePath;
@@ -121,6 +180,17 @@ class CommitDetailPanelCore extends StatelessWidget {
   /// job; this widget holds no state of its own.
   final ValueChanged<DiffViewMode> onDiffViewModeChanged;
 
+  /// The selected file's full-context diff, once read; null until then.
+  final ParsedDiff? fullDiff;
+
+  /// The shared `fullFileViewEnabled` preference and its line cap.
+  final bool fullFile;
+  final int fullFileMaxLines;
+
+  /// Flips the shared preference; [CommitDetailPanel] reads the full diff
+  /// when it turns on.
+  final VoidCallback onToggleFullFile;
+
   @override
   Widget build(BuildContext context) {
     final int? uncommittedChangeCount = this.uncommittedChangeCount;
@@ -148,80 +218,23 @@ class CommitDetailPanelCore extends StatelessWidget {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _DiffTitleBar(
-          // `old → new` for a rename (DiffFile.headerText); the selected
-          // path until the file is found in the reply.
-          displayPath:
-              diff.files
-                  .where((DiffFile f) => f.displayPath == selectedFilePath)
-                  .firstOrNull
-                  ?.headerText ??
-              selectedFilePath!,
-          mode: diffViewMode,
-          onModeChanged: onDiffViewModeChanged,
-        ),
-        Expanded(
-          child: switch (diffViewMode) {
-            DiffViewMode.unified => DiffPage(diff: diff),
-            DiffViewMode.sideBySide => SideBySideDiffView(diff: diff),
-          },
-        ),
-      ],
-    );
-  }
-}
-
-/// Names the file being diffed and carries the 並排 / unified switch.
-///
-/// Deliberately the same shape as the Working Copy's own diff titlebar
-/// (`working_copy_diff_pane.dart`'s `_TitleBar`) -- same height, same
-/// raised surface, same bottom border, path elided on the left and the
-/// switch pinned right -- because they are the same furniture doing the same
-/// job in two views. What they are *not* is the same switch: that one picks
-/// between unstaged and staged, this one between 變更前 and 變更後.
-///
-/// This is also the only entry point to the mode, with no menu item and no
-/// shortcut. That matches the Working Copy's switch exactly, and is a
-/// deliberate alignment rather than an omission.
-class _DiffTitleBar extends StatelessWidget {
-  const _DiffTitleBar({
-    required this.displayPath,
-    required this.mode,
-    required this.onModeChanged,
-  });
-
-  final String displayPath;
-  final DiffViewMode mode;
-  final ValueChanged<DiffViewMode> onModeChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return GbmDiffHeaderBar(
-      text: displayPath,
-      trailing: <Widget>[
-        const SizedBox(width: GbmSpacing.space2),
-        GbmSegmentedControl<DiffViewMode>(
-          value: mode,
-          onChanged: onModeChanged,
-          options: const <GbmSegmentedOption<DiffViewMode>>[
-            GbmSegmentedOption<DiffViewMode>(
-              value: DiffViewMode.sideBySide,
-              label: 'side by side',
-              icon: Icons.vertical_split,
-              showLabel: true,
-            ),
-            GbmSegmentedOption<DiffViewMode>(
-              value: DiffViewMode.unified,
-              label: 'unified',
-              icon: Icons.view_stream,
-              showLabel: true,
-            ),
-          ],
-        ),
-      ],
+    final DiffFile? file =
+        diff.files
+            .where((DiffFile f) => f.displayPath == selectedFilePath)
+            .firstOrNull ??
+        diff.files.firstOrNull;
+    return ReadOnlyFileDiffPane(
+      // `old → new` for a rename (DiffFile.headerText); the selected path
+      // until the file is found in the reply.
+      title: file?.headerText ?? selectedFilePath!,
+      file: file,
+      fullDiffFile: fullDiff?.files.firstOrNull,
+      fullFile: fullFile,
+      fullFileMaxLines: fullFileMaxLines,
+      mode: diffViewMode,
+      onModeChanged: onDiffViewModeChanged,
+      onToggleFullFile: onToggleFullFile,
+      truncated: diff.truncated,
     );
   }
 }

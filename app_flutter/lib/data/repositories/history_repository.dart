@@ -119,6 +119,20 @@ void requestCommitFileDiff(
       .requestCommitFileDiff(oid, path, oldPath: oldPath);
 }
 
+/// [requestCommitFileDiff] with unlimited context, for the commit detail's
+/// Full file view.
+void requestCommitFileFullDiff(
+  WidgetRef ref,
+  RepoIdentity identity,
+  String oid,
+  String path, {
+  required String oldPath,
+}) {
+  ref
+      .read(repoSessionProvider(identity).notifier)
+      .requestCommitFileFullDiff(oid, path, oldPath: oldPath);
+}
+
 /// The History commit list's multi-selection, per repository -- family-scoped
 /// like every other per-repo provider here, rather than a single global
 /// `StateProvider`, so selection in one open repository never leaks into

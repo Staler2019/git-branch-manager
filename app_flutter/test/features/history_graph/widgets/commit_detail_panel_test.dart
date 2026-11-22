@@ -104,6 +104,10 @@ Widget _panel({
   diff: diff,
   diffViewMode: mode,
   onDiffViewModeChanged: (DiffViewMode m) => _lastReported = m,
+  fullDiff: null,
+  fullFile: false,
+  fullFileMaxLines: 5000,
+  onToggleFullFile: () {},
 );
 
 void main() {
@@ -199,7 +203,7 @@ void main() {
     },
   );
 
-  // --- The 並排 / unified switch ------------------------------------------
+  // --- The 2 file / unified switch ---------------------------------------
   //
   // The panel stays presentational: the mode arrives as a param and the
   // switch reports back through a callback, so these pump no ProviderScope
@@ -370,7 +374,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('side by side'));
+      await tester.tap(find.text('2 file'));
       await tester.pump();
 
       expect(_lastReported, DiffViewMode.sideBySide);

@@ -46,6 +46,9 @@ struct CompareFileDiffRequest {
     /// compare file list's `oldPath`), or empty. It joins the pathspec so git
     /// can pair the rename instead of reporting a whole-file add.
     std::string oldPath;
+    /// Unlimited context (DiffOptions::fullFile()), so the one hunk is the
+    /// whole file: the full-file view's read. False leaves git's default.
+    bool fullFile = false;
 };
 
 /// Runs the read-only two-ref comparison queries backing the M6 Compare tab

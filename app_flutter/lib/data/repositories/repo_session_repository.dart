@@ -108,7 +108,8 @@ String workingCopyDiffKey(String path, {required bool staged}) =>
 const int kMaxCachedWorkingCopyDiffs = 4;
 
 /// Upper bound on each read-only full-file map History and Compare keep
-/// ([RepoSessionState.commitFileFullDiffs]): a whole file per entry, so
+/// ([RepoSessionState.commitFileFullDiffs],
+/// [RepoSessionState.compareFileFullDiffs]): a whole file per entry, so
 /// small. Keys are request-shaped (see [commitFileFullDiffKey]) and every
 /// distinct request is a distinct entry. Invalidated by nothing but this
 /// bound and by a newer reply for the same key replacing the entry -- a
@@ -117,7 +118,8 @@ const int kMaxCachedWorkingCopyDiffs = 4;
 const int kMaxCachedFullDiffs = 4;
 
 /// [RepoSessionState.commitFileFullDiffs]' key: the commit and the path the
-/// request named (a NUL cannot occur in either).
+/// request named (a NUL cannot occur in either). Compare's map reuses
+/// [CompareFileDiffResult.key].
 String commitFileFullDiffKey(String oid, String path) => '$oid\u0000$path';
 
 /// One fingerprint string per (path, side) key reachable from [status],
@@ -588,6 +590,7 @@ class RepoSessionState {
     this.deleteBranchRecoveryProbe,
     this.compareResults = const <String, CompareResult>{},
     this.compareFileDiffResults = const <String, CompareFileDiffResult>{},
+    this.compareFileFullDiffs = const <String, ParsedDiff>{},
     this.lastRemotePrunePreview,
     this.gonePendingByRemote = const <String, List<String>>{},
     this.goneRefsDeferredByClaim = const <String, List<String>>{},
@@ -815,6 +818,12 @@ class RepoSessionState {
   /// reasoning as [compareResults].
   final Map<String, CompareFileDiffResult> compareFileDiffResults;
 
+  /// Compare's full-file reads (GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY),
+  /// under [CompareFileDiffResult.key], bounded by [kMaxCachedFullDiffs].
+  /// Apart from [compareFileDiffResults] so a full reply never stands in for
+  /// the -U3 diff.
+  final Map<String, ParsedDiff> compareFileFullDiffs;
+
   /// The most recent GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY reply -- a single
   /// "latest" field is enough here, unlike [compareResults]: only one Prune
   /// dialog can be open at a time.
@@ -978,6 +987,7 @@ class RepoSessionState {
     bool clearDeleteBranchRecoveryProbe = false,
     Map<String, CompareResult>? compareResults,
     Map<String, CompareFileDiffResult>? compareFileDiffResults,
+    Map<String, ParsedDiff>? compareFileFullDiffs,
     RemotePrunePreview? lastRemotePrunePreview,
     Map<String, List<String>>? gonePendingByRemote,
     Map<String, List<String>>? goneRefsDeferredByClaim,
@@ -1063,6 +1073,7 @@ class RepoSessionState {
       compareResults: compareResults ?? this.compareResults,
       compareFileDiffResults:
           compareFileDiffResults ?? this.compareFileDiffResults,
+      compareFileFullDiffs: compareFileFullDiffs ?? this.compareFileFullDiffs,
       lastRemotePrunePreview:
           lastRemotePrunePreview ?? this.lastRemotePrunePreview,
       gonePendingByRemote: gonePendingByRemote ?? this.gonePendingByRemote,
@@ -1792,6 +1803,25 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
               CompareResult.key(result.left, result.right, result.threeDot):
                   result,
             },
+          );
+        }
+      case GbmEventType.compareFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final CompareFileDiffResult result = CompareFileDiffResult.fromJson(
+            payload,
+          );
+          state = state.copyWith(
+            compareFileFullDiffs: _mergedBounded(
+              state.compareFileFullDiffs,
+              CompareFileDiffResult.key(
+                result.left,
+                result.right,
+                result.threeDot,
+                result.path,
+              ),
+              result.diff,
+            ),
           );
         }
       case GbmEventType.compareFileDiffReady:
@@ -3899,12 +3929,12 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// [current] with [value] under [key], bounded to [kMaxCachedFullDiffs]
   /// the way [_mergedDiffReply] is: re-inserting moves the key to the
   /// newest end, and the oldest answered entry is dropped first.
-  static Map<String, ParsedDiff> _mergedBounded(
-    Map<String, ParsedDiff> current,
+  static Map<String, T> _mergedBounded<T>(
+    Map<String, T> current,
     String key,
-    ParsedDiff value,
+    T value,
   ) {
-    final Map<String, ParsedDiff> merged = <String, ParsedDiff>{...current}
+    final Map<String, T> merged = <String, T>{...current}
       ..remove(key)
       ..[key] = value;
     while (merged.length > kMaxCachedFullDiffs) {
@@ -4725,6 +4755,38 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
       _bindings.requestCompareFileDiff(
+        _session,
+        leftPtr,
+        rightPtr,
+        threeDot ? 1 : 0,
+        pathPtr,
+        oldPathPtr,
+      );
+    } finally {
+      malloc.free(leftPtr);
+      malloc.free(rightPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
+    }
+  }
+
+  /// [requestCompareFileDiff] with unlimited context, for Compare's
+  /// full-file view. Async: fires GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.compareFileFullDiffs] under [CompareFileDiffResult.key].
+  void requestCompareFileFullDiff(
+    String leftRef,
+    String rightRef,
+    String path, {
+    required String oldPath,
+    bool threeDot = true,
+  }) {
+    if (_session == nullptr) return;
+    final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
+    final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      _bindings.requestCompareFileFullDiff(
         _session,
         leftPtr,
         rightPtr,

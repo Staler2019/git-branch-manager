@@ -194,6 +194,66 @@ TEST_F(CompareApiTest, CompareFileDiffOfARenameIsARenameEvenWithDiffRenamesOff) 
     EXPECT_NE(payload.find("\"hunks\":[]"), std::string::npos) << payload;
 }
 
+// The full-file view's read (gbm_request_compare_file_full_diff) over the
+// default three-dot range: one hunk that is the whole file, on its own event.
+// Plan S3-dv's unverified fact -- -U2147483647 on `A...B` -- is this test.
+TEST_F(CompareApiTest, CompareFileFullDiffIsOneHunkOfTheWholeFileOnItsOwnEvent) {
+    ASSERT_EQ(runGit({"checkout", "--quiet", "-b", "long-base", "main"}), 0);
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) out << i << "\n";
+    }
+    ASSERT_EQ(runGit({"add", "long.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "long"}), 0);
+    ASSERT_EQ(runGit({"checkout", "--quiet", "-b", "long-edit"}), 0);
+    {
+        std::ofstream out(repo_ / "long.txt");
+        for (int i = 1; i <= 50; ++i) {
+            if (i == 5 || i == 45)
+                out << "edited " << i << "\n";
+            else
+                out << i << "\n";
+        }
+    }
+    ASSERT_EQ(runGit({"commit", "--quiet", "-am", "edit"}), 0);
+    ASSERT_EQ(runGit({"checkout", "--quiet", "main"}), 0);
+
+    gbm_request_compare_file_full_diff(
+        session_, "long-base", "long-edit", /*threeDot=*/1, "long.txt", /*oldPath=*/nullptr);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string json = log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    EXPECT_NE(json.find("\"left\":\"long-base\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"threeDot\":true"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"path\":\"long.txt\""), std::string::npos) << json;
+    EXPECT_NE(json.find("\"oldStart\":1,\"oldCount\":50"), std::string::npos) << json;
+    EXPECT_EQ(json.find("\"oldCount\":", json.find("\"oldCount\":") + 1), std::string::npos)
+        << "exactly one hunk: " << json;
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_DIFF_READY).empty())
+        << "the full diff answers on its own event, never the -U3 one";
+}
+
+// [GIT-rename-pathspec-needs-both-paths], for the full read as for the -U3 one.
+TEST_F(CompareApiTest, CompareFileFullDiffOfARenameIsARename) {
+    ASSERT_EQ(runGit({"checkout", "--quiet", "-b", "mover", "main"}), 0);
+    ASSERT_EQ(runGit({"mv", "shared.txt", "moved.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Move shared.txt"}), 0);
+    ASSERT_EQ(runGit({"checkout", "--quiet", "main"}), 0);
+
+    gbm_request_compare_file_full_diff(
+        session_, "main", "mover", /*threeDot=*/1, "moved.txt", "shared.txt");
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return anyEventOfType(events, GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"oldPath\":\"shared.txt\",\"newPath\":\"moved.txt\",\"kind\":3"),
+              std::string::npos)
+        << payload;
+}
+
 // The range both moved shared.txt and added a new shared.txt: two files
 // answer the two-path pathspec, and the reply holds only the requested one.
 TEST_F(CompareApiTest, CompareFileDiffRepliesWithOnlyTheRequestedPath) {

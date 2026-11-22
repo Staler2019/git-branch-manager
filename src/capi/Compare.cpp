@@ -32,6 +32,21 @@ GBM_API void gbm_request_compare_file_diff(GbmSessionHandle session,
     reportCurrentException(__func__);
 }
 
+GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
+                                                const char* leftRef,
+                                                const char* rightRef,
+                                                int32_t threeDot,
+                                                const char* path,
+                                                const char* oldPath) try {
+    toSession(session)->requestCompareFileFullDiff(leftRef != nullptr ? std::string(leftRef) : "",
+                                                   rightRef != nullptr ? std::string(rightRef) : "",
+                                                   threeDot != 0,
+                                                   path != nullptr ? std::string(path) : "",
+                                                   oldPath != nullptr ? std::string(oldPath) : "");
+} catch (...) {
+    reportCurrentException(__func__);
+}
+
 GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref) try {
     toSession(session)->requestCompareWithWorkingCopy(ref != nullptr ? std::string(ref) : "");
 } catch (...) {

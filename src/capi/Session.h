@@ -416,6 +416,13 @@ public:
                                 std::string path,
                                 std::string oldPath);
 
+    /// Async: see gbm_request_compare_file_full_diff()'s doc comment.
+    void requestCompareFileFullDiff(std::string leftRef,
+                                    std::string rightRef,
+                                    bool threeDot,
+                                    std::string path,
+                                    std::string oldPath);
+
     /// Async: see gbm_request_compare_with_working_copy()'s doc comment.
     void requestCompareWithWorkingCopy(std::string ref);
 
@@ -589,6 +596,10 @@ private:
                             const std::string& oldPath,
                             const DiffOptions& options,
                             int32_t eventType);
+
+    /// `request`'s compare file diff, replied on `eventType`: the -U3 read
+    /// and the full-file read share it, as emitCommitFileDiff.
+    void emitCompareFileDiff(CompareFileDiffRequest request, int32_t eventType);
 
     /// Publishes a chunk of the walk that `generation` dispatched, dropping
     /// it if a newer dispatch has already superseded that one. See

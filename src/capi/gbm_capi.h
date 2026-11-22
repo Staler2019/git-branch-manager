@@ -313,6 +313,12 @@ enum GbmEventType {
     /// gbm_request_commit_file_full_diff(); its diff is one hunk of the whole
     /// file.
     GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY = 42,
+    /// payload: {"left": string, "right": string, "threeDot": bool, "path":
+    /// string, "diff": ParsedDiff JSON}, the same shape as
+    /// GBM_EVENT_COMPARE_FILE_DIFF_READY. Reply to
+    /// gbm_request_compare_file_full_diff(); its diff is one hunk of the
+    /// whole file.
+    GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY = 43,
 };
 
 typedef void (*GbmEventCallback)(GbmSessionHandle session,
@@ -575,6 +581,19 @@ GBM_API void gbm_request_compare_file_diff(GbmSessionHandle session,
                                            int32_t threeDot,
                                            const char* path,
                                            const char* oldPath);
+
+/// The same diff as gbm_request_compare_file_diff() with unlimited context, so
+/// its one hunk holds every line of the file, for Compare's full-file view.
+/// Queued behind other reads rather than in front of them, as
+/// gbm_working_copy_full_diff(). Async: fires
+/// GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
+/// failure. Arguments as for gbm_request_compare_file_diff().
+GBM_API void gbm_request_compare_file_full_diff(GbmSessionHandle session,
+                                                const char* leftRef,
+                                                const char* rightRef,
+                                                int32_t threeDot,
+                                                const char* path,
+                                                const char* oldPath);
 
 /// Requests the diff between `ref` and the live working tree (uncommitted
 /// changes included) -- the "compare a ref with Working Copy" side of the

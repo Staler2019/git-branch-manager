@@ -1183,6 +1183,25 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void requestCompareFileFullDiff(
+    String leftRef,
+    String rightRef,
+    String path, {
+    required String oldPath,
+    bool threeDot = true,
+  }) {
+    commandLog.add(
+      FakeCommand('requestCompareFileFullDiff', <String, Object?>{
+        'left': leftRef,
+        'right': rightRef,
+        'path': path,
+        'oldPath': oldPath,
+        'threeDot': threeDot,
+      }),
+    );
+  }
+
+  @override
   void requestCommitFileDiff(
     String oid,
     String path, {

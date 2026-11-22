@@ -303,6 +303,38 @@ TEST(CompareStore, CompareFileDiffOfARenameAsksWithMAndBothPaths) {
               (std::vector<std::string>{"src/old.cpp", "src/new.cpp"}));
 }
 
+// The full-file view's read asks git for unlimited context
+// (DiffOptions::fullFile()'s -U); the ordinary read leaves git's default.
+TEST(CompareStore, CompareFileDiffAsksForUnlimitedContextOnlyWhenFullFile) {
+    FakeProcessRunner runner;
+    FakeProcessRunner::Response diffResponse;
+    diffResponse.exitCode = 0;
+    runner.whenArgsContain({"diff"}, diffResponse);
+
+    CompareStore store(runner, testPaths());
+    CompareFileDiffRequest request;
+    request.leftRef = "main";
+    request.rightRef = "feature";
+    request.path = "a.txt";
+    ASSERT_TRUE(store.compareFileDiff(request, CancellationToken{}));
+    request.fullFile = true;
+    ASSERT_TRUE(store.compareFileDiff(request, CancellationToken{}));
+
+    ASSERT_EQ(runner.invocationCount(), 2u);
+    const auto hasUFlag = [](const std::vector<std::string>& args) {
+        return std::count_if(args.begin(), args.end(), [](const std::string& arg) {
+            return arg.rfind("-U", 0) == 0;
+        });
+    };
+    EXPECT_EQ(hasUFlag(runner.invocations()[0].args), 0);
+    const std::vector<std::string>& full = runner.invocations()[1].args;
+    EXPECT_EQ(hasUFlag(full), 1);
+    EXPECT_NE(std::find(full.begin(), full.end(), "-U2147483647"), full.end());
+    EXPECT_LT(std::find(full.begin(), full.end(), "-U2147483647"),
+              std::find(full.begin(), full.end(), "--"))
+        << "the flag must precede the pathspec separator";
+}
+
 TEST(CompareStore, CompareFileDiffFailsWithInvalidArgumentWhenPathIsEmpty) {
     FakeProcessRunner runner;
     CompareStore store(runner, testPaths());

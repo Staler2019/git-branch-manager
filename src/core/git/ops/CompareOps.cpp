@@ -1,5 +1,7 @@
 #include "core/git/ops/CompareOps.h"
 
+#include "core/git/DiffService.h"
+
 #include <charconv>
 #include <unordered_map>
 #include <utility>
@@ -273,8 +275,12 @@ GitResult<ParsedDiff> CompareStore::compareFileDiff(CompareFileDiffRequest reque
     // `diff.renames`, a user who turned it off would see R in the list and a
     // whole-file add here. The old path joins the pathspec so git can pair
     // the two halves at all.
-    std::vector<std::string> args{
-        "diff", "-M", rangeExpr(request.leftRef, request.rightRef, request.threeDot), "--"};
+    std::vector<std::string> args{"diff", "-M"};
+    if (request.fullFile) {
+        args.push_back("-U" + std::to_string(DiffOptions::fullFile().contextLines));
+    }
+    args.push_back(rangeExpr(request.leftRef, request.rightRef, request.threeDot));
+    args.push_back("--");
     if (!request.oldPath.empty() && request.oldPath != request.path) {
         args.push_back(request.oldPath);
     }

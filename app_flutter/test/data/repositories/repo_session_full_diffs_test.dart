@@ -161,6 +161,66 @@ void main() {
     });
   });
 
+  // Compare's full-file read (gbm_request_compare_file_full_diff, plan S3-dv
+  // commit 2): its own map under the -U3 map's key.
+  group('compareFileFullDiffs', () {
+    GbmEvent reply(int type, String path) => GbmEvent(
+      type,
+      utf8.encode(
+        jsonEncode(<String, dynamic>{
+          'left': 'main',
+          'right': 'feature',
+          'threeDot': true,
+          'path': path,
+          'diff': <String, dynamic>{
+            'files': <dynamic>[],
+            'truncated': false,
+            'inputBytes': 0,
+          },
+        }),
+      ),
+    );
+
+    test('the event id matches gbm_capi.h', () {
+      expect(GbmEventType.compareFileFullDiffReady, 43);
+    });
+
+    test('a full reply lands under the -U3 key, leaving the -U3 map alone', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(
+        reply(GbmEventType.compareFileFullDiffReady, 'a.dart'),
+      );
+
+      expect(c.state.compareFileFullDiffs.keys, <String>[
+        CompareFileDiffResult.key('main', 'feature', true, 'a.dart'),
+      ]);
+      expect(c.state.compareFileDiffResults, isEmpty);
+    });
+
+    test('a -U3 reply never lands in the full map', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(reply(GbmEventType.compareFileDiffReady, 'a.dart'));
+      expect(c.state.compareFileFullDiffs, isEmpty);
+      expect(c.state.compareFileDiffResults, hasLength(1));
+    });
+
+    test('is bounded, dropping the least recently answered', () {
+      final FakeRepoSessionController c = _controller();
+      for (int i = 0; i <= kMaxCachedFullDiffs; i++) {
+        c.debugHandleEvent(
+          reply(GbmEventType.compareFileFullDiffReady, 'f$i.dart'),
+        );
+      }
+      expect(c.state.compareFileFullDiffs, hasLength(kMaxCachedFullDiffs));
+      expect(
+        c.state.compareFileFullDiffs.containsKey(
+          CompareFileDiffResult.key('main', 'feature', true, 'f0.dart'),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('workingCopyFullDiffs', () {
     test('a full-diff reply lands under the -U3 key, in its own map', () {
       final FakeRepoSessionController c = _controller();

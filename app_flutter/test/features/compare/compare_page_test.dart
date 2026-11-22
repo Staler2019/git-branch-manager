@@ -17,11 +17,14 @@ import 'package:gbm_flutter/data/repositories/file_list_view_mode_repository.dar
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/compare/compare_page.dart';
+import 'package:gbm_flutter/features/compare/widgets/compare_commits_pane.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
 import 'package:gbm_flutter/widgets/file_list_mode_toggle_button.dart';
 import 'package:gbm_flutter/widgets/file_tree_folder_row.dart';
+import 'package:gbm_flutter/widgets/gbm_row.dart';
+import 'package:gbm_flutter/widgets/split_pane.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_repo_session.dart';
@@ -181,5 +184,102 @@ void main() {
       expect(find.text('b'), findsOneWidget);
       expect(find.text('a.dart'), findsOneWidget);
     });
+  });
+  // Spec page 12's three panes: commits | files | diff, with two draggable
+  // dividers. Defaults 236 / 210 (P12 mock), one width for every Compare tab
+  // (constant storage ids), and the Working Copy side gets the same panes
+  // (ruling 「要有 commits 欄，這裡不需要特製」). Sized to a real window: the
+  // default 800x600 canvas would clamp the panes ([TEST-canvas-is-800x600]).
+  group('ComparePage panes', () {
+    final List<String> oids = <String>['1111111aaaa', '2222222bbbb'];
+    final Map<String, RepoSessionState> states = <String, RepoSessionState>{
+      'ref vs ref': RepoSessionState(
+        compareResults: <String, CompareResult>{
+          CompareResult.key('main', 'feature', true): CompareResult(
+            left: 'main',
+            right: 'feature',
+            threeDot: true,
+            mergeBase: 'abc123',
+            commits: oids,
+            files: <DiffFile>[_file('a.dart')],
+          ),
+        },
+      ),
+      'ref vs Working Copy': RepoSessionState(
+        compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
+          CompareWithWorkingCopyResult.key(
+            'main',
+          ): CompareWithWorkingCopyResult(
+            ref: 'main',
+            commits: oids,
+            diff: ParsedDiff(
+              files: <DiffFile>[_file('a.dart')],
+              truncated: false,
+              inputBytes: 0,
+            ),
+          ),
+        },
+      ),
+    };
+    for (final MapEntry<String, RepoSessionState> entry in states.entries) {
+      testWidgets('${entry.key}: commits 236 | files 210 | diff, two '
+          'shared draggable splitters', (tester) async {
+        tester.view.physicalSize = const Size(1280, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await _pump(
+          tester,
+          tab: entry.key == 'ref vs ref'
+              ? const CompareTabSpec(
+                  id: 'unused',
+                  left: 'main',
+                  right: 'feature',
+                )
+              : const CompareTabSpec(id: 'unused', left: 'main'),
+          state: entry.value,
+          viewMode: FileListViewMode.list,
+        );
+
+        final List<String> ids = <String>[
+          for (final GbmSplitPane p in tester.widgetList<GbmSplitPane>(
+            find.byType(GbmSplitPane),
+          ))
+            p.storageId,
+        ];
+        expect(ids, <String>['compare.commits', 'compare.files']);
+        expect(
+          tester.getSize(find.byType(CompareCommitsPane)).width,
+          GbmLayout.splitterCompareCommits.defaultExtent,
+        );
+        expect(GbmLayout.splitterCompareCommits.defaultExtent, 236);
+        expect(GbmLayout.splitterCompareFiles.defaultExtent, 210);
+        expect(find.text('COMMITS · 2'), findsOneWidget);
+        // Files sit right of commits, and the files column is 210 wide.
+        final Rect commits = tester.getRect(find.byType(CompareCommitsPane));
+        final Rect toggle = tester.getRect(
+          find.byType(FileListModeToggleButton),
+        );
+        expect(toggle.left, greaterThan(commits.right));
+        // The files header's toggle ends one space1 short of the files
+        // column's right edge, so this is the files column's width.
+        final Rect inner = tester.getRect(find.byType(GbmSplitPane).last);
+        expect(
+          toggle.right + GbmSpacing.space1 - inner.left,
+          GbmLayout.splitterCompareFiles.defaultExtent,
+        );
+        // The two lists' first rows start on one line, so a commit row and a
+        // file row read across: the commits header is as tall as the files
+        // header, whose List/Tree toggle sets its height.
+        double firstRowTop(Finder pane) => tester
+            .getRect(
+              find.descendant(of: pane, matching: find.byType(GbmRow)).first,
+            )
+            .top;
+        expect(
+          firstRowTop(find.byType(CompareCommitsPane)),
+          firstRowTop(find.byType(GbmSplitPane).last),
+        );
+      });
+    }
   });
 }

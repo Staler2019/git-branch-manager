@@ -19,7 +19,9 @@ import '../../widgets/file_list_mode_toggle_button.dart';
 import '../../widgets/gbm_badge.dart';
 import '../../widgets/gbm_diff_header_bar.dart';
 import '../../widgets/gbm_row.dart';
+import '../../widgets/split_pane.dart';
 import '../diff/diff_page.dart';
+import 'widgets/compare_commits_pane.dart';
 import 'widgets/compare_ref_picker.dart';
 
 /// Builds the full mixed branch/tag/stash/working-copy option list a
@@ -364,25 +366,19 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       if (result == null) {
         return const Center(child: CircularProgressIndicator());
       }
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          SizedBox(
-            width: 260,
-            child: _WorkingCopyFileList(
-              controller: _fileListController,
-              onScrollEnd: _onScrollEnd,
-              files: result.diff.files,
-              selectedPath: _selectedPath,
-              viewMode: viewMode,
-              onSelect: (String path) => setState(() => _selectedPath = path),
-              onCheckout: (String path) =>
-                  _confirmCheckout(context, path: path, source: spec.left),
-            ),
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(child: _buildDiffView(result.diff)),
-        ],
+      return _panes(
+        commits: result.commits,
+        files: _WorkingCopyFileList(
+          controller: _fileListController,
+          onScrollEnd: _onScrollEnd,
+          files: result.diff.files,
+          selectedPath: _selectedPath,
+          viewMode: viewMode,
+          onSelect: (String path) => setState(() => _selectedPath = path),
+          onCheckout: (String path) =>
+              _confirmCheckout(context, path: path, source: spec.left),
+        ),
+        diff: _buildDiffView(result.diff),
       );
     }
 
@@ -395,46 +391,63 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     if (result == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _panes(
+      commits: result.commits,
+      files: _RefCompareFileList(
+        controller: _fileListController,
+        onScrollEnd: _onScrollEnd,
+        files: result.files,
+        selectedPath: _selectedPath,
+        viewMode: viewMode,
+        onSelect: (String path) {
+          setState(() => _selectedPath = path);
+          ref
+              .read(repoSessionProvider(widget.identity).notifier)
+              .requestCompareFileDiff(
+                spec.left,
+                spec.right!,
+                path,
+                oldPath:
+                    result.files
+                        .where((DiffFile f) => f.displayPath == path)
+                        .firstOrNull
+                        ?.renamedFrom ??
+                    '',
+                threeDot: spec.threeDot,
+              );
+        },
+      ),
+      diff: _selectedPath == null
+          ? Center(
+              child: Text(
+                'Select a file to view its diff',
+                style: TextStyle(color: context.gbmColors.textTertiary),
+              ),
+            )
+          : _buildSelectedFileDiff(session, spec),
+    );
+  }
+
+  /// Spec page 12's three panes, commits | files | diff, both dividers
+  /// draggable. Two nested extent splitters, because an extent splitter takes
+  /// exactly two children. Their storage ids are constants, so every Compare
+  /// tab shares one pair of widths.
+  Widget _panes({
+    required List<String> commits,
+    required Widget files,
+    required Widget diff,
+  }) {
+    return GbmSplitPane(
+      axis: Axis.horizontal,
+      spec: GbmLayout.splitterCompareCommits,
+      storageId: 'compare.commits',
       children: <Widget>[
-        SizedBox(
-          width: 260,
-          child: _RefCompareFileList(
-            controller: _fileListController,
-            onScrollEnd: _onScrollEnd,
-            files: result.files,
-            selectedPath: _selectedPath,
-            viewMode: viewMode,
-            onSelect: (String path) {
-              setState(() => _selectedPath = path);
-              ref
-                  .read(repoSessionProvider(widget.identity).notifier)
-                  .requestCompareFileDiff(
-                    spec.left,
-                    spec.right!,
-                    path,
-                    oldPath:
-                        result.files
-                            .where((DiffFile f) => f.displayPath == path)
-                            .firstOrNull
-                            ?.renamedFrom ??
-                        '',
-                    threeDot: spec.threeDot,
-                  );
-            },
-          ),
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: _selectedPath == null
-              ? Center(
-                  child: Text(
-                    'Select a file to view its diff',
-                    style: TextStyle(color: context.gbmColors.textTertiary),
-                  ),
-                )
-              : _buildSelectedFileDiff(session, spec),
+        CompareCommitsPane(identity: widget.identity, oids: commits),
+        GbmSplitPane(
+          axis: Axis.horizontal,
+          spec: GbmLayout.splitterCompareFiles,
+          storageId: 'compare.files',
+          children: <Widget>[files, diff],
         ),
       ],
     );

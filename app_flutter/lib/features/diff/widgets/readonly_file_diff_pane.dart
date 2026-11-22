@@ -31,7 +31,6 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
     required this.onModeChanged,
     required this.onToggleFullFile,
     this.truncated = false,
-    this.readOnly = false,
   });
 
   final String title;
@@ -52,9 +51,6 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
 
   /// The -U3 read's own `truncated`, carried to the body.
   final bool truncated;
-
-  /// P12's 「結果一律唯讀」 for ref ↔ ref: 唯讀 in the title bar.
-  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -81,17 +77,21 @@ class ReadOnlyFileDiffPane extends StatelessWidget {
         GbmDiffHeaderBar(
           text: title,
           trailing: <Widget>[
-            if (readOnly)
-              Padding(
-                padding: const EdgeInsets.only(left: GbmSpacing.space2),
-                child: Text(
-                  '唯讀',
-                  style: TextStyle(
-                    fontSize: GbmTypography.textXs,
-                    color: colors.textTertiary,
-                  ),
+            // Always: every caller is read-only. P12's 「結果一律唯讀」 for
+            // Compare (ruling 「5b補回來」), widened to History and to
+            // Compare against Working Copy by user ruling 「實際上是唯讀，就
+            // 加上」 -- per-file checkout there is its own button, the diff
+            // itself cannot be acted on.
+            Padding(
+              padding: const EdgeInsets.only(left: GbmSpacing.space2),
+              child: Text(
+                '唯讀',
+                style: TextStyle(
+                  fontSize: GbmTypography.textXs,
+                  color: colors.textTertiary,
                 ),
               ),
+            ),
             const SizedBox(width: GbmSpacing.space2),
             // As the Working Copy's (working_copy_diff_pane.dart): disabled
             // with its reason over the cap rather than hidden, and not

@@ -52,7 +52,6 @@ Future<void> _pump(
   DiffViewMode mode = DiffViewMode.unified,
   bool fullFile = false,
   DiffFile? full,
-  bool readOnly = false,
 }) async {
   _toggles = 0;
   _modes = <DiffViewMode>[];
@@ -73,7 +72,6 @@ Future<void> _pump(
             mode: mode,
             onModeChanged: _modes.add,
             onToggleFullFile: () => _toggles++,
-            readOnly: readOnly,
           ),
         ),
       ),
@@ -146,17 +144,18 @@ void main() {
     expect(page.diff.files.single.hunks.single.lines.single.text, 'normal');
   });
 
-  testWidgets('唯讀 only when readOnly', (tester) async {
-    await _pump(tester, readOnly: true);
-    expect(
-      find.descendant(
-        of: find.byType(GbmDiffHeaderBar),
-        matching: find.text('唯讀'),
-      ),
-      findsOneWidget,
-    );
+  // Every caller is read-only -- History and Compare both ways (user
+  // ruling 「實際上是唯讀，就加上」) -- so the pane says so unconditionally.
+  testWidgets('says 唯讀 after the path, in text-tertiary', (tester) async {
     await _pump(tester);
-    expect(find.text('唯讀'), findsNothing);
+    final Finder label = find.descendant(
+      of: find.byType(GbmDiffHeaderBar),
+      matching: find.text('唯讀'),
+    );
+    expect(label, findsOneWidget);
+    final Text text = tester.widget<Text>(label);
+    expect(text.style!.color, tester.element(label).gbmColors.textTertiary);
+    expect(text.style!.fontSize, GbmTypography.textXs);
   });
 
   testWidgets('no card style: the title bar sits flush, no Card or rounded '

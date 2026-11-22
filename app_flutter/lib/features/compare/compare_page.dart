@@ -631,7 +631,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         ),
         diff: _buildDiffView(
           result.diff,
-          readOnly: false,
           fullDiff: _selectedPath == null
               ? null
               : session
@@ -711,7 +710,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     }
     return _buildDiffView(
       diffResult.diff,
-      readOnly: true,
       fullDiff:
           session.compareFileFullDiffs[CompareFileDiffResult.key(
             spec.left,
@@ -722,14 +720,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     );
   }
 
-  /// [readOnly] is P12's 「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔
-  /// checkout 覆蓋」: ref ↔ ref says 唯讀 in the title bar (ruling
-  /// 「5b補回來」), Working Copy does not.
-  Widget _buildDiffView(
-    ParsedDiff diff, {
-    required bool readOnly,
-    required ParsedDiff? fullDiff,
-  }) {
+  /// Both branches say 唯讀 in the title bar ([ReadOnlyFileDiffPane]): P12's
+  /// 「結果一律唯讀」 (ruling 「5b補回來」), and against Working Copy too by
+  /// user ruling 「實際上是唯讀，就加上」.
+  Widget _buildDiffView(ParsedDiff diff, {required ParsedDiff? fullDiff}) {
     if (_selectedPath == null) {
       return DiffPage(diff: diff);
     }
@@ -737,7 +731,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         .where((DiffFile f) => f.displayPath == _selectedPath)
         .toList(growable: false);
     // One file is on screen now, so it gets the read-only pane's title bar
-    // (path, 唯讀 for ref ↔ ref, Full file, 2 file / unified); before a pick
+    // (path, 唯讀, Full file, 2 file / unified); before a pick
     // the pane holds every file and has none. Spec:
     // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 2.
     final ({bool on, int maxLines}) fullFilePref = ref.watch(
@@ -759,7 +753,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       onToggleFullFile: () =>
           ref.read(appPreferencesProvider.notifier).toggleFullFileView(),
       truncated: diff.truncated,
-      readOnly: readOnly,
     );
   }
 }

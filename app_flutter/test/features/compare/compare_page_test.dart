@@ -508,7 +508,9 @@ void main() {
 
   // P12: 「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔 checkout 覆蓋」;
   // the mock's diff pane reads `Diff — 唯讀`. Ruling 「5b補回來」: grey 唯讀
-  // in the title bar for ref↔ref, none against Working Copy.
+  // in the title bar. ~~none against Working Copy~~ -- the diff itself is
+  // read-only there too (per-file checkout is its own button), so it says
+  // 唯讀 as well: user ruling 「實際上是唯讀，就加上」, History 和 Compare 全加.
   group('ComparePage diff title bar', () {
     final List<DiffFile> files = <DiffFile>[_file('a.dart')];
     final ParsedDiff diff = ParsedDiff(
@@ -573,7 +575,7 @@ void main() {
       expect(tester.getRect(readOnlyInBar()).left, greaterThan(path.left));
     });
 
-    testWidgets('against Working Copy there is no 唯讀', (tester) async {
+    testWidgets('against Working Copy it says 唯讀 too', (tester) async {
       await _pump(
         tester,
         tab: const CompareTabSpec(id: 'unused', left: 'main'),
@@ -594,7 +596,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(GbmDiffHeaderBar), findsOneWidget);
-      expect(find.text('唯讀'), findsNothing);
+      expect(readOnlyInBar(), findsOneWidget);
     });
   });
 

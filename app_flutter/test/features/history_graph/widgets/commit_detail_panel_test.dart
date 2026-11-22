@@ -262,6 +262,28 @@ void main() {
       expect(find.byType(GbmSegmentedControl<DiffViewMode>), findsOneWidget);
     });
 
+    // A commit's diff cannot be acted on, so its title bar says so like
+    // Compare's (user ruling 「實際上是唯讀，就加上」, History 和 Compare 全加).
+    testWidgets('the diff face says 唯讀 in its title bar', (tester) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: 'a.dart',
+          hasSelectedCommit: true,
+          meta: _meta,
+          diff: _diff(),
+        ),
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(GbmDiffHeaderBar),
+          matching: find.text('唯讀'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     // Spec: docs/claude-design-demo/rename-diff-display-spec.html, 畫面 2.
     testWidgets('a renamed file\'s title bar names both of its paths', (
       tester,

@@ -27,6 +27,7 @@ import 'package:gbm_flutter/widgets/file_tree_folder_row.dart';
 import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/lucide_icon.dart';
 import 'package:gbm_flutter/widgets/gbm_button.dart';
+import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
 import 'package:gbm_flutter/widgets/split_pane.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -497,6 +498,98 @@ void main() {
       expect(find.text('1 commit · 2 files · +15 −2'), findsOneWidget);
       expect(find.text('two-dot'), findsNothing);
       expect(find.text('three-dot'), findsNothing);
+    });
+  });
+
+  // P12: 「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔 checkout 覆蓋」;
+  // the mock's diff pane reads `Diff — 唯讀`. Ruling 「5b補回來」: grey 唯讀
+  // in the title bar for ref↔ref, none against Working Copy.
+  group('ComparePage diff title bar', () {
+    final List<DiffFile> files = <DiffFile>[_file('a.dart')];
+    final ParsedDiff diff = ParsedDiff(
+      files: files,
+      truncated: false,
+      inputBytes: 0,
+    );
+
+    Finder readOnlyInBar() => find.descendant(
+      of: find.byType(GbmDiffHeaderBar),
+      matching: find.text('唯讀'),
+    );
+
+    testWidgets('ref ↔ ref says 唯讀, after the path, in text-tertiary', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main', right: 'feature'),
+        state: RepoSessionState(
+          compareResults: <String, CompareResult>{
+            CompareResult.key('main', 'feature', true): CompareResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              mergeBase: 'abc123',
+              commits: const <String>[],
+              files: files,
+            ),
+          },
+          compareFileDiffResults: <String, CompareFileDiffResult>{
+            CompareFileDiffResult.key(
+              'main',
+              'feature',
+              true,
+              'a.dart',
+            ): CompareFileDiffResult(
+              left: 'main',
+              right: 'feature',
+              threeDot: true,
+              path: 'a.dart',
+              diff: diff,
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(readOnlyInBar(), findsOneWidget);
+      final Text label = tester.widget<Text>(readOnlyInBar());
+      final BuildContext context = tester.element(readOnlyInBar());
+      expect(label.style!.color, context.gbmColors.textTertiary);
+      expect(label.style!.fontSize, GbmTypography.textXs);
+      final Rect path = tester.getRect(
+        find.descendant(
+          of: find.byType(GbmDiffHeaderBar),
+          matching: find.text('a.dart'),
+        ),
+      );
+      expect(tester.getRect(readOnlyInBar()).left, greaterThan(path.left));
+    });
+
+    testWidgets('against Working Copy there is no 唯讀', (tester) async {
+      await _pump(
+        tester,
+        tab: const CompareTabSpec(id: 'unused', left: 'main'),
+        state: RepoSessionState(
+          compareWithWorkingCopyResults: <String, CompareWithWorkingCopyResult>{
+            CompareWithWorkingCopyResult.key(
+              'main',
+            ): CompareWithWorkingCopyResult(
+              ref: 'main',
+              commits: const <String>[],
+              diff: diff,
+            ),
+          },
+        ),
+        viewMode: FileListViewMode.list,
+      );
+      await tester.tap(find.text('a.dart'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GbmDiffHeaderBar), findsOneWidget);
+      expect(find.text('唯讀'), findsNothing);
     });
   });
 }

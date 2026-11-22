@@ -449,7 +449,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
           onCheckout: (String path) =>
               _confirmCheckout(context, path: path, source: spec.left),
         ),
-        diff: _buildDiffView(result.diff),
+        diff: _buildDiffView(result.diff, readOnly: false),
       );
     }
 
@@ -535,10 +535,13 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     if (diffResult == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return _buildDiffView(diffResult.diff);
+    return _buildDiffView(diffResult.diff, readOnly: true);
   }
 
-  Widget _buildDiffView(ParsedDiff diff) {
+  /// [readOnly] is P12's 「結果一律唯讀，唯一例外是與 working copy 比較時可逐檔
+  /// checkout 覆蓋」: ref ↔ ref says 唯讀 in the title bar (ruling
+  /// 「5b補回來」), Working Copy does not.
+  Widget _buildDiffView(ParsedDiff diff, {required bool readOnly}) {
     if (_selectedPath == null) {
       return DiffPage(diff: diff);
     }
@@ -553,6 +556,19 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       children: <Widget>[
         GbmDiffHeaderBar(
           text: filtered.firstOrNull?.headerText ?? _selectedPath!,
+          trailing: <Widget>[
+            if (readOnly)
+              Padding(
+                padding: const EdgeInsets.only(left: GbmSpacing.space2),
+                child: Text(
+                  '唯讀',
+                  style: TextStyle(
+                    fontSize: GbmTypography.textXs,
+                    color: context.gbmColors.textTertiary,
+                  ),
+                ),
+              ),
+          ],
         ),
         Expanded(
           child: DiffPage(

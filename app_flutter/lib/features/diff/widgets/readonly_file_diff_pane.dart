@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+
+import '../../../data/models/parsed_diff.dart';
+import '../../../data/repositories/diff_view_mode_repository.dart';
+import '../../../theme/gbm_theme.dart';
+import '../../../theme/tokens.dart';
+import '../../../widgets/gbm_diff_header_bar.dart';
+import '../../../widgets/gbm_icon_button.dart';
+import '../../../widgets/gbm_segmented_control.dart';
+import '../diff_full_file_choice.dart';
+import '../diff_page.dart';
+import '../side_by_side_diff_view.dart';
+
+/// One file's diff where nothing can be staged: History's commit detail and
+/// Compare. Its title bar carries the Working Copy's controls -- Full file
+/// and `2 file` / `unified` (user ruling 「history 跟compare 要補齊 working
+/// copy 的 [2 file | unified] + Full file，然後一樣行對齊」) -- in the same
+/// [GbmDiffHeaderBar], flush with the pane, no card (「應該不用卡片樣式」).
+///
+/// Stateless and provider-free: the caller owns the preferences and the
+/// reads, so turning Full file on can also ask for the full diff.
+class ReadOnlyFileDiffPane extends StatelessWidget {
+  const ReadOnlyFileDiffPane({
+    super.key,
+    required this.title,
+    required this.file,
+    required this.fullDiffFile,
+    required this.fullFile,
+    required this.fullFileMaxLines,
+    required this.mode,
+    required this.onModeChanged,
+    required this.onToggleFullFile,
+    this.truncated = false,
+    this.readOnly = false,
+  });
+
+  final String title;
+
+  /// The -U3 diff of the file, or null while it has not landed (the body is
+  /// then an empty diff, as before the pane existed).
+  final DiffFile? file;
+
+  /// The same file with unlimited context, or null until it lands.
+  final DiffFile? fullDiffFile;
+
+  /// The shared `fullFileViewEnabled` preference.
+  final bool fullFile;
+  final int fullFileMaxLines;
+  final DiffViewMode mode;
+  final ValueChanged<DiffViewMode> onModeChanged;
+  final VoidCallback onToggleFullFile;
+
+  /// The -U3 read's own `truncated`, carried to the body.
+  final bool truncated;
+
+  /// P12's 「結果一律唯讀」 for ref ↔ ref: 唯讀 in the title bar.
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final GbmColors colors = context.gbmColors;
+    final DiffFile? normal = file;
+    final ({DiffFile file, bool overCap})? choice = normal == null
+        ? null
+        : chooseDiffForPane(
+            normal,
+            fullDiffFile,
+            fullFile: fullFile,
+            maxLines: fullFileMaxLines,
+          );
+    final bool tooLarge = choice?.overCap ?? false;
+    final ParsedDiff body = ParsedDiff(
+      files: <DiffFile>[if (choice != null) choice.file],
+      truncated: truncated,
+      inputBytes: 0,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        GbmDiffHeaderBar(
+          text: title,
+          trailing: <Widget>[
+            if (readOnly)
+              Padding(
+                padding: const EdgeInsets.only(left: GbmSpacing.space2),
+                child: Text(
+                  '唯讀',
+                  style: TextStyle(
+                    fontSize: GbmTypography.textXs,
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ),
+            const SizedBox(width: GbmSpacing.space2),
+            // As the Working Copy's (working_copy_diff_pane.dart): disabled
+            // with its reason over the cap rather than hidden, and not
+            // pressed then.
+            GbmIconButton(
+              icon: const Icon(Icons.expand, size: 16),
+              tooltip: tooLarge ? 'File too large for full view' : 'Full file',
+              active: fullFile && !tooLarge,
+              onPressed: tooLarge ? null : onToggleFullFile,
+            ),
+            const SizedBox(width: GbmSpacing.space2),
+            GbmSegmentedControl<DiffViewMode>(
+              value: mode,
+              onChanged: onModeChanged,
+              options: const <GbmSegmentedOption<DiffViewMode>>[
+                GbmSegmentedOption<DiffViewMode>(
+                  value: DiffViewMode.sideBySide,
+                  label: '2 file',
+                  icon: Icons.vertical_split,
+                  showLabel: true,
+                ),
+                GbmSegmentedOption<DiffViewMode>(
+                  value: DiffViewMode.unified,
+                  label: 'unified',
+                  icon: Icons.view_stream,
+                  showLabel: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+        Expanded(
+          child: switch (mode) {
+            DiffViewMode.sideBySide => SideBySideDiffView(diff: body),
+            DiffViewMode.unified => DiffPage(diff: body),
+          },
+        ),
+      ],
+    );
+  }
+}

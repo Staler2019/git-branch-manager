@@ -7,6 +7,7 @@ import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/code_line_metrics.dart';
 import '../../widgets/gbm_code_hscroll.dart';
+import 'diff_truncation.dart';
 import 'side_by_side_diff.dart';
 import 'widgets/side_by_side_cell.dart';
 
@@ -125,6 +126,17 @@ class _SideBySideDiffViewState extends ConsumerState<SideBySideDiffView> {
             columns: 2,
             columnGap: 1,
           );
+
+    // As DiffPage: a diff the core refused to parse is empty for a different
+    // reason from an unchanged file, and is checked first.
+    if (widget.diff.truncated) {
+      return Center(
+        child: Text(
+          kDiffTooLargeLabel,
+          style: TextStyle(color: colors.textTertiary),
+        ),
+      );
+    }
 
     if (widget.diff.files.isEmpty) {
       return Center(

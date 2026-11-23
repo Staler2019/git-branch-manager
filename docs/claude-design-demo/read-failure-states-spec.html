@@ -40,9 +40,9 @@ th{background:var(--pg-card)}
   --gbm-font-mono:"JetBrains Mono","SF Mono",Consolas,monospace; /* [TOK] --font-mono */
 }
 /* [TOK] docs/design/tokens-reference.md colors.css, verbatim per palette */
-.stage[data-pal="neutral-professional"]{--gbm-surface-app:#f7f8f9;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#eef0f2;--gbm-border-subtle:#dfe3e7;--gbm-border-default:#c3cad1;--gbm-text-primary:#171b1f;--gbm-text-secondary:#4f5966;--gbm-text-tertiary:#6b7684;--gbm-accent:#2f81f7;--gbm-warning:#c97a17;--gbm-diff-del-bg:#fbeaea;--gbm-diff-del-text:#a32e2e;--gbm-surface-selected:#eaf1fe;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a8a4a;--gbm-diff-add-bg:#e6f6ec;--gbm-diff-add-text:#136c37}
-.stage[data-pal="dark-technical"]{--gbm-surface-app:#0d1117;--gbm-surface-panel:#0d1117;--gbm-surface-panel-raised:#161b22;--gbm-surface-sunken:#010409;--gbm-border-subtle:#21262d;--gbm-border-default:#30363d;--gbm-text-primary:#e6edf3;--gbm-text-secondary:#9198a1;--gbm-text-tertiary:#6e7681;--gbm-accent:#2f81f7;--gbm-warning:#d29922;--gbm-diff-del-bg:#3a1414;--gbm-diff-del-text:#ff9b93;--gbm-surface-selected:#0d2a4d;--gbm-graph-lane-1:#4c9bff;--gbm-graph-lane-3:#3fb950;--gbm-diff-add-bg:#0f2e1a;--gbm-diff-add-text:#7ee2a8}
-.stage[data-pal="light-ide"]{--gbm-surface-app:#ffffff;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#f5f6f8;--gbm-border-subtle:#eaecef;--gbm-border-default:#dcdfe4;--gbm-text-primary:#1c2128;--gbm-text-secondary:#57606a;--gbm-text-tertiary:#8b949e;--gbm-accent:#2f81f7;--gbm-warning:#9a6700;--gbm-diff-del-bg:#ffebe9;--gbm-diff-del-text:#82241f;--gbm-surface-selected:#e4edfd;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a7f37;--gbm-diff-add-bg:#e9fbee;--gbm-diff-add-text:#116329}
+.stage[data-pal="neutral-professional"]{--gbm-text-on-accent:#ffffff;--gbm-surface-app:#f7f8f9;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#eef0f2;--gbm-border-subtle:#dfe3e7;--gbm-border-default:#c3cad1;--gbm-text-primary:#171b1f;--gbm-text-secondary:#4f5966;--gbm-text-tertiary:#6b7684;--gbm-accent:#2f81f7;--gbm-warning:#c97a17;--gbm-diff-del-bg:#fbeaea;--gbm-diff-del-text:#a32e2e;--gbm-surface-selected:#eaf1fe;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a8a4a;--gbm-diff-add-bg:#e6f6ec;--gbm-diff-add-text:#136c37}
+.stage[data-pal="dark-technical"]{--gbm-text-on-accent:#ffffff;--gbm-surface-app:#0d1117;--gbm-surface-panel:#0d1117;--gbm-surface-panel-raised:#161b22;--gbm-surface-sunken:#010409;--gbm-border-subtle:#21262d;--gbm-border-default:#30363d;--gbm-text-primary:#e6edf3;--gbm-text-secondary:#9198a1;--gbm-text-tertiary:#6e7681;--gbm-accent:#2f81f7;--gbm-warning:#d29922;--gbm-diff-del-bg:#3a1414;--gbm-diff-del-text:#ff9b93;--gbm-surface-selected:#0d2a4d;--gbm-graph-lane-1:#4c9bff;--gbm-graph-lane-3:#3fb950;--gbm-diff-add-bg:#0f2e1a;--gbm-diff-add-text:#7ee2a8}
+.stage[data-pal="light-ide"]{--gbm-text-on-accent:#ffffff;--gbm-surface-app:#ffffff;--gbm-surface-panel:#ffffff;--gbm-surface-panel-raised:#ffffff;--gbm-surface-sunken:#f5f6f8;--gbm-border-subtle:#eaecef;--gbm-border-default:#dcdfe4;--gbm-text-primary:#1c2128;--gbm-text-secondary:#57606a;--gbm-text-tertiary:#8b949e;--gbm-accent:#2f81f7;--gbm-warning:#9a6700;--gbm-diff-del-bg:#ffebe9;--gbm-diff-del-text:#82241f;--gbm-surface-selected:#e4edfd;--gbm-graph-lane-1:#2f81f7;--gbm-graph-lane-3:#1a7f37;--gbm-diff-add-bg:#e9fbee;--gbm-diff-add-text:#116329}
 
 /* GbmPanelTabShell frame — P19 mock */
 .stage *{box-sizing:border-box} /* [KIT] *{box-sizing:border-box} */
@@ -133,6 +133,33 @@ th{background:var(--pg-card)}
 .p19-fields .v{color:var(--gbm-text-primary)} /* [P19] */
 .p19-fields .mono{font-family:var(--gbm-font-mono)} /* [P19] .gbm-mono */
 .p19-fields .fail{color:var(--gbm-diff-del-text)} /* INFERRED: failure value colour = the banner's text token */
+
+/* 2e (S3c-1) */
+.gbm-btn-primary{background:var(--gbm-accent);color:var(--gbm-text-on-accent)} /* [KIT] .gbm-btn-primary accent / text-on-accent */
+.cmp-rows .t.fail{color:var(--gbm-diff-del-text)} /* failure text colour = banner's --diff-del-text, as .p19-fields .fail */
+.cmp-rows .t.gone{color:var(--gbm-text-tertiary)} /* H4's centred-text colour, INFERRED for a row */
+.patch-pending{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--gbm-space-2);padding:var(--gbm-space-4);font-size:var(--gbm-text-sm);color:var(--gbm-text-tertiary);text-align:center} /* [APP] patches_panel.dart _buildPreview: Center + all(space4), textSm, textTertiary; gap INFERRED */
+.patch-pending .fail{color:var(--gbm-diff-del-text)} /* as .p19-fields .fail */
+.dlg{width:520px;border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-lg);background:var(--gbm-surface-panel-raised);overflow:hidden} /* [P6] shell .gbm-panel-raised + 1px border-default + overflow hidden; width [APP] restore_file_dialog.dart width: 520; shadow omitted in the drawing */
+.dlg-title{padding:12px 15px;border-bottom:1px solid var(--gbm-border-subtle);font-size:13px;font-weight:600;color:var(--gbm-text-primary)} /* [P6] title */
+.dlg-body{padding:14px 15px;display:flex;flex-direction:column;gap:11px} /* [P6] body */
+.dlg-actions{padding:11px 15px;border-top:1px solid var(--gbm-border-subtle);display:flex;justify-content:flex-end;gap:7px} /* [P6] actions, both buttons .gbm-btn-sm */
+.dlg-label{font-size:11px;color:var(--gbm-text-secondary);margin-bottom:4px} /* [P6] field label 11px --text-secondary; margin INFERRED */
+.dlg-ro{font-size:11px;font-family:var(--gbm-font-mono);padding:5px 8px;border-radius:var(--gbm-radius-md);border:1px solid var(--gbm-border-default);background:var(--gbm-surface-sunken);color:var(--gbm-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:pre-line} /* [DLG] dlgFields ro */
+.dlg-warn{font-size:10.5px;color:var(--gbm-text-secondary);line-height:1.65;background:var(--gbm-surface-sunken);border:1px solid var(--gbm-border-subtle);border-left:2px solid var(--gbm-warning);border-radius:var(--gbm-radius-md);padding:8px 9px} /* [DLG] dlgFields warn */
+.dlg-plain{font-size:var(--gbm-text-sm);color:var(--gbm-text-secondary)} /* [APP] restore_file_dialog.dart clean-file sentence: textSm, textSecondary */
+.gbm-btn-sm[disabled]{color:color-mix(in srgb,currentColor 45%,transparent);cursor:default} /* [APP] gbm_button.dart: foreground.withValues(alpha: 0.45), label only */
+.wc-box{display:flex;flex-direction:column;background:var(--gbm-surface-panel);border:1px solid var(--gbm-border-subtle);border-radius:var(--gbm-radius-md);overflow:hidden} /* frame drawing only */
+.wc-box-row{display:flex;gap:var(--gbm-space-2);padding:var(--gbm-space-3)} /* [APP] working_copy_view.dart Padding all(space3), SizedBox(width: space2) */
+.wc-fields{flex:1;display:flex;flex-direction:column;gap:var(--gbm-space-2);min-width:0} /* [APP] commit_message_box.dart; gap INFERRED */
+.wc-fields .gbm-input{color:var(--gbm-text-tertiary);display:flex;align-items:center} /* placeholder colour INFERRED */
+.wc-desc{height:54px;padding:8px var(--gbm-space-3);border:1px solid var(--gbm-border-default);border-radius:var(--gbm-radius-md);background:var(--gbm-surface-panel);font-family:var(--gbm-font-mono);font-size:13.5px;color:var(--gbm-text-tertiary)} /* [APP] commit_message_box.dart mono textBase 13.5; gbm_input_decoration.dart contentPadding 12/8; height drawing only */
+.plr{height:36px;display:flex;flex-direction:column;justify-content:center;padding:0 12px;background:var(--gbm-surface-selected)} /* [APP] panel_widgets.dart PanelListRow 36px, selected fill */
+.plr .t1{font-size:var(--gbm-text-sm);font-weight:500;color:var(--gbm-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* [APP] PanelListRow title 12.5 medium */
+.plr .t2{font-size:11px;color:var(--gbm-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* [APP] PanelListRow subtitle 11 tertiary */
+.dlg-note{font-size:11px;color:var(--gbm-text-tertiary)} /* [APP] restore_file_dialog.dart third paragraph textXs, textTertiary */
+.wc-btns{width:132px;display:flex;flex-direction:column;gap:var(--gbm-space-2)} /* [APP] _kCommitButtonColumnWidth = 132, SizedBox(height: space2) */
+.wc-btns .gbm-btn{height:30px;font-size:var(--gbm-text-sm);justify-content:center} /* [KIT] .gbm-btn h30 text-sm */
 </style>
 </head>
 <body>
@@ -301,6 +328,39 @@ Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</s
 <div class="pair"><div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="gbm-tab-row"><span>History</span><span class="on">Bisect</span></div><div class="panel-toolbar"></div><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法讀取 bisect 狀態。git bisect log 以 exit 1 結束</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div><div class="cols"><div class="mkpane list"><div class="mklbl">Marked steps · 0</div></div><div class="split-v"></div><div class="mkpane detail">Bisect state could not be read</div></div><div class="panel-status-bar"><span>0 steps</span></div></div></div><p class="cap"><b>Bisect · 狀態讀取失敗、手上沒有「進行中」的舊狀態</b>：工具列同上面三張省略按鈕；分頁列照 app 的分頁順序，第一個固定是 <code>History</code>（<code>workspace_tab.dart</code>）。清單欄不畫 Start bisect 表單、留白；篩選欄停用時的說明 <s>還沒開始 bisect，沒有已標記的步驟可以篩選</s> 改成 <b>讀不到 bisect 狀態，沒有已標記的步驟可以篩選</b>（同一個裁定）；明細欄寫 <b>Bisect state could not be read</b>，取代 <s>No bisect in progress</s>。重讀靠既有的 F5／回到視窗時的刷新。Good／Bad／Skip／Reset 照現狀在「不是進行中」時停用，這輪不改。</p></div><div></div></div>
 <h3>Open log 與 banner 的對應（S3c-2）</h3>
 <p>每一則讀取失敗 banner 的 Open log 打開 log drawer，捲到這次失敗寫下的那一筆 log（第 5 節第一條的裁定）。那一筆已被 log 筆數上限擠掉，或這次失敗根本沒有寫 log（export 回 0、什麼都沒送出時，原生端另外記錄例外），就退回捲到最新一筆 error。status bar 的紅色摘要照舊捲到最新一筆 error。banner 文字壓成一行、超出以 … 截斷（裁定：「併入 S3c，改成一行（建議）」），完整文字在 log 裡；只套用在讀取失敗 banner，workspace 的錯誤列與更新對話框沒有 Open log，照舊換行。</p>
+
+<h2>2e. commit meta 讀取失敗的其餘四處（S3c-1，<s>待裁定</s> 已裁定 2026-11-23）</h2>
+<p>H3／H4 與四個 P19 面板的 <code>Commit details</code> 欄已在 2c 節裁定。這一節畫的是另外四處：裁定「三處也顯示失敗」點名的 Patches 面板、Restore File 對話框、Working Copy 的 commit 框，加上 S3a 留下的 Compare commits 窗格（P3：<code>_asked</code> 從不清除，meta 被淘汰或讀取失敗後該列一直空白）。</p>
+<p>四處共用的規則都來自既有裁定：</p>
+<ul>
+<li>失敗依 oid 判斷，不看是誰送出的 request（裁定「a」）。</li>
+<li>git 讀不到這個 oid 不算失敗，寫 <b>This commit is no longer in the object database</b>（裁定「如果都是英文就統一英文」「失敗與查不到都停轉」）。</li>
+<li>讀取失敗寫 <b>無法載入 commit 資訊。&lt;原因&gt;</b>（P19 面板同句，裁定「跟 H4 一樣（建議）」）。</li>
+<li>失敗後不自動重讀；按 F5 或回到視窗時清掉失敗、再問一次（裁定「不自動重讀，F5／回到視窗時清掉再問（建議）」）。</li>
+</ul>
+
+<h3>E1 · Compare commits 窗格：失敗或讀不到的那一列</h3>
+<div class="stage cmp-stage" data-pal="neutral-professional">
+<div class="gbm-panel-tab-shell">
+<div class="cmp-cols"><div class="mkpane cmp-commits"><div class="mklbl">Commits · 3</div><div class="cmp-rows"><div class="gbm-row commit"><span class="t">Fix lane allocator overflow</span><span class="sha">a1b2c3d</span></div><div class="gbm-row commit"><span class="t fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span><span class="sha">4b8f01c</span></div><div class="gbm-row commit"><span class="t gone">This commit is no longer in the object database</span><span class="sha">2e6a7bd</span></div></div></div><div class="split-v"></div><div class="mkpane cmp-files"><div class="mklbl">Files · 2</div><div class="cmp-rows"><div class="gbm-row"><span class="t">LaneAllocator.dart</span><span class="gbm-badge gbm-badge-added">+12</span></div><div class="gbm-row"><span class="t">graph_builder.dart</span><span class="gbm-badge gbm-badge-removed">−8</span></div></div></div></div>
+</div>
+</div>
+<p class="cap"><b>E1 · 已裁定「照設計稿（建議）」</b>：subject 那一格改寫失敗句（banner 的字色）或讀不到句（三級字色），hash 照留；沒有 lane 圓點，照 app 的 <code>CompareCommitsPane</code>（裁定「(ii)」），與 2b 節照 P12 畫的圓點不同；一列一行、超出以 … 截斷，與成功的列同高。列裡沒有 Open log：這輪會把失敗寫進 log（現在完全不寫），status bar 的紅色摘要可以打開。列高、字級與間距沿用 2b 節照 P12 畫的列（25px、10.5px），app 是 26px、11px、間距 8，這是既有差異。這個窗格沒有 banner：失敗是逐列的，不屬於整個窗格。P3 一併修：失敗或被淘汰的 oid 在 F5／回到視窗後可以再問。diff 格省略。</p>
+
+<h3>E2 · Patches：待建立的 commit</h3>
+<div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="gbm-tab-row"><span>History</span><span class="on">Patches</span></div><div class="panel-toolbar"></div><div class="cols"><div class="mkpane list"><div class="mklbl">Patches · 1</div><div class="plr"><span class="t1">4b8f01c9e2a7d5b3c1f0e8a6d4b2c0e9f7a5b3d1</span><span class="t2">To be created · 4b8f01c9e2a7d5b3c1f0e8a6d4b2c0e9f7a5b3d1</span></div></div><div class="split-v"></div><div class="mkpane"><div class="patch-pending"><span>Not written yet — use Save as… to export 4b8f01c9e2a7d5b3c1f0e8a6d4b2c0e9f7a5b3d1 as a .patch file</span><span class="fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span></div></div></div><div class="panel-status-bar"><span>1 patch</span></div></div></div>
+<p class="cap"><b>E2 · 已裁定「照設計稿（建議）」</b>：清單列的標題照現況，subject 不知道時寫完整 oid（<code>PatchRow.title</code>）。明細欄在現有的「Not written yet…」下方多一行失敗句；讀不到時改寫 This commit is no longer in the object database（三級字色）。Patches 用面板 banner 插槽要留給面板自己的 read（2c 節同一個理由），所以不用 banner。實作上待建立的列改成即時讀 meta，不再於加入那一刻抄下 subject，否則 subject 晚到或重讀成功都不會更新。工具列省略。</p>
+
+<h3>E3 · Restore File 對話框：「還原成」的 summary</h3>
+<div class="pair"><div><div class="stage" data-pal="neutral-professional"><div class="dlg"><div class="dlg-title">Restore File</div><div class="dlg-body"><div><div class="dlg-label">檔案</div><div class="dlg-ro">lib/graph/lane_allocator.dart</div></div><div><div class="dlg-label">還原成</div><div class="dlg-ro">a1b2c3d</div></div><div class="dlg-warn">無法載入 commit 資訊。git cat-file 已結束：broken pipe</div><div class="dlg-plain">工作區內這個檔案的版本將被取代。</div><div class="dlg-note">不會建立新的 commit。還原後的檔案會像一般工作區變更一樣，之後仍可以再 discard。</div></div><div class="dlg-actions"><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Cancel</button><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Restore and stage</button><button class="gbm-btn gbm-btn-sm gbm-btn-primary" type="button">Restore</button></div></div></div><p class="cap"><b>E3a · 讀取失敗</b>：「還原成」只剩 hash（P10 DLGS：dialog 寫出 hash 與 summary，summary 這時寫不出來），下方用 warn 欄位說明（第 4 節裁定：對話框用 warn 欄位）。按鈕照常：讀不到 summary 不代表還原會失敗。</p></div>
+<div><div class="stage" data-pal="neutral-professional"><div class="dlg"><div class="dlg-title">Restore File</div><div class="dlg-body"><div><div class="dlg-label">檔案</div><div class="dlg-ro">lib/graph/lane_allocator.dart</div></div><div><div class="dlg-label">還原成</div><div class="dlg-ro">a1b2c3d</div></div><div class="dlg-warn">This commit is no longer in the object database</div><div class="dlg-plain">工作區內這個檔案的版本將被取代。</div><div class="dlg-note">不會建立新的 commit。還原後的檔案會像一般工作區變更一樣，之後仍可以再 discard。</div></div><div class="dlg-actions"><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Cancel</button><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button" disabled>Restore and stage</button><button class="gbm-btn gbm-btn-sm gbm-btn-primary" type="button" disabled>Restore</button></div></div></div><p class="cap"><b>E3b · git 讀不到這個 commit</b>：warn 欄位寫讀不到句，<s>待裁定 Q1</s> <b>已裁定「停用（建議）」</b>：兩顆還原按鈕停用，因為物件不在，<code>git restore --source</code> 一定失敗，按下去只會得到另一個錯誤。</p></div></div>
+<p class="cap">對話框的內容照 app 現有的 <code>restore_file_dialog.dart</code> 畫（標題、欄位、三顆按鈕、兩段說明），幾何照 P6 mock 與 DLGS 的 <code>dlgFields</code>（標題 12/15、內文 14/15、間距 11、按鈕列 11/15、ro 與 warn 欄位）；app 的 shell 是 16／12／8，ro 欄位無外框、12.5px，warn 欄位 11px、內距 8，這些是既有差異，這輪不改。不是照 DLGS 的「Restore file to this state」；兩者的差異是既有的，這輪不改。對話框打開時若快取裡沒有這個 commit，現在不會去問，所以 summary 一直空白；這輪改成打開時問一次。</p>
+
+<h3>E4 · Working Copy 的 commit 框：Amend 帶不進 HEAD 的訊息</h3>
+<div class="stage" data-pal="neutral-professional"><div class="wc-box"><div class="gbm-warning-banner"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="msg">無法載入 HEAD 的 commit 資訊。git cat-file 已結束：broken pipe</span><button class="gbm-btn gbm-btn-sm gbm-btn-secondary" type="button">Open log</button></div><div class="wc-box-row"><div class="wc-fields"><span class="gbm-input">Commit summary</span><div class="wc-desc">Commit description (optional)</div></div><div class="wc-btns"><button class="gbm-btn gbm-btn-primary" type="button">Amend</button><button class="gbm-btn gbm-btn-ghost" type="button">Cancel amend</button></div></div></div></div>
+<p class="cap"><b>E4</b>：進入 Amend 後，HEAD 的 meta 讀取失敗時，commit 框頂端出現同一個 <code>GbmReadFailureBanner</code>（一行、Open log），欄位保持空白、可以自己打。<s>待裁定 Q2</s> <b>已裁定「commit 框頂端 banner（建議）」</b>，未採用的選項是只在 Summary 欄位的提示文字寫「無法帶入 HEAD 的訊息」（不佔高度，但沒有原因、沒有 Open log）。現在的行為是欄位一直空白、沒有任何說明。HEAD 讀不到（物件不在）時用同一句的讀不到版本。句型照 H3 的「無法載入 a1b2c3d 的 commit 資訊。」，以 HEAD 代替 hash。commit 框外框、diff 區、按鈕列的其他狀態，以及 description 的 72 字元尺規線都省略。</p>
+<p class="cap">2e 節文案裡的 oid、路徑與 git 訊息（「git cat-file 已結束：broken pipe」）都是示意字串。</p>
+
 <h2>3. 34 個 read：現在怎麼表現，之後怎麼表現</h2>
 <p class="muted">類別：K＝失敗時已有自己的回覆（帶 key）；R＝刷新類（成功時重讀清單）；C＝成功帶 key、失敗時只送不帶 key 的 ERROR_OCCURRED；U＝兩邊都不帶 key。「現況」是讀程式碼得到的，不是實機觀察。「之後」一律遵守裁定 4：U／C 類清空舊內容，R 類保留舊清單。</p>
 <div class="scroll"><table>
@@ -347,6 +407,7 @@ Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</s
 
 <h2>5. Inferred（沒有出處、由我推斷的部分）</h2>
 <ul>
+<li><b>2e 節（S3c-1）</b>：E1 失敗列與讀不到列的字色（失敗沿用 banner 的 <code>--diff-del-text</code>，讀不到沿用 H4 的三級字色）、列裡不放 Open log、窗格不放 banner；E2 失敗句放在 Patches 明細「Not written yet…」下方、兩行間距 8、失敗句字色同 E1；E3 失敗與讀不到都放在一個 warn 欄位（第 4 節「對話框用 warn 欄位」原本是對 Clean 對話框的裁定，這裡延伸使用）、讀取失敗時按鈕照常；E4 的 banner 放在 commit 框頂端；description 高度。對話框陰影沒畫。以下有出處、不是推斷：欄位標籤下方 4px（DLGS 版型 gap 4、app <code>space1</code>）、commit 框欄位間距 8（<code>commit_message_box.dart</code>）、placeholder 字色（<code>gbm_input_decoration.dart</code> 的 <code>textTertiary</code>）、停用按鈕只淡化文字 0.45（<code>gbm_button.dart</code>）。</li>
 <li><b>Open log 跳到哪一筆</b>：<s>（S0 實作）打開 log drawer 並捲到整份 log 最新的一筆 error</s> 改成捲到這個 banner 自己寫的那一筆 log（裁定 2026-11-18：「open確認，對應得到就c2提案，因為還是看得到詳細資訊」）。適用所有 read 失敗 banner（S0–S3），banner 與 log 之間的對應方式寫在實作計畫裡。</li>
 <li>失敗 banner 放「Open log」：P19 的 banner 沒有按鈕；按鈕放在 banner 裡有 P07 mock 的先例，「Open log」這個動作來自 P15 錯誤視窗與 P10 10-3「status bar 常駐可點的摘要」。把兩者組合起來是推斷。</li>
 <li>B 的小卡裡放按鈕、按鈕垂直置中、文字 <code>flex:1</code>：callout 5 沒有按鈕。</li>
@@ -364,6 +425,7 @@ Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</s
 
 <h2>6. 檢查結果</h2>
 <ul>
+<li>S3c-1 2e 節稽核：63 個值，36 符合、7 不符、2 無出處、1 裁定、16 已宣告推斷、1 只為畫圖。已修：Patches 列改照 <code>PanelListRow</code>（36px、兩行）、ro 欄位 <code>pre-line</code>、補上對話框第三段說明、停用按鈕只淡化文字、description 改 mono 13.5 與內距 8、失敗字色與示意字串補進說明；E3a、E4 的句子原本是我另組的，與共用規則不一致，改成照規則（「無法載入 commit 資訊。」、H3 句型）；對話框幾何照 P6／DLGS、與 app shell 的既有差異已在說明寫明。</li>
 <li>S3c-2 Bisect 裁定區塊第二輪稽核：23 個值，14 符合、1 不符（「app 不知道有沒有在 bisect」與 core 不符，已就地劃掉更正）、2 無出處（History 分頁、第四張的工具列，已補說明）、2 有裁定、4 已宣告為推斷；篩選欄的停用說明是稽核指出的同類句子，已一併改。</li>
 <li>S3c-2 增補（2d 節，2026-11-23）：spec-auditor 稽核 79 個值，55 符合、5 不符、4 無出處、7 有裁定、8 已宣告為推斷。已在本版修正：B 圖說明補上裁定引文、<code>.gbm-input</code> 補上 kit 的底色並把排版用的屬性標成 glue、rebase 欄位改填 banner 裡那個 upstream、LFS 分頁標題改成 app 的 <code>Large files (LFS)</code>、Bisect 明細改畫 app 實際的內容、小標的面板數、Bisect 沒有篩選句的例外、刪掉一句未查證的「git 會拒絕」。修正後未再跑第二輪稽核。</li>
 <li>S3 增補（2b、2c 節，2026-11-18）：spec-auditor 稽核 2b 共 55 個值，41 符合、4 不符、5 無出處、5 正確列為推斷；稽核 2c 共 66 個值，39 符合、4 不符、9 無出處、3 有裁定、11 正確列為推斷。不符與無出處的項目都已在本版修正或補進 Inferred；其中第 3 節第 21 列寫的「明細窗格（右側）」是錯的（右側是 Changed files），已就地劃掉改正。H4 的文案已依裁定改成英文。修正後未再跑第三輪稽核。</li>

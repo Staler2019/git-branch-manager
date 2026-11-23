@@ -49,6 +49,13 @@ S3a：
 4. spec-auditor 25 值：13 符合、5 不符、6 已宣告推斷、1 裁定。C1 的 Files 格借用空清單而畫出 No changes（我的 commit 1 引入）：`16f0121f` 只畫標題。C1 的 diff 格是否照 mock 畫「Diff — 唯讀」：裁定「留白（建議）」。Compare 成功時 FILES 沒有計數（P12 既有）：裁定「這個 PR 一起修（建議）」，`30f7146e`，11px／w600 記為既有差異。Mutation 1/1、3/3（其中一個是 ref↔ref 與 WC 兩段完全相同的標題，腳本做不到唯一錨點，改成手動改第 4 處、從 scratchpad 備份還原）。
 5. wiring-auditor：`ReadBindings.compareFileFullDiffRequests` 只寫不讀，`2f989606` 改由測試斷言請求參數，Mutation 1/1。verifier P3：event 43 的 header 註解沒寫 `error`，`2775b41f`。
 
+S3b：
+1. `6a55e744`（20）、`c1f84cb0`（21＋42，共用 `commitFileDiffPayload` 與同一個 FFI typedef）：失敗回在自己的 READY 事件上，帶 oid（21／42 加 path）、值為 null、`error`；三個 export 改回傳 int32，回 0 時 Dart 讀暫存的錯誤。C++ mutation 4/4、7/7，Dart 8/8、14/14。一個 mutation 寫成 `if (false)` 只得到編譯錯誤，改寫後重跑；一個 C++ 定位字串不唯一，腳本在寫檔前擋下，換字串重跑。
+2. 20：`lastCommitFiles` 改成以 oid 為 key 的 `KeyedReadReply`；選了 commit 卻沒有它的讀取（Blame／Line history 的 Go to commit、重新掛上）時，Changed files 掛上後送一次 `ensureCommitFiles`。讀取中只畫標題列（裁定「清空，不轉圈（建議）」「標題加空白（建議）」）。
+3. 21：舊的共用欄位 `selectedCommitFileDiff` 讓 History 與 File history 面板互相蓋掉，換成以 oid＋path 為 key、上限 4 的 `commitFileDiffs`／`commitFileDiffErrors`，兩個畫面各讀自己的 key，被擠出就重讀（裁定「oid + path 快取，但因為有上限，所以沒有值需要重讀」）。Commit detail 不再在所選檔案沒有 diff 時改畫別的檔案。
+4. spec-auditor 40 值：24 符合、5 不符、6 無出處、5 裁定。H2 的標題列：mock 畫「Commit detail」窗格名，app 是 diff 標題列，裁定「沿用 diff 標題列（建議）」。File history 清單失敗時清單欄寫 No commits touched this file（S1 起就這樣）：裁定「這輪一起修，失敗時留白（建議）」，`26c711c3`，Mutation 1/1。其餘無出處的項目在 `e78fd841` 補進設計稿 §5。同類的其他七個面板：裁定「併入 S3c，全部失敗時留白（建議）」。
+5. wiring-auditor：`ReadBindings.commitFileFullDiffRequests` 只寫不讀（S3a 同一個形狀），`60b9c629` 改由測試斷言請求參數，Mutation 1/1。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -74,3 +81,11 @@ S3a：
 - 沒測到：24 的 diff 與 rev-list 失敗分支、44 的 diff 失敗分支，和 ref 解析失敗共用同一個 `fail` lambda，但測試裡做不出真實的失敗。
 - 延到 S3c（使用者裁定）：Open log 跳到「最新一筆 error」而不是 banner 自己那一筆（設計稿 §5 的裁定，S0 實作計畫沒定義對應方式）：「併入 S3c 修（建議）」；banner 文字會折行，設計稿推斷是一行加 …：「併入 S3c，改成一行（建議）」。
 - 沒有新規則。clang-format 這次的教訓（Python 寫 C++ 會繞過格式 hook）已有 `cq.yml` 的 CI 擋著。
+
+S3b：
+- `flutter test` +4887 ~19（`c1f84cb0`）、analyze 0、format 乾淨；ctest 1229/1229；兩個檢查腳本通過。
+- verifier CONFIRMED（`6a55e744`、`c1f84cb0` 各自在 worktree 建置與測試；跑的期間主 checkout 多了 `26c711c3`、`e78fd841`，它改在 `c1f84cb0` 的 worktree 重跑 Dart 測試）。A1（P4）：每個缺 key 的畫面都會重讀，超過 4 個畫面同時讀 `commitFileDiffs` 才可能互相擠出、來回重讀；目前只有兩個，照現狀。
+- 裝置層：`commit_file_counts_test.dart` 2/2、`context_menu_flows_test.dart` 5/5。
+- 推斷、沒有出處（設計稿 §5 已列）：H2／42／File history 兩句文案比照 Compare；21 讀取中照舊轉圈；History 等 commit 的檔案清單到了才重讀 diff（改名的舊路徑要從清單取）。
+- 未處理：Open log 在 workspace 外不畫，spec-auditor 列為無出處；S1 起就這樣，這輪沒動，也沒補進 §5。
+- 沒有新規則：讀自己的 key、失敗回在自己事件上，[CPP-read-throw-still-replies] 與 S3a 的做法已涵蓋。

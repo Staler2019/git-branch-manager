@@ -269,11 +269,13 @@ enum GbmEventType {
     /// OS or tell the user their file was saved, and neither is safe to do
     /// on a guess.
     GBM_EVENT_FILE_AT_REVISION_EXPORTED = 34,
-    /// payload: [{"oid": string, "fileCount": int}]. Reply to
-    /// gbm_request_commit_file_counts(). Best-effort like
-    /// GBM_EVENT_COMMIT_META_READY: an oid git could not answer for is simply
-    /// absent from the array rather than present with zero, so a caller can
-    /// tell "changed nothing" from "not answered" and cache only the former.
+    /// payload: [{"oid": string, "fileCount": int}], or on failure
+    /// {"error": GitError JSON, "oids": [every requested oid]}. Reply to
+    /// gbm_request_commit_file_counts(). One `git log --no-walk` answers the
+    /// whole batch, so an oid git cannot answer for fails all of them; the
+    /// failure names the oids so the caller can stop asking for them. A count
+    /// is never sent as zero for an unanswered oid, so a caller can tell
+    /// "changed nothing" from "not answered" and cache only the former.
     /// The array is **not** in the order requested.
     GBM_EVENT_COMMIT_FILE_COUNTS_READY = 35,
     /// payload: {"source": string, "headOid": string, "sourceOid": string,
@@ -1348,13 +1350,15 @@ GBM_API int32_t gbm_request_commit_meta(GbmSessionHandle session,
 /// gbm_request_commit_files() returns for the same commit -- see
 /// DiffService::commitFileCounts()'s doc comment for the two things that
 /// guarantee rests on. Async: always fires
-/// GBM_EVENT_COMMIT_FILE_COUNTS_READY, never GBM_EVENT_ERROR_OCCURRED, since
-/// an unanswerable oid is dropped rather than failing the batch. Like
+/// GBM_EVENT_COMMIT_FILE_COUNTS_READY once queued, never
+/// GBM_EVENT_ERROR_OCCURRED: a failed batch replies with its error instead.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()). Like
 /// gbm_request_commit_meta(), a newer request is not queued behind an older
 /// one.
-GBM_API void gbm_request_commit_file_counts(GbmSessionHandle session,
-                                            const char* const* oids,
-                                            int32_t oidCount);
+GBM_API int32_t gbm_request_commit_file_counts(GbmSessionHandle session,
+                                               const char* const* oids,
+                                               int32_t oidCount);
 
 /// Commits that touched `path`, newest first, following renames the way
 /// `git log --follow` does. `startRevision` empty means HEAD. Async: fires

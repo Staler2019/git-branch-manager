@@ -34,6 +34,7 @@ _OWN_FAILURE_VALUE = {
     'gbm_remote_fetch': '0',
     'gbm_remote_prune': '0',
     'gbm_request_blame': '0',
+    'gbm_request_commit_file_counts': '0',
     'gbm_request_commit_meta': '0',
     'gbm_request_commit_file_diff': '0',
     'gbm_request_commit_file_full_diff': '0',

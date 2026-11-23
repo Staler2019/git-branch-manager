@@ -197,12 +197,12 @@ TEST_F(CommitMetaApiTest, RequestCommitFileCountsCountsEachCommitOnce) {
         << payload;
 }
 
-TEST_F(CommitMetaApiTest, UnknownOidIsOmittedFromTheFileCountsReply) {
-    // Absent, not zero -- the caller caches these, and caching a zero for a
+TEST_F(CommitMetaApiTest, AnUnknownOidFailsTheFileCountsBatchAndTheReplyNamesItsOids) {
+    // Never a zero -- the caller caches counts, and caching a zero for a
     // commit git never answered for would show "0 files" until restart.
     const std::string missing(40, 'e');
     const char* oids[] = {headOid_.c_str(), missing.c_str()};
-    gbm_request_commit_file_counts(session_, oids, 2);
+    EXPECT_EQ(gbm_request_commit_file_counts(session_, oids, 2), 1);
 
     ASSERT_TRUE(log_.waitFor([](const auto& events) {
         for (const auto& [type, payload] : events) {
@@ -211,13 +211,23 @@ TEST_F(CommitMetaApiTest, UnknownOidIsOmittedFromTheFileCountsReply) {
         return false;
     }));
 
+    // git refuses the whole invocation for an unknown rev, so the batch
+    // fails as one: the reply carries the error and every oid it was for, so
+    // Dart logs it once and stops re-asking for those rows until the sweep.
     const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_COUNTS_READY);
-    EXPECT_EQ(payload.find(missing), std::string::npos) << payload;
-    // And the whole batch is not failed by the one bad oid: an empty reply
-    // here would mean a single stale oid blanks the column for the viewport.
-    // (git refuses the whole invocation for an unknown rev, so this asserts
-    // the reply arrives -- what it contains is git's call, not ours.)
-    EXPECT_FALSE(payload.empty());
+    EXPECT_EQ(payload.rfind("{\"error\":{", 0), 0u) << payload;
+    EXPECT_NE(payload.find(",\"oids\":[\"" + headOid_ + "\",\"" + missing + "\"]}"),
+              std::string::npos)
+        << payload;
+    EXPECT_EQ(payload.find("fileCount"), std::string::npos) << payload;
+    EXPECT_TRUE(log_.waitFor(
+                    [](const auto& events) {
+                        for (const auto& [type, unused] : events) {
+                            if (type == GBM_EVENT_ERROR_OCCURRED) return true;
+                        }
+                        return false;
+                    },
+                    std::chrono::milliseconds(200)) == false);
 }
 
 }  // namespace

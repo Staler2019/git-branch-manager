@@ -1135,16 +1135,29 @@ TEST_F(ReadFailureApiTest, CommitMetaThatCannotBeHandedToPostReadReturnsZeroAndN
     EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_META_READY), 0u);
 }
 
-TEST_F(ReadFailureApiTest, CommitFileCountsThatThrowRepliesWithAnEmptyBatch) {
+TEST_F(ReadFailureApiTest, CommitFileCountsThatThrowRepliesWithTheErrorAndItsOids) {
     gbm_test_fail_read("Session::requestCommitFileCounts");
     const std::string head = headOid();
     const char* oids[] = {head.c_str()};
-    gbm_request_commit_file_counts(session_, oids, 1);
+    EXPECT_EQ(gbm_request_commit_file_counts(session_, oids, 1), 1);
 
     ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILE_COUNTS_READY));
     const Events events = log_.snapshot();
-    EXPECT_EQ(*firstOf(events, GBM_EVENT_COMMIT_FILE_COUNTS_READY), "[]");
+    const std::string payload = *firstOf(events, GBM_EVENT_COMMIT_FILE_COUNTS_READY);
+    EXPECT_EQ(payload.rfind("{\"error\":{", 0), 0u) << payload;
+    EXPECT_TRUE(contains(payload, ",\"oids\":[\"" + head + "\"]}")) << payload;
     EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, CommitFileCountsThatCannotBeHandedToPostReadReturnZeroAndNeverReply) {
+    gbm_test_fail_read("pre:Session::requestCommitFileCounts");
+    const std::string head = headOid();
+    const char* oids[] = {head.c_str()};
+    EXPECT_EQ(gbm_request_commit_file_counts(session_, oids, 1), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_FILE_COUNTS_READY), 0u);
 }
 
 TEST_F(ReadFailureApiTest, CommitFilesThatThrowRepliesUnderItsOidWithAnError) {

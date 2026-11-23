@@ -816,12 +816,12 @@ typedef RequestCommitMetaDart = int Function(
   int oidCount,
 );
 
-typedef _RequestCommitFileCountsNative = Void Function(
+typedef _RequestCommitFileCountsNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   Int32 oidCount,
 );
-typedef RequestCommitFileCountsDart = void Function(
+typedef RequestCommitFileCountsDart = int Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   int oidCount,

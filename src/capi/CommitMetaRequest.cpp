@@ -30,10 +30,12 @@ GBM_API int32_t gbm_request_commit_meta(GbmSessionHandle session,
     return 0;
 }
 
-GBM_API void gbm_request_commit_file_counts(GbmSessionHandle session,
-                                            const char* const* oids,
-                                            int32_t oidCount) try {
+GBM_API int32_t gbm_request_commit_file_counts(GbmSessionHandle session,
+                                               const char* const* oids,
+                                               int32_t oidCount) try {
     toSession(session)->requestCommitFileCounts(toOidVector(oids, oidCount));
+    return 1;
 } catch (...) {
-    reportCurrentException(__func__);
+    reportNativeException(__func__);
+    return 0;
 }

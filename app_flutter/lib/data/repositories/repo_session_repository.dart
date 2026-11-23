@@ -1917,7 +1917,19 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         }
       case GbmEventType.commitFileCountsReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
+        if (payload is Map<String, dynamic>) {
+          // A failed batch: logged once, nothing drawn (「只寫 log，不加
+          // banner」), and its oids are not asked for again until the sweep.
+          final Object? error = payload['error'];
+          if (error is Map<String, dynamic>) {
+            _logReadFailure(GitError.fromJson(error));
+          }
+          _commitFileCountsFailed.addAll(<String>[
+            for (final Object? oid
+                in payload['oids'] as List<dynamic>? ?? const <dynamic>[])
+              if (oid is String && oid.isNotEmpty) oid,
+          ]);
+        } else if (payload is List<dynamic>) {
           final Map<String, int> counts = <String, int>{};
           for (final Object? entry in payload) {
             if (entry is! Map<String, dynamic>) continue;
@@ -3276,6 +3288,7 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     state = state.copyWith(
       refreshTimings: RefreshTimings(focusAt: DateTime.now()),
     );
+    _commitFileCountsFailed.clear();
     // The two synchronous ones go first: they publish through copyWith
     // rather than waiting on an event, so the conflict badge corrects on
     // this very frame instead of after ten git subprocesses return.
@@ -5009,12 +5022,30 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// against already-cached oids first.
   void requestCommitFileCounts(List<String> oids) {
     if (_session == nullptr || oids.isEmpty) return;
-    _withNativeStringArray(
+    final int queued = _withNativeStringArray(
       oids,
       (array, count) =>
           _bindings.requestCommitFileCounts(_session, array, count),
     );
+    // Nothing queued, no reply coming: remembered as failed like a failed
+    // reply, unlogged since the native channel logged it -- or History's next
+    // scroll tick would call the export, and log, again.
+    if (queued == 0) _commitFileCountsFailed.addAll(oids);
   }
+
+  /// Oids a file-count read failed for, by reply or by an export that queued
+  /// nothing. history_repository.dart's `requestCommitFileCounts` skips them:
+  /// one `git log --no-walk` answers a whole viewport, so one bad oid fails
+  /// all of it, and History re-asks on every scroll tick and rebuild -- one
+  /// failing viewport would otherwise write a log line per tick. Keyed by oid;
+  /// cleared by the F5/focus sweep ([refreshRepoStatus]), after which History's
+  /// next rebuild asks again; a missed clear leaves those rows' column blank
+  /// until the next sweep. A field, not [RepoSessionState]: nothing draws it.
+  final Set<String> _commitFileCountsFailed = <String>{};
+
+  /// See [_commitFileCountsFailed].
+  Set<String> get commitFileCountsFailed =>
+      Set<String>.unmodifiable(_commitFileCountsFailed);
 
   /// Async: fires GBM_EVENT_COMMIT_FILES_READY into
   /// [RepoSessionState.lastCommitFiles], which goes pending under [oid] at

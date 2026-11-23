@@ -77,13 +77,17 @@ void requestCommitFileCounts(
   List<String> oids,
 ) {
   final Map<String, int> cached = ref.read(commitFileCountProvider(identity));
+  final RepoSessionController session = ref.read(
+    repoSessionProvider(identity).notifier,
+  );
+  // A failed batch is not re-asked until the sweep -- see
+  // [RepoSessionController.commitFileCountsFailed].
+  final Set<String> failed = session.commitFileCountsFailed;
   final List<String> missing = oids
-      .where((oid) => !cached.containsKey(oid))
+      .where((oid) => !cached.containsKey(oid) && !failed.contains(oid))
       .toList(growable: false);
   if (missing.isEmpty) return;
-  ref
-      .read(repoSessionProvider(identity).notifier)
-      .requestCommitFileCounts(missing);
+  session.requestCommitFileCounts(missing);
 }
 
 /// [RepoSessionState.lastCommitFiles] while it is for the selected commit;

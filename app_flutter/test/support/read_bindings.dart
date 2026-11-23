@@ -56,6 +56,7 @@ class ReadBindings extends FakeGbmBindings {
       <Map<String, Object?>>[];
   final List<String> reflogRequests = <String>[];
   final List<List<String>> commitMetaRequests = <List<String>>[];
+  final List<List<String>> commitFileCountsRequests = <List<String>>[];
   final List<String> rebasePlanRequests = <String>[];
   final List<Map<String, Object?>> compareRefsRequests =
       <Map<String, Object?>>[];
@@ -384,6 +385,18 @@ class ReadBindings extends FakeGbmBindings {
           for (int i = 0; i < oidCount; i++) oids[i].toDartString(),
         ]);
         if (answer == 0) _stage(nativeErrorJson('gbm_request_commit_meta'));
+        return answer;
+      };
+
+  @override
+  RequestCommitFileCountsDart get requestCommitFileCounts =>
+      (Pointer<Void> session, Pointer<Pointer<Utf8>> oids, int oidCount) {
+        commitFileCountsRequests.add(<String>[
+          for (int i = 0; i < oidCount; i++) oids[i].toDartString(),
+        ]);
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_commit_file_counts'));
+        }
         return answer;
       };
 

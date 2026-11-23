@@ -2126,13 +2126,30 @@ void Session::requestCommitMeta(const std::vector<std::string>& oids) {
         });
 }
 
+namespace {
+
+// A failed file-count batch: the error and every oid it was for. One
+// `git log --no-walk` answers the whole batch, so one bad oid fails all of
+// them, and the reader needs the oids to stop asking for them again.
+std::string commitFileCountsFailure(const std::vector<std::string>& oids, const GitError& error) {
+    std::string payload = "{\"error\":" + toJson(error) + ",\"oids\":[";
+    for (std::size_t i = 0; i < oids.size(); ++i) {
+        if (i != 0) payload += ',';
+        jsonAppendEscaped(payload, oids[i]);
+    }
+    payload += "]}";
+    return payload;
+}
+
+}  // namespace
+
 void Session::requestCommitFileCounts(std::vector<std::string> oids) {
     // postFront, like requestCommitMeta(): both answer the same viewport, and
     // a fast scroll should not leave the newest request behind a stale one.
     postRead(
         ReadLane::Front,
         "Session::requestCommitFileCounts",
-        [this, oids = std::move(oids)]() {
+        [this, oids]() {
             std::vector<ObjectId> parsed;
             parsed.reserve(oids.size());
             for (const std::string& oid : oids) {
@@ -2144,10 +2161,10 @@ void Session::requestCommitFileCounts(std::vector<std::string> oids) {
                 // Deliberately not an error event. This backs a column that is off
                 // by default and shows a number; failing the whole session's error
                 // channel because one viewport could not be counted would be
-                // louder than the feature is important. The caller sees the
-                // absence instead, which is the same thing it must already handle
-                // for an individual unanswerable oid.
-                callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, "[]");
+                // louder than the feature is important. The reply carries the
+                // error for the log instead (read-failure-states-spec.html §2c).
+                callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY,
+                                commitFileCountsFailure(oids, result.error()));
                 return;
             }
             std::string payload = "[";
@@ -2166,8 +2183,11 @@ void Session::requestCommitFileCounts(std::vector<std::string> oids) {
             payload += ']';
             callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, payload);
         },
-        // The same deliberate no-error shape as a failed count above.
-        [this](const GitError&) { callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, "[]"); });
+        // The same deliberate no-error-event shape as a failed count above.
+        [this, oids](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY,
+                            commitFileCountsFailure(oids, error));
+        });
 }
 
 void Session::requestCommitFiles(std::string oid) {

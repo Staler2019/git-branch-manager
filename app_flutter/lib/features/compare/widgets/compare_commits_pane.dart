@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/models/commit_meta.dart';
+import '../../../data/models/commit_meta_lookup.dart';
 import '../../../data/repositories/history_repository.dart';
 import '../../../data/repositories/repo_identity.dart';
+import '../../../data/repositories/repo_session_repository.dart';
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/tokens.dart';
 import '../../../widgets/gbm_row.dart';
@@ -17,8 +18,13 @@ import '../../../widgets/gbm_row.dart';
 /// [commitMetaProvider], the cache History fills, so a refresh re-reads one
 /// source (user ruling: 「commit 看能不能跟 history 資料共用」). The rows the
 /// lazy list builds are collected while it builds them and asked for after
-/// the frame, through [requestCommitMeta], which skips oids already cached --
-/// so a 1,500-commit range asks for a screenful, not for 1,500.
+/// the frame, through [requestCommitMeta], which skips oids already cached,
+/// answered or in flight -- so a 1,500-commit range asks for a screenful, not
+/// for 1,500, and a row whose answer left the cache is asked for again.
+///
+/// A row whose read failed or whose commit git no longer has says so in its
+/// subject cell (read-failure-states-spec.html §2e E1): no Open log in the
+/// row and no banner over the pane -- the failure is in the log already.
 ///
 /// Rows hover but select nothing: files and diff are not filtered by commit
 /// (user ruling 「(a)」), and there is no lane dot (「(ii)」).
@@ -46,15 +52,12 @@ class CompareCommitsPane extends ConsumerStatefulWidget {
 
 class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
   /// Oids built since the last flush, asked for in one batch after the frame.
+  /// What was asked for already is the controller's to remember
+  /// ([RepoSessionController.commitMetaInFlight]), not this pane's.
   final Set<String> _built = <String>{};
-
-  /// Oids already asked for, so a row rebuilt by scrolling back is not asked
-  /// for twice while its reply is still on the way.
-  final Set<String> _asked = <String>{};
   bool _flushScheduled = false;
 
   void _noteBuilt(String oid) {
-    if (_asked.contains(oid)) return;
     _built.add(oid);
     if (_flushScheduled) return;
     _flushScheduled = true;
@@ -69,15 +72,21 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
     if (!mounted || _built.isEmpty) return;
     final List<String> oids = _built.toList(growable: false);
     _built.clear();
-    _asked.addAll(oids);
     requestCommitMeta(ref, widget.identity, oids);
   }
 
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
-    final Map<String, CommitMeta> meta = ref.watch(
-      commitMetaProvider(widget.identity),
+    // The three answers together; [commitMetaLookup] reads them.
+    ref.watch(
+      repoSessionProvider(widget.identity).select(
+        (RepoSessionState s) =>
+            (s.commitMetaCache, s.commitMetaNotFound, s.commitMetaErrors),
+      ),
+    );
+    final RepoSessionState session = ref.read(
+      repoSessionProvider(widget.identity),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,8 +124,23 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
             itemCount: widget.oids?.length ?? 0,
             itemBuilder: (BuildContext context, int index) {
               final String oid = widget.oids![index];
-              final CommitMeta? commit = meta[oid];
-              if (commit == null) _noteBuilt(oid);
+              final CommitMetaLookup lookup = commitMetaLookup(session, oid);
+              if (lookup is CommitMetaPending) _noteBuilt(oid);
+              final (String subject, Color subjectColor) = switch (lookup) {
+                CommitMetaAvailable(:final meta) => (
+                  meta.subject,
+                  colors.textPrimary,
+                ),
+                CommitMetaReadFailed(:final error) => (
+                  commitMetaFailureSentence(error),
+                  colors.diffDelText,
+                ),
+                CommitMetaNotInOdb() => (
+                  kCommitNotInOdbSentence,
+                  colors.textTertiary,
+                ),
+                CommitMetaPending() => ('', colors.textPrimary),
+              };
               return GbmRow(
                 key: ValueKey<String>(oid),
                 height: GbmSpacing.rowHeightCompact,
@@ -127,12 +151,12 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
                   children: <Widget>[
                     Expanded(
                       child: Text(
-                        commit?.subject ?? '',
+                        subject,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: GbmTypography.textXs,
-                          color: colors.textPrimary,
+                          color: subjectColor,
                         ),
                       ),
                     ),

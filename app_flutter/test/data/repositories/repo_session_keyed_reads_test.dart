@@ -2090,4 +2090,40 @@ void main() {
       expect(c.state.commitMetaErrors, isEmpty);
     });
   });
+
+  group('commit meta in flight', () {
+    test('a reply takes every oid it names out of flight', () {
+      c.noteCommitMetaAsked(<String>['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40]);
+      c.debugHandleEvent(
+        _metaReply(
+          found: <String>['a' * 40],
+          notFound: <String>['b' * 40],
+          failed: <String, String>{'c' * 40: 'broken pipe'},
+        ),
+      );
+
+      expect(c.commitMetaInFlight, <String>{'d' * 40});
+    });
+
+    test('an export that queued nothing takes its oids out of flight', () {
+      bindings.answer = 0;
+      c.noteCommitMetaAsked(<String>['a' * 40]);
+
+      c.requestCommitMeta(<String>['a' * 40]);
+
+      expect(c.commitMetaInFlight, isEmpty);
+    });
+
+    // A user action asks the controller directly: re-selecting a failed row
+    // asks again (「不自動重讀」 is about the automatic path only).
+    test('a direct request for a failed oid is sent', () {
+      c.debugHandleEvent(
+        _metaReply(failed: <String, String>{'c' * 40: 'broken pipe'}),
+      );
+
+      c.requestCommitMeta(<String>['c' * 40]);
+
+      expect(bindings.commitMetaRequests.last, <String>['c' * 40]);
+    });
+  });
 }

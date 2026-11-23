@@ -35,7 +35,9 @@ final ProviderFamily<Map<String, CommitMeta>, RepoIdentity> commitMetaProvider =
     });
 
 /// Requests metadata for whichever of `oids` are not already in
-/// [commitMetaProvider] -- e.g. a commit list's newly-visible viewport rows.
+/// [commitMetaProvider], answered as not found or failed, or in flight --
+/// e.g. a commit list's newly-visible viewport rows. A failed or missing oid
+/// is asked again only after the F5/focus sweep clears it.
 /// Skipping already-cached oids here, not just relying on the cache to be
 /// merged rather than replaced on the way back, is what keeps a fast scroll
 /// from re-requesting the same handful of rows on every frame the viewport
@@ -45,12 +47,25 @@ void requestCommitMeta(
   RepoIdentity identity,
   List<String> oids,
 ) {
-  final Map<String, CommitMeta> cached = ref.read(commitMetaProvider(identity));
+  final RepoSessionState state = ref.read(repoSessionProvider(identity));
+  final RepoSessionController session = ref.read(
+    repoSessionProvider(identity).notifier,
+  );
+  // Answered, failed (「不自動重讀」) or already on the way: not asked again.
+  final Set<String> inFlight = session.commitMetaInFlight;
   final List<String> missing = oids
-      .where((oid) => !cached.containsKey(oid))
+      .where(
+        (oid) =>
+            !state.commitMetaCache.containsKey(oid) &&
+            !state.commitMetaNotFound.contains(oid) &&
+            !state.commitMetaErrors.containsKey(oid) &&
+            !inFlight.contains(oid),
+      )
       .toList(growable: false);
   if (missing.isEmpty) return;
-  ref.read(repoSessionProvider(identity).notifier).requestCommitMeta(missing);
+  session
+    ..noteCommitMetaAsked(missing)
+    ..requestCommitMeta(missing);
 }
 
 /// How many files each commit changed, keyed by oid -- see

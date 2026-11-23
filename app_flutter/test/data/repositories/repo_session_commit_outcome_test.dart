@@ -173,4 +173,64 @@ void main() {
       );
     });
   });
+
+  // 「不自動重讀，F5／回到視窗時清掉再問（建議）」: the sweep itself asks
+  // again for what it clears, so a reader that asks only on a user action
+  // (the P19 panels, Restore File, Amend) is not left pending for good.
+  group('the sweep and failed meta', () {
+    GbmEvent outcome({
+      List<String> notFound = const <String>[],
+      List<String> failed = const <String>[],
+    }) => GbmEvent(
+      GbmEventType.commitMetaReady,
+      utf8.encode(
+        jsonEncode(<String, dynamic>{
+          'commits': <dynamic>[],
+          'notFound': notFound,
+          'failed': <dynamic>[
+            for (final String oid in failed)
+              <String, dynamic>{
+                'oid': oid,
+                'error': <String, dynamic>{
+                  'code': 3,
+                  'codeName': 'Io',
+                  'message': 'broken pipe',
+                  'detail': '',
+                  'argv': <String>[],
+                  'exitCode': -1,
+                },
+              },
+          ],
+        }),
+      ),
+    );
+
+    List<List<String>> metaRequests(
+      FakeRepoSessionController c,
+    ) => <List<String>>[
+      for (final FakeCommand cmd in c.commandLog)
+        if (cmd.name == 'requestCommitMeta') cmd.args['oids']! as List<String>,
+    ];
+
+    test('clears failed and missing oids and asks for exactly those once', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(
+        outcome(notFound: <String>['b' * 40], failed: <String>['c' * 40]),
+      );
+
+      c.refreshRepoStatus();
+
+      expect(c.state.commitMetaNotFound, isEmpty);
+      expect(c.state.commitMetaErrors, isEmpty);
+      expect(metaRequests(c), hasLength(1));
+      expect(metaRequests(c).single.toSet(), <String>{'b' * 40, 'c' * 40});
+      expect(c.commitMetaInFlight, containsAll(<String>['b' * 40, 'c' * 40]));
+    });
+
+    test('asks for nothing when nothing failed', () {
+      final FakeRepoSessionController c = _controller();
+      c.refreshRepoStatus();
+      expect(metaRequests(c), isEmpty);
+    });
+  });
 }

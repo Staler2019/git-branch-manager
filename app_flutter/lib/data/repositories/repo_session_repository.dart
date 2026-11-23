@@ -1897,16 +1897,21 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
             final Map<String, GitError> failed = _commitMetaFailures(
               payload['failed'] as List<dynamic>? ?? const <dynamic>[],
             );
+            final List<CommitMeta> found = CommitMeta.listFromJson(
+              payload['commits'] as List<dynamic>? ?? const <dynamic>[],
+            );
+            final List<String> notFound = <String>[
+              for (final Object? oid
+                  in payload['notFound'] as List<dynamic>? ?? const <dynamic>[])
+                if (oid is String && oid.isNotEmpty) oid,
+            ];
+            _commitMetaInFlight
+              ..removeAll(<String>[for (final CommitMeta m in found) m.oid])
+              ..removeAll(notFound)
+              ..removeAll(failed.keys);
             merged = state.withCommitMetaOutcome(
-              found: CommitMeta.listFromJson(
-                payload['commits'] as List<dynamic>? ?? const <dynamic>[],
-              ),
-              notFound: <String>[
-                for (final Object? oid
-                    in payload['notFound'] as List<dynamic>? ??
-                        const <dynamic>[])
-                  if (oid is String && oid.isNotEmpty) oid,
-              ],
+              found: found,
+              notFound: notFound,
               failed: failed,
             );
           }
@@ -3289,6 +3294,21 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       refreshTimings: RefreshTimings(focusAt: DateTime.now()),
     );
     _commitFileCountsFailed.clear();
+    // 「不自動重讀，F5／回到視窗時清掉再問（建議）」: clear what failed or
+    // was missing and ask for exactly that again, here -- most readers ask
+    // only on a user action, and would otherwise sit at pending for good.
+    final List<String> retry = <String>[
+      ...state.commitMetaNotFound,
+      ...state.commitMetaErrors.keys,
+    ];
+    if (retry.isNotEmpty) {
+      state = state.copyWith(
+        commitMetaNotFound: const <String>{},
+        commitMetaErrors: const <String, GitError>{},
+      );
+      noteCommitMetaAsked(retry);
+      requestCommitMeta(retry);
+    }
     // The two synchronous ones go first: they publish through copyWith
     // rather than waiting on an event, so the conflict badge corrects on
     // this very frame instead of after ten git subprocesses return.
@@ -4952,6 +4972,25 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
 
   int _commitMetaRequestSeq = 0;
 
+  /// Oids the viewport path (history_repository.dart's `requestCommitMeta`)
+  /// has asked for and no reply has named yet; that helper skips them, which
+  /// is what stops a row rebuilt by scrolling back from being asked for twice
+  /// (S3a P3: CompareCommitsPane used to keep its own set, which never forgot
+  /// an oid). Filled by [noteCommitMetaAsked], not by [requestCommitMeta],
+  /// so a test fake that overrides [requestCommitMeta] still has it. Emptied
+  /// by each reply for the oids it names, and by an export that queued
+  /// nothing. Never stranded while the session lives: a queued read always
+  /// replies, and the native side cancels reads only when the session closes.
+  final Set<String> _commitMetaInFlight = <String>{};
+
+  /// See [_commitMetaInFlight].
+  Set<String> get commitMetaInFlight =>
+      Set<String>.unmodifiable(_commitMetaInFlight);
+
+  /// Records [oids] as asked for; see [_commitMetaInFlight].
+  void noteCommitMetaAsked(Iterable<String> oids) =>
+      _commitMetaInFlight.addAll(oids);
+
   /// A meta reply's `failed` list, oid to error. Failures with the same code
   /// and message share one [GitError] object and one log line: a broken
   /// cat-file fails a whole viewport at once, and sixty identical lines would
@@ -5006,6 +5045,7 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     // would -- every oid failed, under the staged error the native channel
     // has already logged -- and count it, or a waiter comparing
     // commitMetaReplySeq with commitMetaRequestSeq waits for good.
+    _commitMetaInFlight.removeAll(oids);
     final GitError error = _stagedNativeError();
     state = state
         .withCommitMetaOutcome(

@@ -10,6 +10,7 @@
 // stack, which is what this file adds.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
@@ -60,11 +61,10 @@ void main() {
       );
       final RepoSessionState state = RepoSessionState(
         isOpen: true,
-        commitFiles: <ChangedFile>[
-          _file('a.dart'),
-          _file('b/c.dart'),
-          _file('b/d.dart'),
-        ],
+        lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+          'abc123',
+          <ChangedFile>[_file('a.dart'), _file('b/c.dart'), _file('b/d.dart')],
+        ),
         // Seeded so CommitDetailPanel resolves 'abc123' immediately instead
         // of showing an indeterminate CircularProgressIndicator -- which,
         // left spinning, would make pumpWorkspace's own pumpAndSettle()

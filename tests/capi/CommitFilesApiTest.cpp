@@ -305,19 +305,40 @@ TEST_F(CommitFilesApiTest, CommitFileFullDiffOfARenameWithItsOldPathIsARename) {
         << payload;
 }
 
-TEST_F(CommitFilesApiTest, UnknownOidEmitsError) {
+// A commit git cannot read answers on its own event under its oid, with `"files":null` and the
+// error, so History's Changed files can show the failure for that commit
+// (read-failure-states-spec.html, H1) instead of the session-wide ERROR_OCCURRED.
+TEST_F(CommitFilesApiTest, AnUnknownOidRepliesUnderItsOidAndNotOnTheErrorEvent) {
     const std::string missing(40, 'e');
-    gbm_request_commit_files(session_, missing.c_str());
+    EXPECT_EQ(gbm_request_commit_files(session_, missing.c_str()), 1);
 
     ASSERT_TRUE(log_.waitFor([](const auto& events) {
         for (const auto& [type, payload] : events) {
-            if (type == GBM_EVENT_ERROR_OCCURRED) return true;
+            if (type == GBM_EVENT_COMMIT_FILES_READY) return true;
         }
         return false;
     }));
 
-    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILES_READY).empty());
-    EXPECT_FALSE(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED).empty());
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILES_READY);
+    EXPECT_NE(payload.find("\"oid\":\"" + missing + "\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"files\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED).empty());
+}
+
+TEST_F(CommitFilesApiTest, ASuccessfulCommitFilesReadCarriesANullError) {
+    gbm_request_commit_files(session_, headOid_.c_str());
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILES_READY) return true;
+        }
+        return false;
+    }));
+
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILES_READY);
+    EXPECT_NE(payload.find("\"files\":["), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
 }
 
 }  // namespace

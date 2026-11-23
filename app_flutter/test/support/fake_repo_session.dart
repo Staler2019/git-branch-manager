@@ -17,7 +17,9 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:gbm_flutter/data/models/branch_deletion_probe.dart';
 import 'package:gbm_flutter/data/ffi/gbm_bindings.dart';
+import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/git_error.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/operation_choice.dart';
 import 'package:gbm_flutter/data/models/parsed_conflict_file.dart';
 import 'package:gbm_flutter/data/repositories/recents_repository.dart';
@@ -1213,6 +1215,20 @@ class FakeRepoSessionController extends RepoSessionController {
         'threeDot': threeDot,
       }),
     );
+  }
+
+  @override
+  void ensureCommitFiles(String oid) {
+    commandLog.add(
+      FakeCommand('ensureCommitFiles', <String, Object?>{'oid': oid}),
+    );
+    // What the real one leaves behind once it has sent: the oid pending, so
+    // the panel stops asking.
+    if (state.lastCommitFiles?.key != oid) {
+      state = state.copyWith(
+        lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.pending(oid),
+      );
+    }
   }
 
   @override

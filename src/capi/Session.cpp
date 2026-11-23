@@ -279,6 +279,21 @@ std::string stashDiffPayload(int index, const ParsedDiff* diff, const GitError* 
     return payload;
 }
 
+/// COMMIT_FILES_READY's one shape, for a file list and for its failure: the oid as requested, then
+/// exactly one of `files` and `error` non-null (read-failure-states-spec.html, H1).
+std::string commitFilesPayload(const std::string& oid,
+                               const std::vector<ChangedFile>* files,
+                               const GitError* error) {
+    std::string payload = "{\"oid\":";
+    jsonAppendEscaped(payload, oid);
+    payload += ",\"files\":";
+    payload += files != nullptr ? toJson(*files) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 /// COMPARE_READY's one shape, for a result and for its failure: the refs as requested, then
 /// either the result's fields with `"error":null`, or `error` alone (read-failure-states-spec.html,
 /// C1).
@@ -2134,22 +2149,21 @@ void Session::requestCommitFiles(std::string oid) {
     postRead(
         ReadLane::Front,
         "Session::requestCommitFiles",
-        [this, oid = std::move(oid)]() {
+        [this, oid]() {
             const ObjectId commitOid = ObjectId::fromHex(oid);
             const GitResult<DiffService::ChangedFilesPtr> result =
                 diffs_->changedFiles(commitOid, DiffOptions{}, readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY,
+                                commitFilesPayload(oid, nullptr, &result.error()));
                 return;
             }
-            std::string payload = "{\"oid\":";
-            jsonAppendEscaped(payload, oid);
-            payload += ",\"files\":";
-            payload += toJson(*result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY, payload);
+            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY,
+                            commitFilesPayload(oid, result.value().get(), nullptr));
         },
-        errorReply());
+        [this, oid](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY, commitFilesPayload(oid, nullptr, &error));
+        });
 }
 
 void Session::requestCommitFileDiff(std::string oid, std::string path, std::string oldPath) {

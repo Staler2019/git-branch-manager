@@ -6,10 +6,12 @@
 using namespace gbm;
 using namespace gbm::capi;
 
-GBM_API void gbm_request_commit_files(GbmSessionHandle session, const char* oid) try {
+GBM_API int32_t gbm_request_commit_files(GbmSessionHandle session, const char* oid) try {
     toSession(session)->requestCommitFiles(oid != nullptr ? std::string(oid) : "");
+    return 1;
 } catch (...) {
-    reportCurrentException(__func__);
+    reportNativeException(__func__);
+    return 0;
 }
 
 GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,

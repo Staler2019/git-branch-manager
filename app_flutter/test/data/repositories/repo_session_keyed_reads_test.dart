@@ -10,6 +10,7 @@ import 'package:gbm_flutter/data/ffi/event_dispatcher.dart';
 import 'package:gbm_flutter/data/ffi/gbm_bindings.dart';
 import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/blame_result.dart';
+import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/file_history_entry.dart';
 import 'package:gbm_flutter/data/models/line_history_chunk.dart';
 import 'package:gbm_flutter/data/models/rebase_todo_entry.dart';
@@ -64,6 +65,19 @@ GbmEvent _blameFailed(String path, String message) =>
       'result': null,
       'error': gitErrorJson(message),
     });
+
+Map<String, dynamic> _changedFileJson(String path) => <String, dynamic>{
+  'path': path,
+  'oldPath': '',
+  'kind': 3,
+  'oldMode': '100644',
+  'newMode': '100644',
+  'oldBlob': '',
+  'newBlob': '',
+  'similarity': 0,
+  'addedLines': 1,
+  'removedLines': 1,
+};
 
 Map<String, dynamic> _historyEntry(String subject) => <String, dynamic>{
   'oid': 'a1b2c3',
@@ -1641,6 +1655,97 @@ void main() {
         'Native error in gbm_request_compare_with_working_copy_file_full_diff',
       );
       expect(_errorLines(c), before);
+    });
+  });
+
+  group('commit files (20)', () {
+    KeyedReadReply<String, List<ChangedFile>>? reply() =>
+        c.state.lastCommitFiles;
+
+    GbmEvent ok(String oid, String path) =>
+        readyEvent(GbmEventType.commitFilesReady, <String, dynamic>{
+          'oid': oid,
+          'files': <dynamic>[_changedFileJson(path)],
+          'error': null,
+        });
+
+    GbmEvent failed(String oid, String message) =>
+        readyEvent(GbmEventType.commitFilesReady, <String, dynamic>{
+          'oid': oid,
+          'files': null,
+          'error': gitErrorJson(message),
+        });
+
+    test('a request resets the reply to pending for its own oid', () {
+      c.requestCommitFiles('aaa');
+      c.debugHandleEvent(ok('aaa', 'a.dart'));
+      expect(reply()?.value?.single.path, 'a.dart');
+
+      c.requestCommitFiles('bbb');
+
+      expect(reply()?.key, 'bbb');
+      expect(reply()?.value, isNull);
+      expect(reply()?.error, isNull);
+      expect(bindings.commitFilesRequests.where((o) => o == 'bbb').length, 1);
+    });
+
+    test('a reply for an oid no longer asked for is dropped', () {
+      c.requestCommitFiles('aaa');
+      c.requestCommitFiles('bbb');
+      c.debugHandleEvent(ok('aaa', 'a.dart'));
+
+      expect(reply()?.key, 'bbb');
+      expect(reply()?.value, isNull);
+    });
+
+    test('a failure reply carries the error, logs one line and leaves '
+        'lastError alone', () {
+      c.requestCommitFiles('aaa');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(failed('aaa', 'fatal: bad object'));
+
+      expect(reply()?.key, 'aaa');
+      expect(reply()?.value, isNull);
+      expect(reply()?.error?.message, 'fatal: bad object');
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    test('an export that queued nothing fails the read without a log line', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCommitFiles('aaa');
+
+      expect(bindings.commitFilesRequests, <String>['aaa']);
+      expect(reply()?.key, 'aaa');
+      expect(
+        reply()?.error?.message,
+        'Native error in gbm_request_commit_files',
+      );
+      expect(_errorLines(c), before);
+    });
+
+    test('ensureCommitFiles sends once per oid, and again for another', () {
+      c.ensureCommitFiles('aaa');
+      c.ensureCommitFiles('aaa');
+      expect(bindings.commitFilesRequests, <String>['aaa']);
+
+      c.debugHandleEvent(ok('aaa', 'a.dart'));
+      c.ensureCommitFiles('aaa');
+      expect(bindings.commitFilesRequests, <String>['aaa']);
+
+      c.ensureCommitFiles('bbb');
+      expect(bindings.commitFilesRequests, <String>['aaa', 'bbb']);
+    });
+
+    test('ensureCommitFiles does not retry a failed oid on its own', () {
+      c.requestCommitFiles('aaa');
+      c.debugHandleEvent(failed('aaa', 'fatal: bad object'));
+
+      c.ensureCommitFiles('aaa');
+
+      expect(bindings.commitFilesRequests, <String>['aaa']);
     });
   });
 }

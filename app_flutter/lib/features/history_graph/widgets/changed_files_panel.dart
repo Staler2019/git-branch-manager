@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/models/changed_file.dart';
+import '../../../data/models/git_error.dart';
+import '../../../data/models/keyed_read_reply.dart';
 import '../../../data/repositories/app_preferences_repository.dart';
 import '../../../data/repositories/compare_tabs_repository.dart';
 import '../../../data/repositories/panel_tabs_repository.dart';
@@ -27,6 +29,8 @@ import '../../../widgets/file_list_mode_switcher.dart';
 import '../../../widgets/file_change_glyph.dart';
 import '../../../widgets/file_list_mode_toggle_button.dart';
 import '../../../widgets/gbm_badge.dart';
+import '../../../widgets/gbm_banner.dart';
+import '../../../widgets/gbm_open_log_button.dart';
 import '../../../widgets/gbm_menu.dart';
 import '../../../routing/dialog_route.dart';
 
@@ -49,6 +53,8 @@ enum _ExportPurpose {
 /// "Save this revision as…") are two-step: the export is asked for now and
 /// answered later on an FFI event, so the widget has to remember what it
 /// meant to do with each destination while that round trip is in flight.
+String _shortOid(String oid) => oid.length > 7 ? oid.substring(0, 7) : oid;
+
 class ChangedFilesPanel extends ConsumerStatefulWidget {
   const ChangedFilesPanel({super.key, required this.identity});
 
@@ -66,7 +72,7 @@ class _ChangedFilesPanelState extends ConsumerState<ChangedFilesPanel> {
   /// association to open.
   String _revisionFileName(String path, String oid) {
     final String base = path.split('/').last;
-    final String shortOid = oid.length > 7 ? oid.substring(0, 7) : oid;
+    final String shortOid = _shortOid(oid);
     final int dot = base.lastIndexOf('.');
     if (dot <= 0) return '$base-$shortOid';
     return '${base.substring(0, dot)}-$shortOid${base.substring(dot)}';
@@ -187,14 +193,39 @@ class _ChangedFilesPanelState extends ConsumerState<ChangedFilesPanel> {
       selectedCommitProvider(identity),
     );
     final FileListViewMode viewMode = ref.watch(fileListViewModeProvider);
+    final KeyedReadReply<String, List<ChangedFile>>? reply = ref.watch(
+      commitFilesReplyProvider(identity),
+    );
+    // A commit selected with no read behind it -- Blame's and Line history's
+    // "Go to commit" select without one, and a History re-mount sends none --
+    // asks here. ensureCommitFiles sends nothing once the read for this oid
+    // is out, so a rebuild cannot repeat it.
+    if (selectedCommitOid != null && reply == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref
+            .read(repoSessionProvider(identity).notifier)
+            .ensureCommitFiles(selectedCommitOid);
+      });
+    }
+    final GitError? error = reply?.error;
 
     return ChangedFilesPanelCore(
       hasSelectedCommit: selectedCommitOid != null,
-      // `commitFilesProvider` still holds the previously-selected commit's
-      // files when the uncommitted row is picked -- History deliberately does
-      // not ask the core for a diff-tree against an oid that does not exist --
-      // so this flag, not an empty list, is what suppresses them.
+      // The uncommitted row is not a commit, so no read is sent for it and
+      // this flag, not an empty list, is what draws its face.
       workingCopySelected: ref.watch(workingCopyRowSelectedProvider(identity)),
+      // Rulings 「清空，不轉圈」 and 「標題加空白」: the heading over nothing.
+      loading:
+          selectedCommitOid != null && reply?.value == null && error == null,
+      banner: selectedCommitOid == null || error == null
+          ? null
+          : GbmWarningBanner(
+              message:
+                  '無法載入 ${_shortOid(selectedCommitOid)} 的檔案清單。'
+                  '${error.message}',
+              action: const GbmOpenLogButton(),
+            ),
       files: files,
       viewMode: viewMode,
       selectedPath: selectedPath,
@@ -342,6 +373,8 @@ class ChangedFilesPanelCore extends StatelessWidget {
     this.onExportAsPatch,
     this.viewMode = FileListViewMode.list,
     this.workingCopySelected = false,
+    this.loading = false,
+    this.banner,
   });
 
   final bool hasSelectedCommit;
@@ -397,6 +430,15 @@ class ChangedFilesPanelCore extends StatelessWidget {
   /// dimension D's redundant view.
   final bool workingCopySelected;
 
+  /// The selected commit's files are on their way: the heading stands over
+  /// nothing (rulings 「清空，不轉圈」 and 「標題加空白」), never 'No files
+  /// changed', which would be a claim about a commit not yet read.
+  final bool loading;
+
+  /// The selected commit's read failed: drawn under the heading in place of
+  /// the list (read-failure-states-spec.html, H1).
+  final Widget? banner;
+
   @override
   Widget build(BuildContext context) {
     if (workingCopySelected) {
@@ -412,7 +454,8 @@ class ChangedFilesPanelCore extends StatelessWidget {
       );
     }
 
-    if (!hasSelectedCommit || files.isEmpty) {
+    final bool listed = !loading && banner == null;
+    if (!hasSelectedCommit || (listed && files.isEmpty)) {
       return Center(
         child: Text(
           'No files changed',
@@ -451,17 +494,20 @@ class ChangedFilesPanelCore extends StatelessWidget {
             ],
           ),
         ),
+        ?banner,
         Expanded(
-          child: FileListModeSwitcher<ChangedFile>(
-            mode: viewMode,
-            items: files,
-            pathOf: (ChangedFile file) => file.path,
-            leafBuilder: (
-              BuildContext context,
-              ChangedFile file,
-              String label,
-            ) => _buildFileRow(context, file, label),
-          ),
+          child: !listed
+              ? const SizedBox.shrink()
+              : FileListModeSwitcher<ChangedFile>(
+                  mode: viewMode,
+                  items: files,
+                  pathOf: (ChangedFile file) => file.path,
+                  leafBuilder: (
+                    BuildContext context,
+                    ChangedFile file,
+                    String label,
+                  ) => _buildFileRow(context, file, label),
+                ),
         ),
       ],
     );

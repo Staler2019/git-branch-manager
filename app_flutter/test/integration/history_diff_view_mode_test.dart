@@ -13,6 +13,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
@@ -111,7 +112,10 @@ void main() {
   ) async {
     final RepoSessionState state = RepoSessionState(
       isOpen: true,
-      commitFiles: <ChangedFile>[_file('a.dart')],
+      lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+        'abc123',
+        <ChangedFile>[_file('a.dart')],
+      ),
       selectedCommitFileDiff: _diff,
       // Seeded so the panel resolves its commit immediately rather than
       // showing an indeterminate CircularProgressIndicator -- left
@@ -214,7 +218,10 @@ void main() {
         identity: _identity,
         initialState: RepoSessionState(
           isOpen: true,
-          commitFiles: <ChangedFile>[renamed()],
+          lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+            'abc123',
+            <ChangedFile>[renamed()],
+          ),
           selectedCommitFileDiff: _diff,
           commitFileFullDiffs: fullDiffs,
           commitMetaCache: const <String, CommitMeta>{

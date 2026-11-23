@@ -827,11 +827,11 @@ typedef RequestCommitFileCountsDart = void Function(
   int oidCount,
 );
 
-typedef _RequestCommitFilesNative = Void Function(
+typedef _RequestCommitFilesNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
 );
-typedef RequestCommitFilesDart = void Function(
+typedef RequestCommitFilesDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
 );

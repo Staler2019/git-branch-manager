@@ -196,8 +196,9 @@ enum GbmEventType {
     /// is simply absent from the array rather than failing the whole batch
     /// -- see CommitMetaStore::read()'s doc comment.
     GBM_EVENT_COMMIT_META_READY = 26,
-    /// payload: {"oid": string, "files": ChangedFile JSON array}. Reply to
-    /// gbm_request_commit_files().
+    /// payload: {"oid": string, "files": ChangedFile JSON array, "error": null}.
+    /// Reply to gbm_request_commit_files(). On failure, "files" is null and
+    /// "error" carries the GitError JSON under the same oid.
     GBM_EVENT_COMMIT_FILES_READY = 27,
     /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON}.
     /// Reply to gbm_request_commit_file_diff().
@@ -532,9 +533,11 @@ GBM_API const uint8_t* gbm_graph_snapshot_edges(GbmSessionHandle session,
                                                 int32_t* edgeStride);
 
 /// Requests the changed-files list for a commit. Async: fires
-/// GBM_EVENT_COMMIT_FILES_READY with a ChangedFile JSON array, or
-/// GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_request_commit_files(GbmSessionHandle session, const char* oid);
+/// GBM_EVENT_COMMIT_FILES_READY with a ChangedFile JSON array, or with
+/// "files": null and "error" on failure -- never GBM_EVENT_ERROR_OCCURRED.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_commit_files(GbmSessionHandle session, const char* oid);
 
 /// Requests the full diff for a specific file in a commit. Async: fires
 /// GBM_EVENT_COMMIT_FILE_DIFF_READY with a ParsedDiff JSON payload, or

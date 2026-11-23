@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/changed_file.dart';
 import '../models/commit_meta.dart';
 import '../models/graph_snapshot.dart';
+import '../models/keyed_read_reply.dart';
 import '../models/list_selection.dart';
 import '../models/parsed_diff.dart';
 import 'repo_identity.dart';
@@ -86,12 +87,29 @@ void requestCommitFileCounts(
       .requestCommitFileCounts(missing);
 }
 
-/// Changed files in a commit, selected out of [repoSessionProvider].
+/// [RepoSessionState.lastCommitFiles] while it is for the selected commit;
+/// null while no read for that commit has been sent (another commit's
+/// reply, or none), which [ChangedFilesPanel] answers with
+/// [RepoSessionController.ensureCommitFiles].
+final ProviderFamily<KeyedReadReply<String, List<ChangedFile>>?, RepoIdentity>
+commitFilesReplyProvider =
+    Provider.family<KeyedReadReply<String, List<ChangedFile>>?, RepoIdentity>((
+      ref,
+      identity,
+    ) {
+      final String? oid = ref.watch(selectedCommitProvider(identity));
+      final KeyedReadReply<String, List<ChangedFile>>? reply = ref.watch(
+        repoSessionProvider(identity).select((state) => state.lastCommitFiles),
+      );
+      return oid != null && reply?.key == oid ? reply : null;
+    });
+
+/// The selected commit's changed files; empty until they arrive, and after a
+/// failed read (read-failure-states-spec.html, H1).
 final ProviderFamily<List<ChangedFile>, RepoIdentity> commitFilesProvider =
     Provider.family<List<ChangedFile>, RepoIdentity>((ref, identity) {
-      return ref.watch(
-        repoSessionProvider(identity).select((state) => state.commitFiles),
-      );
+      return ref.watch(commitFilesReplyProvider(identity))?.value ??
+          const <ChangedFile>[];
     });
 
 /// The selected commit's file diff, selected out of [repoSessionProvider].

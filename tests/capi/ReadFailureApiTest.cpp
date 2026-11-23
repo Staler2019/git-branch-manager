@@ -1128,6 +1128,46 @@ TEST_F(ReadFailureApiTest, CommitFileCountsThatThrowRepliesWithAnEmptyBatch) {
     EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
 }
 
+TEST_F(ReadFailureApiTest, CommitFilesThatThrowRepliesUnderItsOidWithAnError) {
+    gbm_test_fail_read("Session::requestCommitFiles");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_files(session_, head.c_str()), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILES_READY));
+    const Events events = log_.snapshot();
+    const std::string reply = *firstOf(events, GBM_EVENT_COMMIT_FILES_READY);
+    EXPECT_TRUE(contains(reply, "\"oid\":\"" + head + "\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"files\":null")) << reply;
+    EXPECT_TRUE(contains(reply, "\"codeName\":\"Unknown\"")) << reply;
+    EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, CommitFilesThatCannotBeHandedToPostReadReturnZeroAndNeverReply) {
+    gbm_test_fail_read("pre:Session::requestCommitFiles");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_files(session_, head.c_str()), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_FILES_READY), 0u);
+    const std::vector<std::string> reports = nativeErrors();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(contains(reports[0], "\"where\":\"gbm_request_commit_files\"")) << reports[0];
+}
+
+TEST_F(ReadFailureApiTest, CommitFilesThatCannotBePostedReplyWithAnErrorAndReturnOne) {
+    gbm_test_fail_read("post:Session::requestCommitFiles");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_files(session_, head.c_str()), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILES_READY));
+    std::size_t failed = 0;
+    for (const auto& [type, payload] : log_.snapshot()) {
+        if (type == GBM_EVENT_COMMIT_FILES_READY && contains(payload, "\"error\":{")) ++failed;
+    }
+    EXPECT_EQ(failed, 1u);
+}
+
 // An LFS refresh that fails says so on its own event (read-failure-states-spec.html, R class):
 // GBM_EVENT_LFS_UPDATED carries {"error"}, never GBM_EVENT_ERROR_OCCURRED. This test once
 // asserted the opposite -- that a throw answered with an empty payload, "whatever it had" -- which

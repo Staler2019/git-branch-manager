@@ -574,7 +574,7 @@ class RepoSessionState {
     this.refsCoverRequest = 0,
     this.commitFileCountCache = const <String, int>{},
     this.lastFileHistory,
-    this.commitFiles = const <ChangedFile>[],
+    this.lastCommitFiles,
     this.selectedCommitFileDiff,
     this.commitFileFullDiffs = const <String, ParsedDiff>{},
     this.lastLineHistory,
@@ -737,7 +737,10 @@ class RepoSessionState {
   /// The file history the panel last asked for, under its key: pending, its
   /// entries, or its failure (read-failure-states-spec.html).
   final KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory;
-  final List<ChangedFile> commitFiles;
+
+  /// The changed files History last asked for, under the commit's oid:
+  /// pending, its files, or its failure (read-failure-states-spec.html, H1).
+  final KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles;
   final ParsedDiff? selectedCommitFileDiff;
 
   /// History's full-file reads (GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY),
@@ -1010,7 +1013,7 @@ class RepoSessionState {
     int? refsCoverRequest,
     Map<String, int>? commitFileCountCache,
     KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory,
-    List<ChangedFile>? commitFiles,
+    KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles,
     ParsedDiff? selectedCommitFileDiff,
     Map<String, ParsedDiff>? commitFileFullDiffs,
     KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>? lastLineHistory,
@@ -1099,7 +1102,7 @@ class RepoSessionState {
       refsCoverRequest: refsCoverRequest ?? this.refsCoverRequest,
       commitFileCountCache: commitFileCountCache ?? this.commitFileCountCache,
       lastFileHistory: lastFileHistory ?? this.lastFileHistory,
-      commitFiles: commitFiles ?? this.commitFiles,
+      lastCommitFiles: lastCommitFiles ?? this.lastCommitFiles,
       selectedCommitFileDiff:
           selectedCommitFileDiff ?? this.selectedCommitFileDiff,
       commitFileFullDiffs: commitFileFullDiffs ?? this.commitFileFullDiffs,
@@ -1828,12 +1831,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.commitFilesReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final List<dynamic>? files = payload['files'] as List<dynamic>?;
-          if (files != null) {
-            state = state.copyWith(
-              commitFiles: ChangedFile.listFromJson(files),
-            );
-          }
+          final String oid = payload['oid'] as String;
+          final Object? files = payload['files'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<String, List<ChangedFile>>(
+            current: state.lastCommitFiles,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<String, List<ChangedFile>>.failed(
+                    oid,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<String, List<ChangedFile>>.succeeded(
+                    oid,
+                    ChangedFile.listFromJson(files! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<String, List<ChangedFile>> r) =>
+                state = state.copyWith(lastCommitFiles: r),
+          );
         }
       case GbmEventType.commitFileDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -4820,15 +4834,37 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }
 
   /// Async: fires GBM_EVENT_COMMIT_FILES_READY into
-  /// [RepoSessionState.commitFiles].
+  /// [RepoSessionState.lastCommitFiles], which goes pending under [oid] at
+  /// once so the previous commit's files are gone the moment the selection
+  /// moves.
   void requestCommitFiles(String oid) {
     if (_session == nullptr) return;
+    state = state.copyWith(
+      lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.pending(oid),
+    );
     final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
     try {
-      _bindings.requestCommitFiles(_session, oidPtr);
+      if (_bindings.requestCommitFiles(_session, oidPtr) == 0) {
+        state = state.copyWith(
+          lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.failed(
+            oid,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(oidPtr);
     }
+  }
+
+  /// [requestCommitFiles] unless [RepoSessionState.lastCommitFiles] is
+  /// already for [oid] -- pending, answered or failed. For a surface that
+  /// finds a commit selected without a read behind it (Blame's and Line
+  /// history's "Go to commit", a History re-mount); a failed oid is retried
+  /// only by selecting it again, never by a rebuild.
+  void ensureCommitFiles(String oid) {
+    if (state.lastCommitFiles?.key == oid) return;
+    requestCommitFiles(oid);
   }
 
   /// Async: fires GBM_EVENT_COMMIT_FILE_DIFF_READY into

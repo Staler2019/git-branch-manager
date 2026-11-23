@@ -45,6 +45,7 @@ class ReadBindings extends FakeGbmBindings {
   int answer = 1;
 
   final List<Map<String, Object?>> blameRequests = <Map<String, Object?>>[];
+  final List<String> commitFilesRequests = <String>[];
   final List<Map<String, Object?>> fileHistoryRequests =
       <Map<String, Object?>>[];
   final List<Map<String, Object?>> lineHistoryRequests =
@@ -322,6 +323,14 @@ class ReadBindings extends FakeGbmBindings {
             ),
           );
         }
+        return answer;
+      };
+
+  @override
+  RequestCommitFilesDart get requestCommitFiles =>
+      (Pointer<Void> session, Pointer<Utf8> oid) {
+        commitFilesRequests.add(oid.toDartString());
+        if (answer == 0) _stage(nativeErrorJson('gbm_request_commit_files'));
         return answer;
       };
 

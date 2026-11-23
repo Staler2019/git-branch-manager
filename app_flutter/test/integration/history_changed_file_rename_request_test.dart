@@ -6,6 +6,7 @@
 // ChangedFilesPanelCore widget test only sees the callback's path.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
@@ -48,10 +49,17 @@ ChangedFile _file(String path, {String oldPath = '', FileChangeKind? kind}) =>
 Future<PumpedWorkspace> _pump(WidgetTester tester) async {
   final RepoSessionState state = RepoSessionState(
     isOpen: true,
-    commitFiles: <ChangedFile>[
-      _file('moved.dart', oldPath: 'origin.dart', kind: FileChangeKind.renamed),
-      _file('edited.dart'),
-    ],
+    lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+      'abc123',
+      <ChangedFile>[
+        _file(
+          'moved.dart',
+          oldPath: 'origin.dart',
+          kind: FileChangeKind.renamed,
+        ),
+        _file('edited.dart'),
+      ],
+    ),
     commitMetaCache: const <String, CommitMeta>{
       'abc123': CommitMeta(
         oid: 'abc123',

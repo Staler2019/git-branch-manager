@@ -6,6 +6,8 @@ R-B（讀取失敗在畫面內一行訊息）要做 S3：Compare 與 History 明
 
 S3-dv（2026-11-22）：S3a-0 之後使用者要求「history 跟compare 要補齊 working copy 的 [2 file | unified] + Full file ，然後一樣行對齊」「應該不用卡片樣式」；History 只有 `side by side`／`unified`，Compare 只有 `DiffPage`，兩者都沒有 Full file。
 
+S3a（2026-11-23）：Compare 頁的五個讀取（22 compare refs、24 與 Working Copy 比較、23 單檔 diff、43 單檔全檔、44 與 Working Copy 比較的單檔全檔）失敗時發 `ERROR_OCCURRED`，Dart 端不知道是哪個 key 失敗，畫面一直轉圈，或把舊的全檔 diff 留著。
+
 ## Task
 
 依已核准的 S3a-0 計畫（7 個 commit，ASK 模式）讓 Compare 頁照 P12：
@@ -15,6 +17,8 @@ S3-dv（2026-11-22）：S3a-0 之後使用者要求「history 跟compare 要補�
 - 開著的分頁跟 F5／切回視窗重讀（「加進 S3a-0 (建議)」）。
 
 S3-dv（ASK 模式，「核准，ASK 模式 (建議)」）：設定「設定照你建議」——`fullFileViewEnabled` 三頁共用、`diffViewMode` History 與 Compare 共用、Working Copy 保留自己的；三種全檔讀取（commit 檔、compare 檔、ref 對 Working Copy 檔）各一個事件；兩欄切換紀錄就地更正。停止條件：5000 行 `2 file` 每幀超過 16 ms 先問。
+
+S3a（ASK 模式，「核准，ASK 模式（建議）」）：照 `read-failure-states-spec.html` §2b，22／24 用 C1（結果區頂端一則 banner），23 用 C2（diff 那一格頂端）。43／44 使用者裁定「C2 banner，片段照留（建議）」；沒有結果時的標題裁定「沒結果時只寫 COMMITS（建議）」。
 
 ## Action
 
@@ -38,6 +42,13 @@ S3-dv，十三個 commit：
 8. 接線稽核發現 `SideBySideDiffView` 不讀 `truncated`（History 的 2 file 既有，Compare 改用窗格後也碰得到）：`1ed80665`。Mutation 1/1。
 9. verifier REFUTED（F1，P2）：History 是不保留的 route、選取卻留在 provider，在 WC 開 Full file 再回 History 不會讀全檔。`fc1dcb42` 掛上時 post-frame 檢查一次。Mutation 4/4。A1：我在 matrix 寫的「`DiffPage` was not touched」不實，`a363f5e4` 就地更正。
 
+S3a：
+1. `ff9a02c4`（22）、`2b74adbd`（24）、`df48eddd`（23＋43，兩者共用 `emitCompareFileDiff` 與同一個 FFI typedef，所以同一個 commit）、`e668362a`（44，改用自己的 Int32 typedef，不再借 `RequestCommitFileDiffDart`）：失敗回在自己的 READY 事件上，帶請求的 key 與 `error`；`postRead` 的 onFailure 用同一個 payload 函式（[CPP-read-throw-still-replies]）；五個 export 改回傳 `int32_t`。Dart 端各一個 per-key error map，請求與成功時清掉，失敗時寫入並記一行 log，不寫 `lastError`；43／44 失敗時一併丟掉該 key 的舊全檔 diff，免得 banner 下畫出舊的完整檔案（plan R2）。Mutation Dart 11/11、7/7、15/15、7/7，C++ 4/4、4/4、6/6、4/4。
+2. 格式：commit 1、2 送出時沒過 clang-format 22。Python 寫檔繞過了 `.claude/hooks/format-cpp.sh`。使用者裁定「改寫這兩個本地 commit（建議）」，用 `git rebase --exec` 重排，`git diff -w` 確認只有換行。commit 4 時我又對 `tests/` 跑了 `-i`，順手重排了 28 行既有程式碼；CI 只檢查 `src/`（`cq.yml` 的 `check-path: 'src'`），送出前以 HEAD 版本重建，只留新增的測試。
+3. 計畫寫文案要進設計稿「§6」，但 Inferred 清單是 §5；`5928a1ff` 寫進 §5，計畫就地更正。
+4. spec-auditor 25 值：13 符合、5 不符、6 已宣告推斷、1 裁定。C1 的 Files 格借用空清單而畫出 No changes（我的 commit 1 引入）：`16f0121f` 只畫標題。C1 的 diff 格是否照 mock 畫「Diff — 唯讀」：裁定「留白（建議）」。Compare 成功時 FILES 沒有計數（P12 既有）：裁定「這個 PR 一起修（建議）」，`30f7146e`，11px／w600 記為既有差異。Mutation 1/1、3/3（其中一個是 ref↔ref 與 WC 兩段完全相同的標題，腳本做不到唯一錨點，改成手動改第 4 處、從 scratchpad 備份還原）。
+5. wiring-auditor：`ReadBindings.compareFileFullDiffRequests` 只寫不讀，`2f989606` 改由測試斷言請求參數，Mutation 1/1。verifier P3：event 43 的 header 註解沒寫 `error`，`2775b41f`。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -55,3 +66,11 @@ S3-dv：
 - verifier：首輪 REFUTED（F1），修正後複驗 CONFIRMED，含原 probe `fullReads=1`。
 - 照現狀、未修：全檔 diff 本身被 2 MB 上限拒絕時窗格退回片段且按鈕仍按下，與 WC 相同（接線稽核與 verifier A2）；讀取在途中時重新掛上會再送一次同樣的讀取（verifier P4）。
 - 沒有新規則：[FLU-listen-misses-the-current-value] 已涵蓋 F1 的形狀。
+
+S3a：
+- `flutter test` +4859 ~19、analyze 0、format 乾淨；ctest 1216/1216；`src/` clang-format 22 警告 0；兩個檢查腳本通過。
+- verifier CONFIRMED（自行重跑 ctest 與 data／compare／diff 三層 flutter test）。
+- 裝置層：`context_menu_flows_test.dart` 5/5。`perf/readonly_full_file_perf_test.dart`（profile）5000 行 2 file 捲動最差一幀 23.7／24.3／35.6 ms，高於 S3-dv 記的 16–18 ms；同一台機器在 worktree 量 S3a 之前的 `5f48ccd6`：24.3／24.0／25.8 ms，p90（12.4–13.3）與開啟 build（107–110 ms）兩邊一致。不是這輪造成的；最差一幀本身雜訊大，S3-dv 的數字是另一天量的。
+- 沒測到：24 的 diff 與 rev-list 失敗分支、44 的 diff 失敗分支，和 ref 解析失敗共用同一個 `fail` lambda，但測試裡做不出真實的失敗。
+- 延到 S3c（使用者裁定）：Open log 跳到「最新一筆 error」而不是 banner 自己那一筆（設計稿 §5 的裁定，S0 實作計畫沒定義對應方式）：「併入 S3c 修（建議）」；banner 文字會折行，設計稿推斷是一行加 …：「併入 S3c，改成一行（建議）」。
+- 沒有新規則。clang-format 這次的教訓（Python 寫 C++ 會繞過格式 hook）已有 `cq.yml` 的 CI 擋著。

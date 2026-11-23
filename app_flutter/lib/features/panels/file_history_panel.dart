@@ -258,7 +258,12 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
           noun: 'commit',
         ),
       ),
-      list: visible.isEmpty
+      // A failed read leaves the column blank: 'No commits touched this
+      // file' would be a claim about a history never read (ruling 「這輪一起
+      // 修，失敗時留白」); the banner says what happened.
+      list: error != null
+          ? const SizedBox.shrink()
+          : visible.isEmpty
           ? PanelEmptyList(
               message: entries.isEmpty
                   ? 'No commits touched this file'

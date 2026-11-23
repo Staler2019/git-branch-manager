@@ -12,6 +12,7 @@ import 'package:gbm_flutter/data/models/read_keys.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/file_history_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 
@@ -99,6 +100,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('tidy the header'), findsNothing);
+    // The list column says nothing: 'No commits touched this file' would be a
+    // claim about a history that was never read (ruling 「這輪一起修，失敗時
+    // 留白」).
+    expect(find.text('No commits touched this file'), findsNothing);
+    expect(find.byType(PanelEmptyList), findsNothing);
   });
 
   // (k) The panel asked for lib/other.dart; a reply for lib/main.dart is

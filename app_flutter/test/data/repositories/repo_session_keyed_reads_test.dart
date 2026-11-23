@@ -1871,6 +1871,15 @@ void main() {
 
       c.requestCommitFileFullDiff('abc', 'a.dart', oldPath: '');
       expect(c.state.commitFileFullDiffErrors.containsKey(a), isFalse);
+      expect(
+        bindings.commitFileFullDiffRequests,
+        everyElement(<String, Object?>{
+          'oid': 'abc',
+          'path': 'a.dart',
+          'oldPath': '',
+        }),
+      );
+      expect(bindings.commitFileFullDiffRequests, hasLength(2));
     });
 
     test('a full-diff success clears its error; an export 0 sets it without '

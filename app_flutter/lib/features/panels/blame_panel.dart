@@ -258,7 +258,12 @@ class _BlamePanelState extends ConsumerState<BlamePanel> {
           noun: 'line',
         ),
       ),
-      list: lines.isEmpty
+      // A failure with nothing to list leaves the column blank: an empty-list
+      // sentence would claim what the failed read never established
+      // (read-failure-states-spec.html §2d).
+      list: error != null && lines.isEmpty
+          ? const SizedBox.shrink()
+          : lines.isEmpty
           ? const PanelEmptyList(message: 'No blame information')
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

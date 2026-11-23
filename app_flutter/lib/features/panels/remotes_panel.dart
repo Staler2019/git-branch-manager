@@ -188,7 +188,12 @@ class _RemotesPanelState extends ConsumerState<RemotesPanel> {
       statusBar: PanelStatusBarText(
         text: _statusLine(total: remotes.length, shown: visible.length),
       ),
-      list: visible.isEmpty
+      // A failure with nothing to list leaves the column blank: an empty-list
+      // sentence would claim what the failed read never established
+      // (read-failure-states-spec.html §2d).
+      list: listError != null && remotes.isEmpty
+          ? const SizedBox.shrink()
+          : visible.isEmpty
           ? PanelEmptyList(
               message: remotes.isEmpty
                   ? 'No remotes configured'

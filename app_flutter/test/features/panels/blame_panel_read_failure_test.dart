@@ -13,6 +13,7 @@ import 'package:gbm_flutter/data/models/read_keys.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/blame_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -147,8 +148,11 @@ void main() {
       ),
       isTrue,
     );
+    // Nothing to list under a failure: the list column is blank, not an
+    // empty-list sentence (read-failure-states-spec.html §2d).
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(find.text('No blame information'), findsNothing);
     expect(find.text('import bar;'), findsNothing);
-    expect(find.text('No blame information'), findsOneWidget);
   });
 
   // (k) The panel asked for lib/other.dart; a reply for lib/main.dart is

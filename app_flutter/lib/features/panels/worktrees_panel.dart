@@ -378,7 +378,12 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
           gone: goneCount,
         ),
       ),
-      list: visible.isEmpty
+      // A failure with nothing to list leaves the column blank: an empty-list
+      // sentence would claim what the failed read never established
+      // (read-failure-states-spec.html §2d).
+      list: listError != null && worktrees.isEmpty
+          ? const SizedBox.shrink()
+          : visible.isEmpty
           ? PanelEmptyList(
               message: worktrees.isEmpty
                   ? 'No worktrees'

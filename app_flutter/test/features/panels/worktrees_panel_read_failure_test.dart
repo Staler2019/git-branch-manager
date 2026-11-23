@@ -7,6 +7,7 @@ import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/worktree_info.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/worktrees_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -102,5 +103,25 @@ void main() {
 
     expect(find.byType(GbmWarningBanner), findsOneWidget);
     expect(find.text('無法載入 worktree 清單。${_listError.message}'), findsOneWidget);
+  });
+  // A refresh that fails with nothing listed yet leaves the list column blank:
+  // 「No worktrees」 is not known, the read failed (read-failure-states-spec.html §2d;
+  // ruling 「併入 S3c，全部失敗時留白（建議）」).
+  testWidgets('a failure with nothing listed leaves the list column blank', (
+    tester,
+  ) async {
+    final PumpedPanel pumped = await pumpPanel(
+      tester,
+      WorktreesPanel(identity: panelTestIdentity),
+      state: const RepoSessionState(isOpen: true),
+    );
+    expect(find.text('No worktrees'), findsOneWidget);
+
+    pumped.fake.emit(pumped.fake.state.copyWith(worktreesError: _listError));
+    await tester.pumpAndSettle();
+
+    expect(find.text('無法載入 worktree 清單。${_listError.message}'), findsOneWidget);
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(find.text('No worktrees'), findsNothing);
   });
 }

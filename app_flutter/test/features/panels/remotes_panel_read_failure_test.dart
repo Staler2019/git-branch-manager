@@ -6,6 +6,7 @@ import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/remote_info.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/remotes_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -65,5 +66,25 @@ void main() {
       ),
       isTrue,
     );
+  });
+  // A refresh that fails with nothing listed yet leaves the list column blank:
+  // 「No remotes configured」 is not known, the read failed (read-failure-states-spec.html §2d;
+  // ruling 「併入 S3c，全部失敗時留白（建議）」).
+  testWidgets('a failure with nothing listed leaves the list column blank', (
+    tester,
+  ) async {
+    final PumpedPanel pumped = await pumpPanel(
+      tester,
+      RemotesPanel(identity: panelTestIdentity),
+      state: const RepoSessionState(isOpen: true),
+    );
+    expect(find.text('No remotes configured'), findsOneWidget);
+
+    pumped.fake.emit(pumped.fake.state.copyWith(remotesError: _listError));
+    await tester.pumpAndSettle();
+
+    expect(find.text('無法載入 remote 清單。${_listError.message}'), findsOneWidget);
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(find.text('No remotes configured'), findsNothing);
   });
 }

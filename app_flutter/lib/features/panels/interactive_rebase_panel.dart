@@ -259,7 +259,12 @@ class _InteractiveRebasePanelState
             ),
           ),
           Expanded(
-            child: todo.isEmpty
+            // A failure with nothing to list leaves the column blank: an empty-list
+            // sentence would claim what the failed read never established
+            // (read-failure-states-spec.html §2d).
+            child: error != null && todo.isEmpty
+                ? const SizedBox.shrink()
+                : todo.isEmpty
                 ? const PanelEmptyList(
                     message: 'Load a plan to see the commits it would replay',
                   )

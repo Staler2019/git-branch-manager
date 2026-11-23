@@ -116,6 +116,11 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     );
     final BisectStatus status = session.bisectStatus;
     final GitError? statusError = session.bisectError;
+    // The read failed and nothing running is in hand. Core reads the bisect
+    // log only when the file exists, so a bisect is most likely running: the
+    // Start form and 「No bisect in progress」 would both be false
+    // (read-failure-states-spec.html §2d; ruling 「處理，描述目前讀取不到」).
+    final bool unreadable = statusError != null && !status.active;
     final List<BisectStep> steps = bisectSteps(status, context.gbmColors);
     final List<BisectStep> visible = steps
         .where(
@@ -132,7 +137,9 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     return GbmPanelTabShell(
       storageId: panelStorageId(GbmPanelKind.bisect),
       detailIsEmpty: !status.active,
-      emptyDetailMessage: 'No bisect in progress',
+      emptyDetailMessage: unreadable
+          ? 'Bisect state could not be read'
+          : 'No bisect in progress',
       banner: statusError == null
           ? null
           : GbmReadFailureBanner(
@@ -173,7 +180,9 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           onChanged: status.active
               ? (String value) => setState(() => _query = value)
               : null,
-          disabledReason: '還沒開始 bisect，沒有已標記的步驟可以篩選',
+          disabledReason: unreadable
+              ? '讀不到 bisect 狀態，沒有已標記的步驟可以篩選'
+              : '還沒開始 bisect，沒有已標記的步驟可以篩選',
         ),
       ),
       listHeader: PanelListHeaderText(text: 'Marked steps · ${visible.length}'),
@@ -184,7 +193,10 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           noun: 'step',
         ),
       ),
-      list: status.active
+      // Blank under a failure with no step in hand, running or not (§2d).
+      list: statusError != null && steps.isEmpty
+          ? const SizedBox.shrink()
+          : status.active
           ? _MarkedSteps(
               steps: visible,
               selectedOid: _selectedOid,

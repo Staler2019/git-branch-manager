@@ -182,6 +182,10 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
           Expanded(
             child: installation != null && !installation.available
                 ? _NotInstalled(onInstall: _session.installLfs)
+                // Blank under a failure with nothing listed
+                // (read-failure-states-spec.html §2d).
+                : listError != null && patterns.isEmpty
+                ? const SizedBox.shrink()
                 : visible.isEmpty
                 ? PanelEmptyList(
                     message: patterns.isEmpty

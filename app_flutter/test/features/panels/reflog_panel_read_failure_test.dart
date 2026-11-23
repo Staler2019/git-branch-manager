@@ -14,6 +14,7 @@ import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_filter_field.dart';
 import 'package:gbm_flutter/features/panels/reflog_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -102,6 +103,10 @@ void main() {
       ),
       isTrue,
     );
+    // Nothing to list under a failure: the list column is blank, not an
+    // empty-list sentence (read-failure-states-spec.html §2d).
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(find.text('No reflog entries'), findsNothing);
     expect(find.text('reset: moving to HEAD~1'), findsNothing);
   });
 

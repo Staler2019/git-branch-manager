@@ -248,7 +248,12 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
             ),
           ),
           Expanded(
-            child: visible.isEmpty
+            // A failure with nothing to list leaves the column blank: an empty-list
+            // sentence would claim what the failed read never established
+            // (read-failure-states-spec.html §2d).
+            child: error != null && entries.isEmpty
+                ? const SizedBox.shrink()
+                : visible.isEmpty
                 ? PanelEmptyList(
                     message: entries.isEmpty
                         ? 'No reflog entries'

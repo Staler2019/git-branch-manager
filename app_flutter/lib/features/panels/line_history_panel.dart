@@ -240,7 +240,12 @@ class _LineHistoryPanelState extends ConsumerState<LineHistoryPanel> {
             onSubmit: _request,
           ),
           Expanded(
-            child: visible.isEmpty
+            // A failure with nothing to list leaves the column blank: an empty-list
+            // sentence would claim what the failed read never established
+            // (read-failure-states-spec.html §2d).
+            child: error != null && chunks.isEmpty
+                ? const SizedBox.shrink()
+                : visible.isEmpty
                 ? PanelEmptyList(
                     message: chunks.isEmpty
                         ? 'No commits touched these lines'

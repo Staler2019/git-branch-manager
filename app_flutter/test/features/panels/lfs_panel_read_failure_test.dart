@@ -7,6 +7,7 @@ import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/lfs_state.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/lfs_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -83,5 +84,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('無法載入 LFS 清單。${_listError.message}'), findsOneWidget);
+    // The list column is blank under it (read-failure-states-spec.html §2d).
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(find.text('No tracked patterns'), findsNothing);
   });
 }

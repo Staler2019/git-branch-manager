@@ -13,6 +13,7 @@ import 'package:gbm_flutter/data/models/read_keys.dart';
 import 'package:gbm_flutter/data/models/rebase_todo_entry.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/interactive_rebase_panel.dart';
+import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
@@ -114,7 +115,8 @@ void main() {
     );
 
     expect(find.text('add the guard'), findsNothing);
-    expect(find.text(_emptyMessage), findsOneWidget);
+    // Blank, not the load prompt: a plan was asked for and failed (§2d).
+    expect(find.text(_emptyMessage), findsNothing);
     expect(panelButton(tester, 'Start').onPressed, isNull);
   });
 
@@ -144,7 +146,7 @@ void main() {
       const _Reply.failed(RebasePlanKey('x'), _error),
     );
 
-    expect(find.text(_emptyMessage), findsOneWidget);
+    expect(find.text(_emptyMessage), findsNothing);
     expect(panelButton(tester, 'Start').onPressed, isNull);
     expect(find.text('無法載入 x 的 rebase plan。${_error.message}'), findsOneWidget);
     expect(
@@ -164,6 +166,13 @@ void main() {
         _error,
       ),
       isTrue,
+    );
+    // Nothing to list under a failure: the list column is blank, not an
+    // empty-list sentence (read-failure-states-spec.html §2d).
+    expect(find.byType(PanelEmptyList), findsNothing);
+    expect(
+      find.text('Load a plan to see the commits it would replay'),
+      findsNothing,
     );
   });
 

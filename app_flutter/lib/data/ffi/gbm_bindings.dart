@@ -805,12 +805,12 @@ typedef RequestBlameDart = int Function(
   int endLine,
 );
 
-typedef _RequestCommitMetaNative = Void Function(
+typedef _RequestCommitMetaNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   Int32 oidCount,
 );
-typedef RequestCommitMetaDart = void Function(
+typedef RequestCommitMetaDart = int Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   int oidCount,

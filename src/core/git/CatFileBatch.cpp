@@ -625,10 +625,10 @@ GitResult<CommitMeta> CatFileBatch::readCommit(const ObjectId& oid, Cancellation
     return CommitMeta::parseRawCommit(oid, object->content);
 }
 
-std::vector<CommitMeta> CatFileBatch::readCommits(const std::vector<ObjectId>& oids,
-                                                  CancellationToken token) {
-    std::vector<CommitMeta> result;
-    result.reserve(oids.size());
+CommitMetaReadResult CatFileBatch::readCommits(const std::vector<ObjectId>& oids,
+                                               CancellationToken token) {
+    CommitMetaReadResult result;
+    result.found.reserve(oids.size());
     for (const auto& oid : oids) {
         // Checked per-oid, not just once before the loop: a viewport request
         // can carry hundreds of oids, and a session close or repository
@@ -639,11 +639,15 @@ std::vector<CommitMeta> CatFileBatch::readCommits(const std::vector<ObjectId>& o
             break;
         }
         auto meta = readCommit(oid, token);
+        // A missing or unreadable object is reported rather than fatal:
+        // history browsing should survive a partially corrupt repository.
         if (meta) {
-            result.push_back(std::move(*meta));
+            result.found.push_back(std::move(*meta));
+        } else if (meta.error().code == GitError::Code::NotFound) {
+            result.notFound.push_back(oid);
+        } else {
+            result.failed.push_back({oid, std::move(meta).error()});
         }
-        // A missing or unreadable object is skipped rather than fatal: history
-        // browsing should survive a partially corrupt repository.
     }
     return result;
 }

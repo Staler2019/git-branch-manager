@@ -2099,25 +2099,31 @@ void Session::requestBlame(std::string path, std::string revision, int startLine
         });
 }
 
-void Session::requestCommitMeta(std::vector<std::string> oids) {
+void Session::requestCommitMeta(const std::vector<std::string>& oids) {
+    std::vector<ObjectId> parsed;
+    parsed.reserve(oids.size());
+    for (const std::string& oid : oids) {
+        parsed.push_back(ObjectId::fromHex(oid));
+    }
     // postFront, like requestBlame(): a newer viewport (fast scroll) should
     // not wait behind a stale one still being answered.
     postRead(
         ReadLane::Front,
         "Session::requestCommitMeta",
-        [this, oids = std::move(oids)]() {
-            std::vector<ObjectId> parsed;
-            parsed.reserve(oids.size());
-            for (const std::string& oid : oids) {
-                parsed.push_back(ObjectId::fromHex(oid));
-            }
-            const std::vector<CommitMeta> result =
-                commitMetaStore_->read(parsed, readCancel_.token());
-            callbacks_.emit(GBM_EVENT_COMMIT_META_READY, toJson(result));
+        [this, parsed]() {
+            callbacks_.emit(GBM_EVENT_COMMIT_META_READY,
+                            toJson(commitMetaStore_->read(parsed, readCancel_.token())));
         },
         // gbm_capi.h promises this always replies and never raises the error
-        // event: an unanswered oid is simply missing from the batch.
-        [this](const GitError&) { callbacks_.emit(GBM_EVENT_COMMIT_META_READY, "[]"); });
+        // event: a read that threw failed every oid it was asked for, under
+        // the one error, so the reader can say so on each of them.
+        [this, parsed](const GitError& error) {
+            CommitMetaReadResult result;
+            for (const ObjectId& oid : parsed) {
+                result.failed.push_back({oid, error});
+            }
+            callbacks_.emit(GBM_EVENT_COMMIT_META_READY, toJson(result));
+        });
 }
 
 void Session::requestCommitFileCounts(std::vector<std::string> oids) {

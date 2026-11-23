@@ -84,9 +84,11 @@ public:
     /// Reads and parses a commit. The common case, called in viewport batches.
     GitResult<CommitMeta> readCommit(const ObjectId& oid, CancellationToken token = {});
 
-    /// Batch form. A failure on one object does not abort the rest; missing
-    /// entries are simply absent from the result, so a partially-corrupt
-    /// repository still browses.
+    /// Batch form. A failure on one object does not abort the rest, so a
+    /// partially-corrupt repository still browses: each oid reached lands in
+    /// one of the result's lists -- `NotFound` errors in `notFound`, every
+    /// other error in `failed` with that error, so a reader can tell "no such
+    /// commit" from "could not read it".
     ///
     /// `token` is checked before each object, not just once before the whole
     /// batch: a viewport request can ask for hundreds of oids, and this is
@@ -96,7 +98,7 @@ public:
     /// mid-`stop()` on another thread. See `read()`'s doc for what this does
     /// not cover: a request already in flight when cancellation fires still
     /// runs to completion.
-    std::vector<CommitMeta> readCommits(const std::vector<ObjectId>& oids, CancellationToken token);
+    CommitMetaReadResult readCommits(const std::vector<ObjectId>& oids, CancellationToken token);
 
 private:
     class Impl;

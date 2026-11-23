@@ -1103,17 +1103,36 @@ TEST_F(ReadFailureApiTest, AnOriginalOperationMessageThatThrowsRepliesEmpty) {
     EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
 }
 
-// gbm_capi.h promises both of these always reply and never raise the error event.
-TEST_F(ReadFailureApiTest, CommitMetaThatThrowsRepliesWithAnEmptyBatch) {
+// gbm_capi.h promises both of these always reply once queued and never raise the error event.
+// A throw fails every oid asked for, under the one error, so Dart can say so on each of them.
+TEST_F(ReadFailureApiTest, CommitMetaThatThrowsRepliesWithEveryOidFailed) {
     gbm_test_fail_read("Session::requestCommitMeta");
     const std::string head = headOid();
-    const char* oids[] = {head.c_str()};
-    gbm_request_commit_meta(session_, oids, 1);
+    const std::string other(40, 'e');
+    const char* oids[] = {head.c_str(), other.c_str()};
+    EXPECT_EQ(gbm_request_commit_meta(session_, oids, 2), 1);
 
     ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_META_READY));
     const Events events = log_.snapshot();
-    EXPECT_EQ(*firstOf(events, GBM_EVENT_COMMIT_META_READY), "[]");
+    const std::string payload = *firstOf(events, GBM_EVENT_COMMIT_META_READY);
+    EXPECT_EQ(payload.rfind("{\"commits\":[],\"notFound\":[],\"failed\":[{\"oid\":\"" + head +
+                                "\",\"error\":{",
+                            0),
+              0u)
+        << payload;
+    EXPECT_TRUE(contains(payload, "{\"oid\":\"" + other + "\",\"error\":{")) << payload;
     EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, CommitMetaThatCannotBeHandedToPostReadReturnsZeroAndNeverReplies) {
+    gbm_test_fail_read("pre:Session::requestCommitMeta");
+    const std::string head = headOid();
+    const char* oids[] = {head.c_str()};
+    EXPECT_EQ(gbm_request_commit_meta(session_, oids, 1), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_META_READY), 0u);
 }
 
 TEST_F(ReadFailureApiTest, CommitFileCountsThatThrowRepliesWithAnEmptyBatch) {

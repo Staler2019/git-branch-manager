@@ -569,6 +569,8 @@ class RepoSessionState {
     this.operationLogRevision = 0,
     this.lastBlame,
     this.commitMetaCache = const <String, CommitMeta>{},
+    this.commitMetaNotFound = const <String>{},
+    this.commitMetaErrors = const <String, GitError>{},
     this.commitMetaReplySeq = 0,
     this.commitOutcomeSeq = 0,
     this.lastCommitSucceeded = false,
@@ -694,6 +696,22 @@ class RepoSessionState {
   /// to this cache, not overwrite the rows fetched by an earlier one. See
   /// history_repository.dart's `commitMetaProvider`/`requestCommitMeta`.
   final Map<String, CommitMeta> commitMetaCache;
+
+  /// Oids a GBM_EVENT_COMMIT_META_READY reply named as not in the object
+  /// database, and oids it failed to read with the error it failed with --
+  /// the two answers [commitMetaCache] has no room for
+  /// (read-failure-states-spec.html §2c). A cache of answers like
+  /// [commitMetaCache]: keyed by oid; a later reply that finds the oid
+  /// removes it from both, and so does the F5/focus sweep
+  /// (`refreshRepoStatus()`), which then asks again; a missed removal leaves
+  /// a recovered commit saying it failed until the next sweep. Within one
+  /// reply, failures with the same code and message share one [GitError]
+  /// object, the one whose log line `Open log` opens. Both are capped at
+  /// [_kMaxCommitMetaCacheEntries], oldest first, like the cache.
+  final Set<String> commitMetaNotFound;
+
+  /// See [commitMetaNotFound].
+  final Map<String, GitError> commitMetaErrors;
 
   /// One per GBM_EVENT_COMMIT_META_READY, an empty reply included -- the
   /// commit box's parent check (prepared-commit-message Slice D) reads "a
@@ -1025,6 +1043,8 @@ class RepoSessionState {
     int? operationLogRevision,
     KeyedReadReply<BlameKey, BlameResult>? lastBlame,
     Map<String, CommitMeta>? commitMetaCache,
+    Set<String>? commitMetaNotFound,
+    Map<String, GitError>? commitMetaErrors,
     int? commitMetaReplySeq,
     int? commitOutcomeSeq,
     bool? lastCommitSucceeded,
@@ -1116,6 +1136,8 @@ class RepoSessionState {
       operationLogRevision: operationLogRevision ?? this.operationLogRevision,
       lastBlame: lastBlame ?? this.lastBlame,
       commitMetaCache: commitMetaCache ?? this.commitMetaCache,
+      commitMetaNotFound: commitMetaNotFound ?? this.commitMetaNotFound,
+      commitMetaErrors: commitMetaErrors ?? this.commitMetaErrors,
       commitMetaReplySeq: commitMetaReplySeq ?? this.commitMetaReplySeq,
       commitOutcomeSeq: commitOutcomeSeq ?? this.commitOutcomeSeq,
       lastCommitSucceeded: lastCommitSucceeded ?? this.lastCommitSucceeded,
@@ -1292,6 +1314,52 @@ class RepoSessionState {
             merged.entries.skip(merged.length - _kMaxCommitMetaCacheEntries),
           );
     return copyWith(commitMetaCache: capped);
+  }
+
+  /// One meta reply's three answers, merged: [found] goes through
+  /// [withCommitMeta] and leaves [commitMetaNotFound]/[commitMetaErrors];
+  /// [notFound] and [failed] enter them, each oid in one place only. Both
+  /// are capped like the cache, oldest first.
+  RepoSessionState withCommitMetaOutcome({
+    List<CommitMeta> found = const <CommitMeta>[],
+    Iterable<String> notFound = const <String>[],
+    Map<String, GitError> failed = const <String, GitError>{},
+  }) {
+    final RepoSessionState cached = found.isEmpty
+        ? this
+        : withCommitMeta(found);
+    final Set<String> answered = <String>{
+      for (final CommitMeta meta in found) meta.oid,
+      ...notFound,
+      ...failed.keys,
+    };
+    final Set<String> missing = <String>{
+      ...commitMetaNotFound.where((String oid) => !answered.contains(oid)),
+      ...notFound,
+    };
+    final Map<String, GitError> errors = <String, GitError>{
+      for (final MapEntry<String, GitError> e in commitMetaErrors.entries)
+        if (!answered.contains(e.key)) e.key: e.value,
+      ...failed,
+    };
+    return cached.copyWith(
+      commitMetaNotFound: Set<String>.unmodifiable(
+        missing.skip(
+          missing.length > _kMaxCommitMetaCacheEntries
+              ? missing.length - _kMaxCommitMetaCacheEntries
+              : 0,
+        ),
+      ),
+      commitMetaErrors: Map<String, GitError>.unmodifiable(
+        Map<String, GitError>.fromEntries(
+          errors.entries.skip(
+            errors.length > _kMaxCommitMetaCacheEntries
+                ? errors.length - _kMaxCommitMetaCacheEntries
+                : 0,
+          ),
+        ),
+      ),
+    );
   }
 
   /// Merges [counts] into [commitFileCountCache], then caps the result at
@@ -1821,17 +1889,29 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         // a waiter compares this count with [commitMetaRequestSeq], and one
         // reply going uncounted would leave it waiting for good. See
         // [RepoSessionState.commitMetaReplySeq].
-        List<CommitMeta> metas = const <CommitMeta>[];
+        RepoSessionState? merged;
         try {
           final Object? payload = decodeEventPayload(event.payload);
-          if (payload is List<dynamic>) {
-            metas = CommitMeta.listFromJson(payload);
+          if (payload is Map<String, dynamic>) {
+            // Before reading [state]: logging a failure writes it.
+            final Map<String, GitError> failed = _commitMetaFailures(
+              payload['failed'] as List<dynamic>? ?? const <dynamic>[],
+            );
+            merged = state.withCommitMetaOutcome(
+              found: CommitMeta.listFromJson(
+                payload['commits'] as List<dynamic>? ?? const <dynamic>[],
+              ),
+              notFound: <String>[
+                for (final Object? oid
+                    in payload['notFound'] as List<dynamic>? ??
+                        const <dynamic>[])
+                  if (oid is String && oid.isNotEmpty) oid,
+              ],
+              failed: failed,
+            );
           }
         } finally {
-          final RepoSessionState merged = metas.isEmpty
-              ? state
-              : state.withCommitMeta(metas);
-          state = merged.copyWith(
+          state = (merged ?? state).copyWith(
             commitMetaReplySeq: state.commitMetaReplySeq + 1,
           );
         }
@@ -4859,6 +4939,30 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
 
   int _commitMetaRequestSeq = 0;
 
+  /// A meta reply's `failed` list, oid to error. Failures with the same code
+  /// and message share one [GitError] object and one log line: a broken
+  /// cat-file fails a whole viewport at once, and sixty identical lines would
+  /// bury the one that matters (read-failure-states-spec.html §2c).
+  Map<String, GitError> _commitMetaFailures(List<dynamic> entries) {
+    final Map<(String, String), GitError> shared =
+        <(String, String), GitError>{};
+    final Map<String, GitError> failed = <String, GitError>{};
+    for (final Object? entry in entries) {
+      if (entry is! Map<String, dynamic>) continue;
+      final Object? oid = entry['oid'];
+      final Object? error = entry['error'];
+      if (oid is! String || oid.isEmpty || error is! Map<String, dynamic>) {
+        continue;
+      }
+      final GitError parsed = GitError.fromJson(error);
+      failed[oid] = shared.putIfAbsent((parsed.codeName, parsed.message), () {
+        _logReadFailure(parsed);
+        return parsed;
+      });
+    }
+    return failed;
+  }
+
   /// How many [requestCommitMeta] calls reached core. Each gets exactly one
   /// GBM_EVENT_COMMIT_META_READY (Session::requestCommitMeta always emits,
   /// a cancelled read included), but replies are unordered and carry no
@@ -4880,10 +4984,21 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   void requestCommitMeta(List<String> oids) {
     if (_session == nullptr || oids.isEmpty) return;
     _commitMetaRequestSeq++;
-    _withNativeStringArray(
+    final int queued = _withNativeStringArray(
       oids,
       (array, count) => _bindings.requestCommitMeta(_session, array, count),
     );
+    if (queued != 0) return;
+    // Nothing was queued and no reply will come: answer here, as a reply
+    // would -- every oid failed, under the staged error the native channel
+    // has already logged -- and count it, or a waiter comparing
+    // commitMetaReplySeq with commitMetaRequestSeq waits for good.
+    final GitError error = _stagedNativeError();
+    state = state
+        .withCommitMetaOutcome(
+          failed: <String, GitError>{for (final String oid in oids) oid: error},
+        )
+        .copyWith(commitMetaReplySeq: state.commitMetaReplySeq + 1);
   }
 
   /// Batch changed-file counts for `oids` -- the History Changed files

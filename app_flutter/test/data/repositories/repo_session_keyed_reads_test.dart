@@ -302,6 +302,42 @@ GbmEvent _updated(int type) => GbmEvent(type, Uint8List(0));
 GbmEvent _refreshFailed(int type, String message) =>
     readyEvent(type, <String, dynamic>{'error': gitErrorJson(message)});
 
+Map<String, dynamic> _metaJson(String oid, String subject) => <String, dynamic>{
+  'oid': oid,
+  'tree': 't' * 40,
+  'parents': <String>[],
+  'author': <String, dynamic>{
+    'name': 'A',
+    'email': 'a@x',
+    'when': 1,
+    'tzOffsetMinutes': 0,
+  },
+  'committer': <String, dynamic>{
+    'name': 'A',
+    'email': 'a@x',
+    'when': 1,
+    'tzOffsetMinutes': 0,
+  },
+  'subject': subject,
+  'body': '',
+  'signed': false,
+};
+
+GbmEvent _metaReply({
+  List<String> found = const <String>[],
+  List<String> notFound = const <String>[],
+  Map<String, String> failed = const <String, String>{},
+}) => readyEvent(GbmEventType.commitMetaReady, <String, dynamic>{
+  'commits': <Map<String, dynamic>>[
+    for (final String oid in found) _metaJson(oid, 'subject of $oid'),
+  ],
+  'notFound': notFound,
+  'failed': <Map<String, dynamic>>[
+    for (final MapEntry<String, String> f in failed.entries)
+      <String, dynamic>{'oid': f.key, 'error': gitErrorJson(f.value)},
+  ],
+});
+
 int _errorLines(RepoSessionController c) => c.state.operationLog
     .where((GbmLogEntry e) => e.level == OperationLogLevel.error)
     .length;
@@ -1959,6 +1995,99 @@ void main() {
 
     test('an error that was never logged maps to nothing', () {
       expect(c.logEntryFor(GitError.fromJson(gitErrorJson('x'))), isNull);
+    });
+  });
+  group('commit meta', () {
+    // Each oid a reply names lands in exactly one place: the cache, the
+    // not-found set, or the error map (read-failure-states-spec.html §2c).
+    test('a reply sorts its oids into found, not found and failed', () {
+      c.debugHandleEvent(
+        _metaReply(
+          found: <String>['a' * 40],
+          notFound: <String>['b' * 40],
+          failed: <String, String>{
+            'c' * 40: 'git cat-file exited',
+            'd' * 40: 'git cat-file exited',
+          },
+        ),
+      );
+
+      expect(c.state.commitMetaCache.keys, <String>['a' * 40]);
+      expect(c.state.commitMetaNotFound, <String>{'b' * 40});
+      expect(c.state.commitMetaErrors.keys.toSet(), <String>{
+        'c' * 40,
+        'd' * 40,
+      });
+      expect(c.state.commitMetaReplySeq, 1);
+    });
+
+    // A broken cat-file fails a whole viewport at once: one log line, and
+    // every row's Open log finds that line.
+    test('failures sharing one error share one object and one log line', () {
+      final int before = _errorLines(c);
+      c.debugHandleEvent(
+        _metaReply(
+          failed: <String, String>{
+            'c' * 40: 'git cat-file exited',
+            'd' * 40: 'git cat-file exited',
+            'e' * 40: 'object corrupt',
+          },
+        ),
+      );
+
+      final GitError first = c.state.commitMetaErrors['c' * 40]!;
+      expect(identical(first, c.state.commitMetaErrors['d' * 40]), isTrue);
+      expect(identical(first, c.state.commitMetaErrors['e' * 40]), isFalse);
+      expect(_errorLines(c), before + 2);
+      expect(c.logEntryFor(first), isNotNull);
+      expect(c.state.lastError, isNull);
+    });
+
+    test('a later success clears a failed or missing oid', () {
+      c.debugHandleEvent(
+        _metaReply(
+          notFound: <String>['b' * 40],
+          failed: <String, String>{'c' * 40: 'git cat-file exited'},
+        ),
+      );
+      c.debugHandleEvent(_metaReply(found: <String>['b' * 40, 'c' * 40]));
+
+      expect(c.state.commitMetaNotFound, isEmpty);
+      expect(c.state.commitMetaErrors, isEmpty);
+      expect(c.state.commitMetaCache.keys.toSet(), <String>{
+        'b' * 40,
+        'c' * 40,
+      });
+    });
+
+    // (O6) No reply will come, so the controller answers itself: every oid
+    // fails under the staged error, unlogged (the native channel logged it),
+    // and the reply count catches up with the request count, or the commit
+    // box's parent check would wait for good.
+    test('an export that queued nothing fails every oid and still counts', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCommitMeta(<String>['a' * 40, 'b' * 40]);
+
+      expect(bindings.commitMetaRequests, hasLength(1));
+      expect(
+        c.state.commitMetaErrors['a' * 40]?.message,
+        'Native error in gbm_request_commit_meta',
+      );
+      expect(c.state.commitMetaErrors.keys.toSet(), <String>{
+        'a' * 40,
+        'b' * 40,
+      });
+      expect(c.state.commitMetaReplySeq, c.commitMetaRequestSeq);
+      expect(_errorLines(c), before);
+    });
+
+    test('a queued request leaves the reply count behind until its reply', () {
+      c.requestCommitMeta(<String>['a' * 40]);
+
+      expect(c.state.commitMetaReplySeq, c.commitMetaRequestSeq - 1);
+      expect(c.state.commitMetaErrors, isEmpty);
     });
   });
 }

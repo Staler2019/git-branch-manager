@@ -135,12 +135,14 @@ TEST_F(CommitMetaApiTest, RequestCommitMetaReturnsSubjectAndAuthor) {
     }));
 
     const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_META_READY);
+    EXPECT_EQ(payload.rfind("{\"commits\":[{", 0), 0u) << payload;
+    EXPECT_NE(payload.find("\"notFound\":[],\"failed\":[]}"), std::string::npos) << payload;
     EXPECT_NE(payload.find("\"oid\":\"" + headOid_ + "\""), std::string::npos) << payload;
     EXPECT_NE(payload.find("\"subject\":\"first commit\""), std::string::npos) << payload;
     EXPECT_NE(payload.find("\"email\":\"test@example.invalid\""), std::string::npos) << payload;
 }
 
-TEST_F(CommitMetaApiTest, UnreadableOidIsOmittedNotAnErrorEvent) {
+TEST_F(CommitMetaApiTest, MissingOidIsReportedNotFoundNotAnErrorEvent) {
     const std::string missing(40, 'e');
     const char* oids[] = {missing.c_str()};
     gbm_request_commit_meta(session_, oids, 1);
@@ -152,9 +154,10 @@ TEST_F(CommitMetaApiTest, UnreadableOidIsOmittedNotAnErrorEvent) {
         return false;
     }));
 
-    // Empty array, and never an error event for this request-level path --
-    // see gbm_request_commit_meta()'s doc comment.
-    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_COMMIT_META_READY), "[]");
+    // Named as not found -- not a failure -- and never an error event for
+    // this request-level path; see gbm_request_commit_meta()'s doc comment.
+    EXPECT_EQ(log_.lastPayloadOfType(GBM_EVENT_COMMIT_META_READY),
+              "{\"commits\":[],\"notFound\":[\"" + missing + "\"],\"failed\":[]}");
     EXPECT_TRUE(log_.waitFor(
                     [](const auto& events) {
                         for (const auto& [type, payload] : events) {

@@ -49,19 +49,23 @@ Map<String, dynamic> _signature() => <String, dynamic>{
 GbmEvent _commitMetaReady(List<String> oids) => GbmEvent(
   GbmEventType.commitMetaReady,
   utf8.encode(
-    jsonEncode(<Map<String, dynamic>>[
-      for (final String oid in oids)
-        <String, dynamic>{
-          'oid': oid,
-          'tree': 't' * 40,
-          'parents': <String>['p' * 40],
-          'author': _signature(),
-          'committer': _signature(),
-          'subject': 's',
-          'body': '',
-          'signed': false,
-        },
-    ]),
+    jsonEncode(<String, dynamic>{
+      'commits': <Map<String, dynamic>>[
+        for (final String oid in oids)
+          <String, dynamic>{
+            'oid': oid,
+            'tree': 't' * 40,
+            'parents': <String>['p' * 40],
+            'author': _signature(),
+            'committer': _signature(),
+            'subject': 's',
+            'body': '',
+            'signed': false,
+          },
+      ],
+      'notFound': <String>[],
+      'failed': <dynamic>[],
+    }),
   ),
 );
 

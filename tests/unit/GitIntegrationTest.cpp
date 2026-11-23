@@ -547,12 +547,15 @@ TEST_F(RealRepoTest, CommitMetaStoreBatchReadsCommitsOverOneProcess) {
         (*snapshot)->oids[0], (*snapshot)->oids[1], (*snapshot)->oids[2]};
 
     CommitMetaStore store(installation_.executable, paths_);
-    const std::vector<CommitMeta> metas = store.read(oids, CancellationToken{});
+    const CommitMetaReadResult result = store.read(oids, CancellationToken{});
+    const std::vector<CommitMeta>& metas = result.found;
 
     // Order follows the requested oids, one result per oid -- none of them
     // are missing here, so a viewport request over real history round-trips
     // 1:1 through the shared cat-file process.
     ASSERT_EQ(metas.size(), oids.size());
+    EXPECT_TRUE(result.notFound.empty());
+    EXPECT_TRUE(result.failed.empty());
     EXPECT_EQ(metas[0].subject, "third");
     EXPECT_EQ(metas[1].subject, "second");
     EXPECT_EQ(metas[2].subject, "first");
@@ -561,7 +564,7 @@ TEST_F(RealRepoTest, CommitMetaStoreBatchReadsCommitsOverOneProcess) {
     }
 }
 
-TEST_F(RealRepoTest, CommitMetaStoreSkipsMissingOidsWithoutAbortingTheRest) {
+TEST_F(RealRepoTest, CommitMetaStoreReportsMissingOidsWithoutAbortingTheRest) {
     commitFile("a.txt", "one\n", "first");
     auto head = run({"rev-parse", "HEAD"});
     ASSERT_TRUE(head);
@@ -569,13 +572,37 @@ TEST_F(RealRepoTest, CommitMetaStoreSkipsMissingOidsWithoutAbortingTheRest) {
     const ObjectId missing = ObjectId::fromHex(std::string(40, 'e'));
 
     CommitMetaStore store(installation_.executable, paths_);
-    const std::vector<CommitMeta> metas =
-        store.read({missing, real}, CancellationToken{});
+    const CommitMetaReadResult result = store.read({missing, real}, CancellationToken{});
 
-    // The missing oid is simply absent, not a reason to lose `real` too.
-    ASSERT_EQ(metas.size(), 1u);
-    EXPECT_EQ(metas[0].oid, real);
-    EXPECT_EQ(metas[0].subject, "first");
+    // The missing oid is reported as not found -- not a failure, and not a
+    // reason to lose `real` too.
+    ASSERT_EQ(result.found.size(), 1u);
+    EXPECT_EQ(result.found[0].oid, real);
+    EXPECT_EQ(result.found[0].subject, "first");
+    EXPECT_EQ(result.notFound, std::vector<ObjectId>{missing});
+    EXPECT_TRUE(result.failed.empty());
+}
+
+TEST_F(RealRepoTest, CommitMetaStoreReportsAnUnreadableOidAsFailedWithItsError) {
+    commitFile("a.txt", "one\n", "first");
+    auto head = run({"rev-parse", "HEAD"});
+    ASSERT_TRUE(head);
+    auto blob = run({"rev-parse", "HEAD:a.txt"});
+    ASSERT_TRUE(blob);
+    const ObjectId real = ObjectId::fromHex(head->out);
+    const ObjectId notACommit = ObjectId::fromHex(blob->out);
+
+    CommitMetaStore store(installation_.executable, paths_);
+    const CommitMetaReadResult result = store.read({notACommit, real}, CancellationToken{});
+
+    // An object git has but cannot answer for as a commit is a failure, with
+    // the error that says why, and not a missing object.
+    ASSERT_EQ(result.found.size(), 1u);
+    EXPECT_EQ(result.found[0].oid, real);
+    EXPECT_TRUE(result.notFound.empty());
+    ASSERT_EQ(result.failed.size(), 1u);
+    EXPECT_EQ(result.failed[0].oid, notACommit);
+    EXPECT_EQ(result.failed[0].error.code, GitError::Code::InvalidArgument);
 }
 
 TEST_F(RealRepoTest, CommitMetaStoreStopsIssuingRequestsOnceCancelled) {
@@ -592,11 +619,13 @@ TEST_F(RealRepoTest, CommitMetaStoreStopsIssuingRequestsOnceCancelled) {
     source.cancel();
 
     CommitMetaStore store(installation_.executable, paths_);
-    const std::vector<CommitMeta> metas = store.read(oids, source.token());
+    const CommitMetaReadResult result = store.read(oids, source.token());
 
     // Cancelled before the loop's first check (CatFileBatch::readCommits()
-    // checks per-oid, not once up front), so nothing is returned.
-    EXPECT_TRUE(metas.empty());
+    // checks per-oid, not once up front), so no oid lands in any list.
+    EXPECT_TRUE(result.found.empty());
+    EXPECT_TRUE(result.notFound.empty());
+    EXPECT_TRUE(result.failed.empty());
 }
 
 TEST_F(RealRepoTest, CommitMetaStoreRestartsAfterExplicitStop) {
@@ -606,12 +635,12 @@ TEST_F(RealRepoTest, CommitMetaStoreRestartsAfterExplicitStop) {
     const ObjectId oid = ObjectId::fromHex(head->out);
 
     CommitMetaStore store(installation_.executable, paths_);
-    ASSERT_EQ(store.read({oid}, CancellationToken{}).size(), 1u);
+    ASSERT_EQ(store.read({oid}, CancellationToken{}).found.size(), 1u);
 
     store.stop();
 
     // read() lazily respawns the child, same as CatFileBatch::read() itself.
-    const std::vector<CommitMeta> metas = store.read({oid}, CancellationToken{});
+    const std::vector<CommitMeta> metas = store.read({oid}, CancellationToken{}).found;
     ASSERT_EQ(metas.size(), 1u);
     EXPECT_EQ(metas[0].subject, "first");
 }

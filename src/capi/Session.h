@@ -390,7 +390,7 @@ public:
     void requestBlame(std::string path, std::string revision, int startLine, int endLine);
 
     /// Async: see gbm_request_commit_meta()'s doc comment.
-    void requestCommitMeta(std::vector<std::string> oids);
+    void requestCommitMeta(const std::vector<std::string>& oids);
 
     /// Async: see gbm_request_commit_files()'s doc comment.
     void requestCommitFileCounts(std::vector<std::string> oids);

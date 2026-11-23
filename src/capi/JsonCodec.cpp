@@ -97,13 +97,27 @@ std::string toJson(const CommitMeta& meta) {
     return out;
 }
 
-std::string toJson(const std::vector<CommitMeta>& metas) {
-    std::string out = "[";
-    for (std::size_t i = 0; i < metas.size(); ++i) {
+std::string toJson(const CommitMetaReadResult& result) {
+    std::string out = "{\"commits\":[";
+    for (std::size_t i = 0; i < result.found.size(); ++i) {
         if (i != 0) out += ',';
-        out += toJson(metas[i]);
+        out += toJson(result.found[i]);
     }
-    out += ']';
+    out += "],\"notFound\":[";
+    for (std::size_t i = 0; i < result.notFound.size(); ++i) {
+        if (i != 0) out += ',';
+        jsonAppendEscaped(out, result.notFound[i].hex());
+    }
+    out += "],\"failed\":[";
+    for (std::size_t i = 0; i < result.failed.size(); ++i) {
+        if (i != 0) out += ',';
+        out += "{\"oid\":";
+        jsonAppendEscaped(out, result.failed[i].oid.hex());
+        out += ",\"error\":";
+        out += toJson(result.failed[i].error);
+        out += '}';
+    }
+    out += "]}";
     return out;
 }
 

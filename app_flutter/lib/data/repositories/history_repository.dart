@@ -5,7 +5,6 @@ import '../models/commit_meta.dart';
 import '../models/graph_snapshot.dart';
 import '../models/keyed_read_reply.dart';
 import '../models/list_selection.dart';
-import '../models/parsed_diff.dart';
 import 'repo_identity.dart';
 import 'repo_session_repository.dart';
 
@@ -112,15 +111,6 @@ final ProviderFamily<List<ChangedFile>, RepoIdentity> commitFilesProvider =
           const <ChangedFile>[];
     });
 
-/// The selected commit's file diff, selected out of [repoSessionProvider].
-final ProviderFamily<ParsedDiff?, RepoIdentity> commitFileDiffProvider =
-    Provider.family<ParsedDiff?, RepoIdentity>((ref, identity) {
-      return ref.watch(
-        repoSessionProvider(identity)
-            .select((state) => state.selectedCommitFileDiff),
-      );
-    });
-
 void requestCommitFiles(WidgetRef ref, RepoIdentity identity, String oid) {
   ref.read(repoSessionProvider(identity).notifier).requestCommitFiles(oid);
 }
@@ -135,6 +125,20 @@ void requestCommitFileDiff(
   ref
       .read(repoSessionProvider(identity).notifier)
       .requestCommitFileDiff(oid, path, oldPath: oldPath);
+}
+
+/// [requestCommitFileDiff] unless the key is cached, failed or in flight; see
+/// [RepoSessionController.ensureCommitFileDiff].
+void ensureCommitFileDiff(
+  WidgetRef ref,
+  RepoIdentity identity,
+  String oid,
+  String path, {
+  required String oldPath,
+}) {
+  ref
+      .read(repoSessionProvider(identity).notifier)
+      .ensureCommitFileDiff(oid, path, oldPath: oldPath);
 }
 
 /// [requestCommitFileDiff] with unlimited context, for the commit detail's

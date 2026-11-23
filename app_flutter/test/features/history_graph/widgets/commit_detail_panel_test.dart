@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gbm_flutter/data/models/changed_file.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
+import 'package:gbm_flutter/data/repositories/history_repository.dart';
+import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
@@ -10,9 +16,13 @@ import 'package:gbm_flutter/features/diff/side_by_side_diff_view.dart';
 import 'package:gbm_flutter/features/history_graph/widgets/commit_detail_panel.dart';
 import 'package:gbm_flutter/widgets/gbm_segmented_control.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
+import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
 
+import '../../../support/fake_repo_session.dart';
 import '../../../support/pump_app.dart';
+import '../../panels/panel_test_support.dart';
 
 const CommitMeta _meta = CommitMeta(
   oid: 'abc123',
@@ -95,6 +105,9 @@ Widget _panel({
   required ParsedDiff? diff,
   DiffViewMode mode = DiffViewMode.unified,
   int? uncommittedChangeCount,
+  GitError? diffError,
+  GitError? fullDiffError,
+  bool fullFile = false,
 }) => CommitDetailPanelCore(
   selectedFilePath: selectedFilePath,
   hasSelectedCommit: hasSelectedCommit,
@@ -105,9 +118,20 @@ Widget _panel({
   diffViewMode: mode,
   onDiffViewModeChanged: (DiffViewMode m) => _lastReported = m,
   fullDiff: null,
-  fullFile: false,
+  fullFile: fullFile,
   fullFileMaxLines: 5000,
   onToggleFullFile: () {},
+  diffError: diffError,
+  fullDiffError: fullDiffError,
+);
+
+const GitError _badObject = GitError(
+  code: 2,
+  codeName: 'CommandFailed',
+  message: 'fatal: bad object',
+  detail: '',
+  argv: <String>['git', 'diff'],
+  exitCode: 128,
 );
 
 void main() {
@@ -474,6 +498,172 @@ void main() {
 
       expect(find.text('1 changed file'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+  });
+
+  // read-failure-states-spec.html, H2 (21) and History's C2 for 42.
+  group('a failed read', () {
+    testWidgets('21: the banner sits under the title bar, with no body and '
+        'no spinner', (tester) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: 'a.dart',
+          hasSelectedCommit: true,
+          meta: _meta,
+          diff: null,
+          diffError: _badObject,
+        ),
+      );
+
+      final Finder banner = find.text('無法載入 a.dart 的 diff。fatal: bad object');
+      expect(banner, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GbmWarningBanner),
+          matching: find.byType(GbmOpenLogButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('No changes'), findsNothing);
+      expect(
+        tester.getRect(banner).top,
+        greaterThanOrEqualTo(
+          tester.getRect(find.byType(GbmDiffHeaderBar)).bottom,
+        ),
+      );
+    });
+
+    testWidgets('42 with Full file on: the banner stands over the -U3 '
+        'excerpt, which stays', (tester) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: 'a.dart',
+          hasSelectedCommit: true,
+          meta: _meta,
+          diff: _diff(),
+          fullDiffError: _badObject,
+          fullFile: true,
+        ),
+      );
+
+      expect(find.text('無法載入 a.dart 的完整檔案。fatal: bad object'), findsOneWidget);
+      expect(find.text('new'), findsOneWidget);
+    });
+
+    testWidgets('42 with Full file off says nothing', (tester) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: 'a.dart',
+          hasSelectedCommit: true,
+          meta: _meta,
+          diff: _diff(),
+          fullDiffError: _badObject,
+        ),
+      );
+
+      expect(find.byType(GbmWarningBanner), findsNothing);
+    });
+  });
+
+  testWidgets('a diff that does not hold the selected file draws none of '
+      'another file', (tester) async {
+    await pumpGbmWidget(
+      tester,
+      child: _panel(
+        selectedFilePath: 'b.dart',
+        hasSelectedCommit: true,
+        meta: _meta,
+        diff: _diff(),
+      ),
+    );
+
+    expect(find.text('new'), findsNothing);
+    expect(find.text('b.dart'), findsOneWidget);
+  });
+
+  // Ruling 「oid + path 快取，但因為有上限，所以沒有值需要重讀」: a selected
+  // file whose diff is not in the bounded cache is read again.
+  group('the selected file with nothing cached', () {
+    const ChangedFile moved = ChangedFile(
+      path: 'b.dart',
+      oldPath: 'a.dart',
+      kind: FileChangeKind.renamed,
+      oldMode: '100644',
+      newMode: '100644',
+      oldBlob: 'aaa',
+      newBlob: 'aaa',
+      similarity: 100,
+      addedLines: 0,
+      removedLines: 0,
+    );
+
+    // pumpGbmWidget, not pumpPanel: the pane spins until the diff lands and
+    // the fake never answers, so pumpAndSettle could only time out
+    // ([TEST-no-pumpandsettle-with-spinner]).
+    Future<FakeRepoSessionController> pump(
+      WidgetTester tester,
+      KeyedReadReply<String, List<ChangedFile>> files,
+    ) async {
+      final FakeRepoSessionController fake = FakeRepoSessionController(
+        panelTestIdentity,
+        RepoSessionState(
+          isOpen: true,
+          lastCommitFiles: files,
+          commitMetaCache: const <String, CommitMeta>{'abc123': _meta},
+        ),
+      );
+      await pumpGbmWidget(
+        tester,
+        child: CommitDetailPanel(identity: panelTestIdentity),
+        overrides: <Override>[
+          repoSessionProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => fake),
+          selectedCommitProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => 'abc123'),
+          selectedCommitFilePathProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => 'b.dart'),
+        ],
+      );
+      await tester.pump();
+      return fake;
+    }
+
+    List<FakeCommand> ensures(FakeRepoSessionController c) => c.commandLog
+        .where((FakeCommand x) => x.name == 'ensureCommitFileDiff')
+        .toList(growable: false);
+
+    testWidgets('asks for it once, under its name before the rename', (
+      tester,
+    ) async {
+      final FakeRepoSessionController c = await pump(
+        tester,
+        const KeyedReadReply<String, List<ChangedFile>>.succeeded(
+          'abc123',
+          <ChangedFile>[moved],
+        ),
+      );
+
+      expect(ensures(c), hasLength(1));
+      expect(ensures(c).single.args, <String, Object?>{
+        'oid': 'abc123',
+        'path': 'b.dart',
+        'oldPath': 'a.dart',
+      });
+    });
+
+    testWidgets('waits for the commit\'s files, which hold the old name', (
+      tester,
+    ) async {
+      final FakeRepoSessionController c = await pump(
+        tester,
+        const KeyedReadReply<String, List<ChangedFile>>.pending('abc123'),
+      );
+
+      expect(ensures(c), isEmpty);
     });
   });
 }

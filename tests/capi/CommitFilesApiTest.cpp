@@ -341,5 +341,57 @@ TEST_F(CommitFilesApiTest, ASuccessfulCommitFilesReadCarriesANullError) {
     EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
 }
 
+// A file diff git cannot read answers on its own event under its oid and path, with
+// `"diff":null` and the error (read-failure-states-spec.html, H2), never on ERROR_OCCURRED.
+TEST_F(CommitFilesApiTest, AFileDiffOfAnUnknownOidRepliesUnderItsKeyAndNotOnTheErrorEvent) {
+    const std::string missing(40, 'e');
+    EXPECT_EQ(gbm_request_commit_file_diff(session_, missing.c_str(), "file.txt", ""), 1);
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILE_DIFF_READY) return true;
+        }
+        return false;
+    }));
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_DIFF_READY);
+    EXPECT_NE(payload.find("\"oid\":\"" + missing + "\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"path\":\"file.txt\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"diff\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED).empty());
+}
+
+TEST_F(CommitFilesApiTest, AFullDiffOfAnUnknownOidRepliesOnItsOwnEventWithTheError) {
+    const std::string missing(40, 'e');
+    EXPECT_EQ(gbm_request_commit_file_full_diff(session_, missing.c_str(), "file.txt", ""), 1);
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY) return true;
+        }
+        return false;
+    }));
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
+    EXPECT_NE(payload.find("\"path\":\"file.txt\""), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"diff\":null"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":{"), std::string::npos) << payload;
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_ERROR_OCCURRED).empty());
+    EXPECT_TRUE(log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_DIFF_READY).empty());
+}
+
+TEST_F(CommitFilesApiTest, ASuccessfulFileDiffCarriesANullError) {
+    gbm_request_commit_file_diff(session_, headOid_.c_str(), "file.txt", "");
+
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        for (const auto& [type, payload] : events) {
+            if (type == GBM_EVENT_COMMIT_FILE_DIFF_READY) return true;
+        }
+        return false;
+    }));
+    const std::string payload = log_.lastPayloadOfType(GBM_EVENT_COMMIT_FILE_DIFF_READY);
+    EXPECT_NE(payload.find("\"diff\":{"), std::string::npos) << payload;
+    EXPECT_NE(payload.find("\"error\":null"), std::string::npos) << payload;
+}
+
 }  // namespace
 }  // namespace gbm::capi

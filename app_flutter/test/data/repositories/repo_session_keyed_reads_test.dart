@@ -1748,4 +1748,145 @@ void main() {
       expect(bindings.commitFilesRequests, <String>['aaa']);
     });
   });
+
+  group('commit file diff (21) and full diff (42)', () {
+    final String a = commitFileFullDiffKey('abc', 'a.dart');
+    final String b = commitFileFullDiffKey('abc', 'b.dart');
+
+    GbmEvent reply(
+      int type,
+      String path, {
+      String? error,
+      String oid = 'abc',
+    }) => readyEvent(type, <String, dynamic>{
+      'oid': oid,
+      'path': path,
+      'diff': error != null ? null : _fileDiffJson(path),
+      'error': error != null ? gitErrorJson(error) : null,
+    });
+
+    GbmEvent diff(String path, {String? error}) =>
+        reply(GbmEventType.commitFileDiffReady, path, error: error);
+    GbmEvent full(String path, {String? error}) =>
+        reply(GbmEventType.commitFileFullDiffReady, path, error: error);
+
+    test('a diff lands under (oid, path); another key keeps its own', () {
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      c.requestCommitFileDiff('abc', 'b.dart', oldPath: '');
+      c.debugHandleEvent(diff('a.dart'));
+      c.debugHandleEvent(diff('b.dart', error: 'fatal: bad object'));
+
+      expect(c.state.commitFileDiffs.keys, <String>[a]);
+      expect(c.state.commitFileDiffErrors.keys, <String>[b]);
+    });
+
+    test('a failure logs one line, leaves lastError alone and drops the '
+        'key\'s cached diff', () {
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      c.debugHandleEvent(diff('a.dart'));
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      final int before = _errorLines(c);
+      c.debugHandleEvent(diff('a.dart', error: 'fatal: bad object'));
+
+      expect(c.state.commitFileDiffErrors[a]?.message, 'fatal: bad object');
+      expect(c.state.commitFileDiffs.containsKey(a), isFalse);
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+    });
+
+    test('a request clears its key\'s error; a success clears it too', () {
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      c.debugHandleEvent(diff('a.dart', error: 'bad'));
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      expect(c.state.commitFileDiffErrors.containsKey(a), isFalse);
+
+      c.debugHandleEvent(diff('a.dart', error: 'bad'));
+      c.debugHandleEvent(diff('a.dart'));
+      expect(c.state.commitFileDiffErrors.containsKey(a), isFalse);
+      expect(c.state.commitFileDiffs.containsKey(a), isTrue);
+    });
+
+    test('an export that queued nothing sets the error without a log line', () {
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+
+      expect(
+        c.state.commitFileDiffErrors[a]?.message,
+        'Native error in gbm_request_commit_file_diff',
+      );
+      expect(_errorLines(c), before);
+    });
+
+    test('the diff cache is bounded, dropping the least recently answered', () {
+      for (int i = 0; i <= kMaxCachedFullDiffs; i++) {
+        c.debugHandleEvent(diff('f$i.dart'));
+      }
+      expect(c.state.commitFileDiffs, hasLength(kMaxCachedFullDiffs));
+      expect(
+        c.state.commitFileDiffs.containsKey(
+          commitFileFullDiffKey('abc', 'f0.dart'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('ensureCommitFileDiff sends once while in flight, never for a '
+        'cached or failed key, and again once the key is evicted', () {
+      c.ensureCommitFileDiff('abc', 'a.dart', oldPath: '');
+      c.ensureCommitFileDiff('abc', 'a.dart', oldPath: '');
+      expect(bindings.commitFileDiffRequests, hasLength(1));
+
+      c.debugHandleEvent(diff('a.dart'));
+      c.ensureCommitFileDiff('abc', 'a.dart', oldPath: '');
+      expect(bindings.commitFileDiffRequests, hasLength(1));
+
+      c.requestCommitFileDiff('abc', 'b.dart', oldPath: '');
+      c.debugHandleEvent(diff('b.dart', error: 'bad'));
+      c.ensureCommitFileDiff('abc', 'b.dart', oldPath: '');
+      expect(bindings.commitFileDiffRequests, hasLength(2));
+
+      for (int i = 0; i < kMaxCachedFullDiffs; i++) {
+        c.debugHandleEvent(diff('f$i.dart'));
+      }
+      expect(c.state.commitFileDiffs.containsKey(a), isFalse);
+      c.ensureCommitFileDiff('abc', 'a.dart', oldPath: 'old.dart');
+      expect(bindings.commitFileDiffRequests, hasLength(3));
+      expect(bindings.commitFileDiffRequests.last['oldPath'], 'old.dart');
+    });
+
+    test('a full-diff failure records its error and drops the cached full '
+        'diff; a request clears it', () {
+      c.requestCommitFileFullDiff('abc', 'a.dart', oldPath: '');
+      c.debugHandleEvent(full('a.dart'));
+      expect(c.state.commitFileFullDiffs.containsKey(a), isTrue);
+
+      final int before = _errorLines(c);
+      c.debugHandleEvent(full('a.dart', error: 'fatal: bad object'));
+      expect(c.state.commitFileFullDiffErrors[a]?.message, 'fatal: bad object');
+      expect(c.state.commitFileFullDiffs.containsKey(a), isFalse);
+      expect(_errorLines(c), before + 1);
+      expect(c.state.lastError, isNull);
+
+      c.requestCommitFileFullDiff('abc', 'a.dart', oldPath: '');
+      expect(c.state.commitFileFullDiffErrors.containsKey(a), isFalse);
+    });
+
+    test('a full-diff success clears its error; an export 0 sets it without '
+        'a log line', () {
+      c.debugHandleEvent(full('a.dart', error: 'bad'));
+      c.debugHandleEvent(full('a.dart'));
+      expect(c.state.commitFileFullDiffErrors.containsKey(a), isFalse);
+
+      bindings.answer = 0;
+      final int before = _errorLines(c);
+      c.requestCommitFileFullDiff('abc', 'a.dart', oldPath: '');
+      expect(
+        c.state.commitFileFullDiffErrors[a]?.message,
+        'Native error in gbm_request_commit_file_full_diff',
+      );
+      expect(_errorLines(c), before);
+    });
+  });
 }

@@ -108,7 +108,8 @@ String workingCopyDiffKey(String path, {required bool staged}) =>
 const int kMaxCachedWorkingCopyDiffs = 4;
 
 /// Upper bound on each read-only full-file map History and Compare keep
-/// ([RepoSessionState.commitFileFullDiffs],
+/// ([RepoSessionState.commitFileDiffs], whose entries are -U3 rather than
+/// whole files, [RepoSessionState.commitFileFullDiffs],
 /// [RepoSessionState.compareFileFullDiffs],
 /// [RepoSessionState.compareWorkingCopyFileFullDiffs]): a whole file per
 /// entry, so
@@ -119,6 +120,7 @@ const int kMaxCachedWorkingCopyDiffs = 4;
 /// draws the -U3 diff until the full one lands.
 const int kMaxCachedFullDiffs = 4;
 
+/// [RepoSessionState.commitFileDiffs]' and
 /// [RepoSessionState.commitFileFullDiffs]' key: the commit and the path the
 /// request named (a NUL cannot occur in either). Compare's map reuses
 /// [CompareFileDiffResult.key].
@@ -575,8 +577,10 @@ class RepoSessionState {
     this.commitFileCountCache = const <String, int>{},
     this.lastFileHistory,
     this.lastCommitFiles,
-    this.selectedCommitFileDiff,
+    this.commitFileDiffs = const <String, ParsedDiff>{},
+    this.commitFileDiffErrors = const <String, GitError>{},
     this.commitFileFullDiffs = const <String, ParsedDiff>{},
+    this.commitFileFullDiffErrors = const <String, GitError>{},
     this.lastLineHistory,
     this.lastReflog,
     this.undoJournal = const <UndoEntry>[],
@@ -741,13 +745,28 @@ class RepoSessionState {
   /// The changed files History last asked for, under the commit's oid:
   /// pending, its files, or its failure (read-failure-states-spec.html, H1).
   final KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles;
-  final ParsedDiff? selectedCommitFileDiff;
+
+  /// One file's -U3 diff in a commit (GBM_EVENT_COMMIT_FILE_DIFF_READY),
+  /// under [commitFileFullDiffKey], bounded by [kMaxCachedFullDiffs]. History's
+  /// Commit detail and the File history panel each read their own key, so
+  /// neither draws the other's file; a surface whose key is missing reads it
+  /// again (ruling 「oid + path 快取，但因為有上限，所以沒有值需要重讀」).
+  final Map<String, ParsedDiff> commitFileDiffs;
+
+  /// [commitFileDiffs]' failures under the same key and bound: set by a
+  /// failure reply or an export that queued nothing, cleared by a request
+  /// for the key and by its success (read-failure-states-spec.html, H2).
+  final Map<String, GitError> commitFileDiffErrors;
 
   /// History's full-file reads (GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY),
   /// under [commitFileFullDiffKey], bounded by [kMaxCachedFullDiffs]. Apart
-  /// from [selectedCommitFileDiff] so a full reply never replaces the -U3
-  /// diff the file-history panel also reads.
+  /// from [commitFileDiffs] so a full reply never replaces a -U3 diff.
   final Map<String, ParsedDiff> commitFileFullDiffs;
+
+  /// [commitFileFullDiffs]' failures, as [compareFileFullDiffErrors] is to
+  /// [compareFileFullDiffs]: a failure also drops the key's full diff, so the
+  /// banner never stands over a stale whole file.
+  final Map<String, GitError> commitFileFullDiffErrors;
 
   /// The line history the panel last asked for, under its key: pending, its
   /// steps, or its failure (read-failure-states-spec.html).
@@ -1014,8 +1033,10 @@ class RepoSessionState {
     Map<String, int>? commitFileCountCache,
     KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory,
     KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles,
-    ParsedDiff? selectedCommitFileDiff,
+    Map<String, ParsedDiff>? commitFileDiffs,
+    Map<String, GitError>? commitFileDiffErrors,
     Map<String, ParsedDiff>? commitFileFullDiffs,
+    Map<String, GitError>? commitFileFullDiffErrors,
     KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>? lastLineHistory,
     KeyedReadReply<ReflogKey, List<ReflogEntry>>? lastReflog,
     List<UndoEntry>? undoJournal,
@@ -1103,9 +1124,11 @@ class RepoSessionState {
       commitFileCountCache: commitFileCountCache ?? this.commitFileCountCache,
       lastFileHistory: lastFileHistory ?? this.lastFileHistory,
       lastCommitFiles: lastCommitFiles ?? this.lastCommitFiles,
-      selectedCommitFileDiff:
-          selectedCommitFileDiff ?? this.selectedCommitFileDiff,
+      commitFileDiffs: commitFileDiffs ?? this.commitFileDiffs,
+      commitFileDiffErrors: commitFileDiffErrors ?? this.commitFileDiffErrors,
       commitFileFullDiffs: commitFileFullDiffs ?? this.commitFileFullDiffs,
+      commitFileFullDiffErrors:
+          commitFileFullDiffErrors ?? this.commitFileFullDiffErrors,
       lastLineHistory: lastLineHistory ?? this.lastLineHistory,
       lastReflog: lastReflog ?? this.lastReflog,
       undoJournal: undoJournal ?? this.undoJournal,
@@ -1852,29 +1875,66 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.commitFileDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final Map<String, dynamic>? diff =
-              payload['diff'] as Map<String, dynamic>?;
-          if (diff != null) {
+          final String key = commitFileFullDiffKey(
+            payload['oid'] as String,
+            payload['path'] as String,
+          );
+          _commitFileDiffsInFlight.remove(key);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
             state = state.copyWith(
-              selectedCommitFileDiff: ParsedDiff.fromJson(diff),
+              commitFileDiffs: <String, ParsedDiff>{...state.commitFileDiffs}
+                ..remove(key),
+              commitFileDiffErrors: _mergedBounded(
+                state.commitFileDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              commitFileDiffs: _mergedBounded(
+                state.commitFileDiffs,
+                key,
+                ParsedDiff.fromJson(payload['diff'] as Map<String, dynamic>),
+              ),
+              commitFileDiffErrors: <String, GitError>{
+                ...state.commitFileDiffErrors,
+              }..remove(key),
             );
           }
         }
       case GbmEventType.commitFileFullDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final Map<String, dynamic>? diff =
-              payload['diff'] as Map<String, dynamic>?;
-          if (diff != null) {
+          final String key = commitFileFullDiffKey(
+            payload['oid'] as String,
+            payload['path'] as String,
+          );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              commitFileFullDiffs: <String, ParsedDiff>{
+                ...state.commitFileFullDiffs,
+              }..remove(key),
+              commitFileFullDiffErrors: _mergedBounded(
+                state.commitFileFullDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else {
             state = state.copyWith(
               commitFileFullDiffs: _mergedBounded(
                 state.commitFileFullDiffs,
-                commitFileFullDiffKey(
-                  payload['oid'] as String,
-                  payload['path'] as String,
-                ),
-                ParsedDiff.fromJson(diff),
+                key,
+                ParsedDiff.fromJson(payload['diff'] as Map<String, dynamic>),
               ),
+              commitFileFullDiffErrors: <String, GitError>{
+                ...state.commitFileFullDiffErrors,
+              }..remove(key),
             );
           }
         }
@@ -4868,7 +4928,8 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }
 
   /// Async: fires GBM_EVENT_COMMIT_FILE_DIFF_READY into
-  /// [RepoSessionState.selectedCommitFileDiff].
+  /// [RepoSessionState.commitFileDiffs], or its failure into
+  /// [RepoSessionState.commitFileDiffErrors], under [commitFileFullDiffKey].
   ///
   /// [oldPath] is the file's name before the commit when the commit renamed
   /// it (`''` otherwise): without it git sees only the new name and diffs the
@@ -4879,11 +4940,32 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     required String oldPath,
   }) {
     if (_session == nullptr) return;
+    final String key = commitFileFullDiffKey(oid, path);
+    state = state.copyWith(
+      commitFileDiffErrors: <String, GitError>{...state.commitFileDiffErrors}
+        ..remove(key),
+    );
     final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCommitFileDiff(_session, oidPtr, pathPtr, oldPathPtr);
+      final int queued = _bindings.requestCommitFileDiff(
+        _session,
+        oidPtr,
+        pathPtr,
+        oldPathPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          commitFileDiffErrors: _mergedBounded(
+            state.commitFileDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      } else {
+        _commitFileDiffsInFlight.add(key);
+      }
     } finally {
       malloc.free(oidPtr);
       malloc.free(pathPtr);
@@ -4891,25 +4973,65 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     }
   }
 
+  /// [requestCommitFileDiff] unless the key is cached, failed or already
+  /// asked for: for a surface that finds its file selected with nothing
+  /// behind it -- evicted by [kMaxCachedFullDiffs], or never read for this
+  /// surface. A failed key is read again only by asking for it, never by a
+  /// rebuild.
+  void ensureCommitFileDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    final String key = commitFileFullDiffKey(oid, path);
+    if (state.commitFileDiffs.containsKey(key) ||
+        state.commitFileDiffErrors.containsKey(key) ||
+        _commitFileDiffsInFlight.contains(key)) {
+      return;
+    }
+    requestCommitFileDiff(oid, path, oldPath: oldPath);
+  }
+
+  /// The [requestCommitFileDiff] keys sent and not yet answered, so
+  /// [ensureCommitFileDiff] does not send a second read for one.
+  final Set<String> _commitFileDiffsInFlight = <String>{};
+
   /// [requestCommitFileDiff] with unlimited context, for History's full-file
   /// view. Async: fires GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY into
-  /// [RepoSessionState.commitFileFullDiffs] under [commitFileFullDiffKey].
+  /// [RepoSessionState.commitFileFullDiffs], or its failure into
+  /// [RepoSessionState.commitFileFullDiffErrors], under
+  /// [commitFileFullDiffKey].
   void requestCommitFileFullDiff(
     String oid,
     String path, {
     required String oldPath,
   }) {
     if (_session == nullptr) return;
+    final String key = commitFileFullDiffKey(oid, path);
+    state = state.copyWith(
+      commitFileFullDiffErrors: <String, GitError>{
+        ...state.commitFileFullDiffErrors,
+      }..remove(key),
+    );
     final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCommitFileFullDiff(
+      final int queued = _bindings.requestCommitFileFullDiff(
         _session,
         oidPtr,
         pathPtr,
         oldPathPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          commitFileFullDiffErrors: _mergedBounded(
+            state.commitFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(oidPtr);
       malloc.free(pathPtr);

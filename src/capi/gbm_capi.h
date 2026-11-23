@@ -200,8 +200,10 @@ enum GbmEventType {
     /// Reply to gbm_request_commit_files(). On failure, "files" is null and
     /// "error" carries the GitError JSON under the same oid.
     GBM_EVENT_COMMIT_FILES_READY = 27,
-    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON}.
-    /// Reply to gbm_request_commit_file_diff().
+    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON,
+    /// "error": null}. Reply to gbm_request_commit_file_diff(). On failure,
+    /// "diff" is null and "error" carries the GitError JSON under the same
+    /// oid and path.
     GBM_EVENT_COMMIT_FILE_DIFF_READY = 28,
 
     /// payload: {"left": string, "right": string, "threeDot": bool,
@@ -313,8 +315,9 @@ enum GbmEventType {
     /// the same shape as GBM_EVENT_WORKING_COPY_DIFF_READY. Reply to
     /// gbm_working_copy_full_diff(); its diff is one hunk of the whole file.
     GBM_EVENT_WORKING_COPY_FULL_DIFF_READY = 41,
-    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON},
-    /// the same shape as GBM_EVENT_COMMIT_FILE_DIFF_READY. Reply to
+    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON,
+    /// "error": null}, the same shape as GBM_EVENT_COMMIT_FILE_DIFF_READY,
+    /// failure included. Reply to
     /// gbm_request_commit_file_full_diff(); its diff is one hunk of the whole
     /// file.
     GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY = 42,
@@ -540,28 +543,30 @@ GBM_API const uint8_t* gbm_graph_snapshot_edges(GbmSessionHandle session,
 GBM_API int32_t gbm_request_commit_files(GbmSessionHandle session, const char* oid);
 
 /// Requests the full diff for a specific file in a commit. Async: fires
-/// GBM_EVENT_COMMIT_FILE_DIFF_READY with a ParsedDiff JSON payload, or
-/// GBM_EVENT_ERROR_OCCURRED on failure.
+/// GBM_EVENT_COMMIT_FILE_DIFF_READY with a ParsedDiff JSON payload, or with
+/// "diff": null and "error" on failure -- never GBM_EVENT_ERROR_OCCURRED.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
 ///
 /// `oldPath` (NULL or empty for none) is the file's name before the commit
 /// when the commit renamed it -- the changed-files list's `oldPath`. It joins
 /// the pathspec so git can pair the rename; the reply still holds only the
 /// file whose new path is `path`.
-GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,
-                                          const char* oid,
-                                          const char* path,
-                                          const char* oldPath);
+GBM_API int32_t gbm_request_commit_file_diff(GbmSessionHandle session,
+                                             const char* oid,
+                                             const char* path,
+                                             const char* oldPath);
 
 /// The same diff as gbm_request_commit_file_diff() with unlimited context, so
 /// its one hunk holds every line of the file (DiffOptions::fullFile()), for
 /// History's full-file view. Queued behind other reads rather than in front of
 /// them, as gbm_working_copy_full_diff(). Async: fires
-/// GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
-/// failure. `oldPath` as for gbm_request_commit_file_diff().
-GBM_API void gbm_request_commit_file_full_diff(GbmSessionHandle session,
-                                               const char* oid,
-                                               const char* path,
-                                               const char* oldPath);
+/// GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY on success and on failure. `oldPath`
+/// and the return value as for gbm_request_commit_file_diff().
+GBM_API int32_t gbm_request_commit_file_full_diff(GbmSessionHandle session,
+                                                  const char* oid,
+                                                  const char* path,
+                                                  const char* oldPath);
 
 // --- Compare (M6) ----------------------------------------------------------
 // Two-ref comparison queries backing the Compare tab (spec page 12): unlike

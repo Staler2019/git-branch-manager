@@ -135,9 +135,12 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
     _session.requestCommitFileDiff(
       entry.oid,
       _pathAt(entry),
-      oldPath: entry.status.startsWith('R') ? entry.renamedFrom : '',
+      oldPath: _oldPathAt(entry),
     );
   }
+
+  String _oldPathAt(FileHistoryEntry entry) =>
+      entry.status.startsWith('R') ? entry.renamedFrom : '';
 
   String _pathAt(FileHistoryEntry entry) =>
       entry.path.isEmpty ? widget.path : entry.path;
@@ -159,7 +162,29 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
     final FileHistoryEntry? selected = entries
         .where((FileHistoryEntry e) => e.oid == _selectedOid)
         .firstOrNull;
-    final ParsedDiff? diff = session.selectedCommitFileDiff;
+    // The selected commit's own diff, under its own key: never History's,
+    // which reads the same map for another file or commit.
+    final String? diffKey = selected == null
+        ? null
+        : commitFileFullDiffKey(selected.oid, _pathAt(selected));
+    final ParsedDiff? diff = diffKey == null
+        ? null
+        : session.commitFileDiffs[diffKey];
+    final GitError? diffError = diffKey == null
+        ? null
+        : session.commitFileDiffErrors[diffKey];
+    // Evicted by the bounded cache while selected: read again (ruling
+    // 「oid + path 快取，但因為有上限，所以沒有值需要重讀」).
+    if (selected != null && diff == null && diffError == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _session.ensureCommitFileDiff(
+          selected.oid,
+          _pathAt(selected),
+          oldPath: _oldPathAt(selected),
+        );
+      });
+    }
 
     return GbmPanelTabShell(
       // P19 樣板規則 1's 「各自記憶…splitter」. Suffixed with the subject
@@ -171,12 +196,20 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
       storageId: panelStorageId(GbmPanelKind.fileHistory, subject: widget.path),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a commit to see how it changed this file',
-      banner: error == null
-          ? null
-          : GbmWarningBanner(
+      // The list's failure and the selected diff's cannot both be live --
+      // with the list failed there is nothing to select -- so one slot
+      // (read-failure-states-spec.html §3 row 21, 「面板 banner」).
+      banner: error != null
+          ? GbmWarningBanner(
               message: '無法載入 ${widget.path} 的 file history。${error.message}',
               action: const GbmOpenLogButton(),
-            ),
+            )
+          : diffError != null && selected != null
+          ? GbmWarningBanner(
+              message: '無法載入 ${_pathAt(selected)} 的 diff。${diffError.message}',
+              action: const GbmOpenLogButton(),
+            )
+          : null,
       toolbar: PanelToolbarSpec(
         maintenance: <Widget>[
           const Tooltip(
@@ -255,7 +288,7 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
                 );
               },
             ),
-      detail: selected == null
+      detail: selected == null || diffError != null
           ? const SizedBox.shrink()
           : diff == null
           ? const Center(child: CircularProgressIndicator())

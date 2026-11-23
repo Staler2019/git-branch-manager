@@ -1168,6 +1168,88 @@ TEST_F(ReadFailureApiTest, CommitFilesThatCannotBePostedReplyWithAnErrorAndRetur
     EXPECT_EQ(failed, 1u);
 }
 
+TEST_F(ReadFailureApiTest, CommitFileDiffThatThrowsRepliesUnderItsKeyWithAnError) {
+    gbm_test_fail_read("Session::requestCommitFileDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_diff(session_, head.c_str(), "a.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILE_DIFF_READY));
+    const Events events = log_.snapshot();
+    const std::string reply = *firstOf(events, GBM_EVENT_COMMIT_FILE_DIFF_READY);
+    EXPECT_TRUE(contains(reply, "\"oid\":\"" + head + "\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"path\":\"a.txt\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"diff\":null")) << reply;
+    EXPECT_TRUE(contains(reply, "\"codeName\":\"Unknown\"")) << reply;
+    EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, CommitFileDiffThatCannotBeHandedToPostReadReturnsZeroAndNeverReplies) {
+    gbm_test_fail_read("pre:Session::requestCommitFileDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_diff(session_, head.c_str(), "a.txt", ""), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_FILE_DIFF_READY), 0u);
+    const std::vector<std::string> reports = nativeErrors();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(contains(reports[0], "\"where\":\"gbm_request_commit_file_diff\"")) << reports[0];
+}
+
+TEST_F(ReadFailureApiTest, CommitFileDiffThatCannotBePostedRepliesWithAnErrorAndReturnsOne) {
+    gbm_test_fail_read("post:Session::requestCommitFileDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_diff(session_, head.c_str(), "a.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILE_DIFF_READY));
+    std::size_t failed = 0;
+    for (const auto& [type, payload] : log_.snapshot()) {
+        if (type == GBM_EVENT_COMMIT_FILE_DIFF_READY && contains(payload, "\"error\":{")) ++failed;
+    }
+    EXPECT_EQ(failed, 1u);
+}
+
+TEST_F(ReadFailureApiTest, CommitFileFullDiffThatThrowsRepliesUnderItsKeyWithAnError) {
+    gbm_test_fail_read("Session::requestCommitFileFullDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_full_diff(session_, head.c_str(), "a.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY));
+    const Events events = log_.snapshot();
+    const std::string reply = *firstOf(events, GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
+    EXPECT_TRUE(contains(reply, "\"oid\":\"" + head + "\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"path\":\"a.txt\"")) << reply;
+    EXPECT_TRUE(contains(reply, "\"diff\":null")) << reply;
+    EXPECT_TRUE(contains(reply, "\"codeName\":\"Unknown\"")) << reply;
+    EXPECT_EQ(countOf(events, GBM_EVENT_ERROR_OCCURRED), 0u);
+}
+
+TEST_F(ReadFailureApiTest, CommitFileFullDiffThatCannotBeHandedToPostReadReturnsZeroAndNeverReplies) {
+    gbm_test_fail_read("pre:Session::requestCommitFileFullDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_full_diff(session_, head.c_str(), "a.txt", ""), 0);
+    EXPECT_GT(gbm_last_result_json_len(), 0);
+
+    sharedReadPool().drain();
+    EXPECT_EQ(countOf(log_.snapshot(), GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY), 0u);
+    const std::vector<std::string> reports = nativeErrors();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(contains(reports[0], "\"where\":\"gbm_request_commit_file_full_diff\"")) << reports[0];
+}
+
+TEST_F(ReadFailureApiTest, CommitFileFullDiffThatCannotBePostedRepliesWithAnErrorAndReturnsOne) {
+    gbm_test_fail_read("post:Session::requestCommitFileFullDiff");
+    const std::string head = headOid();
+    EXPECT_EQ(gbm_request_commit_file_full_diff(session_, head.c_str(), "a.txt", ""), 1);
+
+    ASSERT_TRUE(waitForEvent(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY));
+    std::size_t failed = 0;
+    for (const auto& [type, payload] : log_.snapshot()) {
+        if (type == GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY && contains(payload, "\"error\":{")) ++failed;
+    }
+    EXPECT_EQ(failed, 1u);
+}
+
 // An LFS refresh that fails says so on its own event (read-failure-states-spec.html, R class):
 // GBM_EVENT_LFS_UPDATED carries {"error"}, never GBM_EVENT_ERROR_OCCURRED. This test once
 // asserted the opposite -- that a throw answered with an empty payload, "whatever it had" -- which

@@ -46,6 +46,10 @@ class ReadBindings extends FakeGbmBindings {
 
   final List<Map<String, Object?>> blameRequests = <Map<String, Object?>>[];
   final List<String> commitFilesRequests = <String>[];
+  final List<Map<String, Object?>> commitFileDiffRequests =
+      <Map<String, Object?>>[];
+  final List<Map<String, Object?>> commitFileFullDiffRequests =
+      <Map<String, Object?>>[];
   final List<Map<String, Object?>> fileHistoryRequests =
       <Map<String, Object?>>[];
   final List<Map<String, Object?>> lineHistoryRequests =
@@ -331,6 +335,44 @@ class ReadBindings extends FakeGbmBindings {
       (Pointer<Void> session, Pointer<Utf8> oid) {
         commitFilesRequests.add(oid.toDartString());
         if (answer == 0) _stage(nativeErrorJson('gbm_request_commit_files'));
+        return answer;
+      };
+
+  @override
+  RequestCommitFileDiffDart get requestCommitFileDiff =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> oid,
+        Pointer<Utf8> path,
+        Pointer<Utf8> oldPath,
+      ) {
+        commitFileDiffRequests.add(<String, Object?>{
+          'oid': oid.toDartString(),
+          'path': path.toDartString(),
+          'oldPath': oldPath.toDartString(),
+        });
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_commit_file_diff'));
+        }
+        return answer;
+      };
+
+  @override
+  RequestCommitFileDiffDart get requestCommitFileFullDiff =>
+      (
+        Pointer<Void> session,
+        Pointer<Utf8> oid,
+        Pointer<Utf8> path,
+        Pointer<Utf8> oldPath,
+      ) {
+        commitFileFullDiffRequests.add(<String, Object?>{
+          'oid': oid.toDartString(),
+          'path': path.toDartString(),
+          'oldPath': oldPath.toDartString(),
+        });
+        if (answer == 0) {
+          _stage(nativeErrorJson('gbm_request_commit_file_full_diff'));
+        }
         return answer;
       };
 

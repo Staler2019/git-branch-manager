@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/models/changed_file.dart';
 import '../../../data/models/commit_meta.dart';
+import '../../../data/models/git_error.dart';
 import '../../../data/models/parsed_diff.dart';
 import '../../../data/models/working_copy_status.dart';
 import '../../../data/repositories/app_preferences_repository.dart';
@@ -15,7 +16,9 @@ import '../../../data/repositories/working_copy_repository.dart';
 import '../../../routing/route_paths.dart';
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/gbm_banner.dart';
 import '../../../widgets/gbm_button.dart';
+import '../../../widgets/gbm_open_log_button.dart';
 import '../../diff/widgets/readonly_file_diff_pane.dart';
 
 /// Container: watches the selected commit/file providers for [identity] and
@@ -85,9 +88,6 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
     final CommitMeta? meta = selectedCommitOid == null
         ? null
         : ref.watch(commitMetaProvider(identity))[selectedCommitOid];
-    final ParsedDiff? diff = selectedFilePath == null
-        ? null
-        : ref.watch(commitFileDiffProvider(identity));
     final ({bool on, int maxLines}) fullFilePref = ref.watch(
       appPreferencesProvider.select(
         (AppPreferences p) =>
@@ -98,12 +98,51 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
         selectedCommitOid == null || selectedFilePath == null
         ? null
         : commitFileFullDiffKey(selectedCommitOid, selectedFilePath);
-    final ParsedDiff? fullDiff = fullKey == null
-        ? null
+    final ({
+      ParsedDiff? diff,
+      GitError? error,
+      ParsedDiff? full,
+      GitError? fullError,
+    })
+    read = fullKey == null
+        ? (diff: null, error: null, full: null, fullError: null)
         : ref.watch(
-            repoSessionProvider(identity)
-                .select((RepoSessionState s) => s.commitFileFullDiffs[fullKey]),
+            repoSessionProvider(identity).select(
+              (RepoSessionState s) => (
+                diff: s.commitFileDiffs[fullKey],
+                error: s.commitFileDiffErrors[fullKey],
+                full: s.commitFileFullDiffs[fullKey],
+                fullError: s.commitFileFullDiffErrors[fullKey],
+              ),
+            ),
           );
+    // The selected file with nothing behind it -- evicted from the bounded
+    // cache, or a commit selected from elsewhere -- reads again (ruling
+    // 「oid + path 快取，但因為有上限，所以沒有值需要重讀」). Only once the
+    // commit's files are in, since a rename's old name comes from them;
+    // ensureCommitFileDiff sends nothing while that read is out.
+    final List<ChangedFile> files = ref.watch(commitFilesProvider(identity));
+    if (selectedCommitOid != null &&
+        selectedFilePath != null &&
+        read.diff == null &&
+        read.error == null &&
+        files.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ensureCommitFileDiff(
+          ref,
+          identity,
+          selectedCommitOid,
+          selectedFilePath,
+          oldPath:
+              files
+                  .where((ChangedFile f) => f.path == selectedFilePath)
+                  .firstOrNull
+                  ?.renamedFrom ??
+              '',
+        );
+      });
+    }
     // Turned on from anywhere -- this pane's button or View → Full file --
     // the selected file needs its full diff read. A file tapped while it is
     // already on asks for itself (changed_files_panel.dart); `listen` never
@@ -141,11 +180,13 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
         RoutePaths.workingCopyFor(Uri.encodeComponent(identity.workDir)),
       ),
       meta: meta,
-      diff: diff,
+      diff: read.diff,
+      diffError: read.error,
       diffViewMode: ref.watch(diffViewModeProvider),
       onDiffViewModeChanged: (DiffViewMode mode) =>
           ref.read(diffViewModeProvider.notifier).setMode(mode),
-      fullDiff: fullDiff,
+      fullDiff: read.full,
+      fullDiffError: read.fullError,
       fullFile: fullFilePref.on,
       fullFileMaxLines: fullFilePref.maxLines,
       onToggleFullFile: () =>
@@ -177,6 +218,8 @@ class CommitDetailPanelCore extends StatelessWidget {
     required this.fullFile,
     required this.fullFileMaxLines,
     required this.onToggleFullFile,
+    this.diffError,
+    this.fullDiffError,
   });
 
   final String? selectedFilePath;
@@ -218,6 +261,14 @@ class CommitDetailPanelCore extends StatelessWidget {
   /// when it turns on.
   final VoidCallback onToggleFullFile;
 
+  /// The selected file's diff read failed: the title bar stands over a
+  /// banner and nothing else (read-failure-states-spec.html, H2).
+  final GitError? diffError;
+
+  /// The selected file's full read failed: with Full file on, a banner over
+  /// the -U3 excerpt, which stays (ruling 「C2 banner，片段照留」).
+  final GitError? fullDiffError;
+
   @override
   Widget build(BuildContext context) {
     final int? uncommittedChangeCount = this.uncommittedChangeCount;
@@ -235,6 +286,23 @@ class CommitDetailPanelCore extends StatelessWidget {
       );
     }
 
+    final GitError? diffError = this.diffError;
+    if (diffError != null) {
+      return ReadOnlyFileDiffPane(
+        title: selectedFilePath!,
+        file: null,
+        fullDiffFile: null,
+        fullFile: fullFile,
+        fullFileMaxLines: fullFileMaxLines,
+        mode: diffViewMode,
+        onModeChanged: onDiffViewModeChanged,
+        onToggleFullFile: onToggleFullFile,
+        banner: _failureBanner(
+          '無法載入 $selectedFilePath 的 diff。${diffError.message}',
+        ),
+      );
+    }
+
     final ParsedDiff? diff = this.diff;
     if (diff == null) {
       // No titlebar with the spinner: its switch would have nothing to lay
@@ -245,11 +313,12 @@ class CommitDetailPanelCore extends StatelessWidget {
       );
     }
 
-    final DiffFile? file =
-        diff.files
-            .where((DiffFile f) => f.displayPath == selectedFilePath)
-            .firstOrNull ??
-        diff.files.firstOrNull;
+    // Only the selected file: the diff is read under its own path, so another
+    // file in it would be someone else's.
+    final DiffFile? file = diff.files
+        .where((DiffFile f) => f.displayPath == selectedFilePath)
+        .firstOrNull;
+    final GitError? fullDiffError = this.fullDiffError;
     return ReadOnlyFileDiffPane(
       // `old → new` for a rename (DiffFile.headerText); the selected path
       // until the file is found in the reply.
@@ -262,8 +331,17 @@ class CommitDetailPanelCore extends StatelessWidget {
       onModeChanged: onDiffViewModeChanged,
       onToggleFullFile: onToggleFullFile,
       truncated: diff.truncated,
+      // Only while Full file is on: with it off nothing asked for the read.
+      banner: fullDiffError != null && fullFile
+          ? _failureBanner(
+              '無法載入 $selectedFilePath 的完整檔案。${fullDiffError.message}',
+            )
+          : null,
     );
   }
+
+  static Widget _failureBanner(String message) =>
+      GbmWarningBanner(message: message, action: const GbmOpenLogButton());
 }
 
 /// The uncommitted-changes row's detail face: a count and one way out.

@@ -294,6 +294,25 @@ std::string commitFilesPayload(const std::string& oid,
     return payload;
 }
 
+/// COMMIT_FILE_DIFF_READY's and COMMIT_FILE_FULL_DIFF_READY's one shape, for a diff and for its
+/// failure: the oid and path as requested, then exactly one of `diff` and `error` non-null
+/// (read-failure-states-spec.html, H2).
+std::string commitFileDiffPayload(const std::string& oid,
+                                  const std::string& path,
+                                  const ParsedDiff* diff,
+                                  const GitError* error) {
+    std::string payload = "{\"oid\":";
+    jsonAppendEscaped(payload, oid);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 /// COMPARE_READY's one shape, for a result and for its failure: the refs as requested, then
 /// either the result's fields with `"error":null`, or `error` alone (read-failure-states-spec.html,
 /// C1).
@@ -2170,10 +2189,13 @@ void Session::requestCommitFileDiff(std::string oid, std::string path, std::stri
     postRead(
         ReadLane::Front,
         "Session::requestCommitFileDiff",
-        [this, oid = std::move(oid), path = std::move(path), oldPath = std::move(oldPath)]() {
+        [this, oid, path, oldPath = std::move(oldPath)]() {
             emitCommitFileDiff(oid, path, oldPath, DiffOptions{}, GBM_EVENT_COMMIT_FILE_DIFF_READY);
         },
-        errorReply());
+        [this, oid, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_DIFF_READY,
+                            commitFileDiffPayload(oid, path, nullptr, &error));
+        });
 }
 
 void Session::requestCommitFileFullDiff(std::string oid, std::string path, std::string oldPath) {
@@ -2183,11 +2205,14 @@ void Session::requestCommitFileFullDiff(std::string oid, std::string path, std::
     postRead(
         ReadLane::Back,
         "Session::requestCommitFileFullDiff",
-        [this, oid = std::move(oid), path = std::move(path), oldPath = std::move(oldPath)]() {
+        [this, oid, path, oldPath = std::move(oldPath)]() {
             emitCommitFileDiff(
                 oid, path, oldPath, DiffOptions::fullFile(), GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
         },
-        errorReply());
+        [this, oid, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY,
+                            commitFileDiffPayload(oid, path, nullptr, &error));
+        });
 }
 
 void Session::emitCommitFileDiff(const std::string& oid,
@@ -2199,7 +2224,7 @@ void Session::emitCommitFileDiff(const std::string& oid,
     const GitResult<DiffService::ParsedDiffPtr> result =
         diffs_->commitFileDiff(commitOid, path, oldPath, options, readCancel_.token());
     if (!result) {
-        callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+        callbacks_.emit(eventType, commitFileDiffPayload(oid, path, nullptr, &result.error()));
         return;
     }
     // Same as emitWorkingCopyDiff: two pathspecs can answer with two files
@@ -2210,14 +2235,7 @@ void Session::emitCommitFileDiff(const std::string& oid,
         std::erase_if(onlyRequested.files,
                       [&path](const DiffFile& file) { return file.newPath != path; });
     }
-    std::string payload = "{\"oid\":";
-    jsonAppendEscaped(payload, oid);
-    payload += ",\"path\":";
-    jsonAppendEscaped(payload, path);
-    payload += ",\"diff\":";
-    payload += toJson(onlyRequested);
-    payload += '}';
-    callbacks_.emit(eventType, payload);
+    callbacks_.emit(eventType, commitFileDiffPayload(oid, path, &onlyRequested, nullptr));
 }
 
 void Session::requestCompareRefs(std::string leftRef, std::string rightRef, bool threeDot) {

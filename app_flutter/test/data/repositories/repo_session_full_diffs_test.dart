@@ -78,8 +78,8 @@ void main() {
   });
 
   // History's full-file read (gbm_request_commit_file_full_diff, plan S3-dv
-  // commit 1): its own map, never the single -U3 slot History and the
-  // file-history panel both draw from.
+  // commit 1): its own map, never the -U3 map History and the file-history
+  // panel draw from.
   group('commitFileFullDiffs', () {
     GbmEvent reply(int type, String oid, String path) => GbmEvent(
       type,
@@ -100,20 +100,17 @@ void main() {
       expect(GbmEventType.commitFileFullDiffReady, 42);
     });
 
-    test(
-      'a full reply lands under (oid, path), leaving the -U3 slot alone',
-      () {
-        final FakeRepoSessionController c = _controller();
-        c.debugHandleEvent(
-          reply(GbmEventType.commitFileFullDiffReady, 'abc', 'a.dart'),
-        );
+    test('a full reply lands under (oid, path), leaving the -U3 map alone', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(
+        reply(GbmEventType.commitFileFullDiffReady, 'abc', 'a.dart'),
+      );
 
-        expect(c.state.commitFileFullDiffs.keys, <String>[
-          commitFileFullDiffKey('abc', 'a.dart'),
-        ]);
-        expect(c.state.selectedCommitFileDiff, isNull);
-      },
-    );
+      expect(c.state.commitFileFullDiffs.keys, <String>[
+        commitFileFullDiffKey('abc', 'a.dart'),
+      ]);
+      expect(c.state.commitFileDiffs, isEmpty);
+    });
 
     test('a -U3 reply never lands in the full map', () {
       final FakeRepoSessionController c = _controller();
@@ -121,7 +118,7 @@ void main() {
         reply(GbmEventType.commitFileDiffReady, 'abc', 'a.dart'),
       );
       expect(c.state.commitFileFullDiffs, isEmpty);
-      expect(c.state.selectedCommitFileDiff, isNotNull);
+      expect(c.state.commitFileDiffs, isNotEmpty);
     });
 
     test('is bounded, dropping the least recently answered', () {

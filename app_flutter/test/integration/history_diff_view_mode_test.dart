@@ -116,7 +116,9 @@ void main() {
         'abc123',
         <ChangedFile>[_file('a.dart')],
       ),
-      selectedCommitFileDiff: _diff,
+      commitFileDiffs: <String, ParsedDiff>{
+        commitFileFullDiffKey('abc123', 'a.dart'): _diff,
+      },
       // Seeded so the panel resolves its commit immediately rather than
       // showing an indeterminate CircularProgressIndicator -- left
       // spinning, pumpAndSettle can only time out.
@@ -222,7 +224,9 @@ void main() {
             'abc123',
             <ChangedFile>[renamed()],
           ),
-          selectedCommitFileDiff: _diff,
+          commitFileDiffs: <String, ParsedDiff>{
+            commitFileFullDiffKey('abc123', 'a.dart'): _diff,
+          },
           commitFileFullDiffs: fullDiffs,
           commitMetaCache: const <String, CommitMeta>{
             'abc123': CommitMeta(

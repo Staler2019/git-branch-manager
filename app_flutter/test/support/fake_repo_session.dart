@@ -1232,6 +1232,21 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void ensureCommitFileDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand('ensureCommitFileDiff', <String, Object?>{
+        'oid': oid,
+        'path': path,
+        'oldPath': oldPath,
+      }),
+    );
+  }
+
+  @override
   void requestCommitFileDiff(
     String oid,
     String path, {

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../data/models/changed_file.dart';
 import '../../../data/models/commit_meta.dart';
+import '../../../data/models/commit_meta_lookup.dart';
 import '../../../data/models/git_error.dart';
 import '../../../data/models/parsed_diff.dart';
 import '../../../data/models/working_copy_status.dart';
@@ -84,9 +85,14 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
     final String? selectedCommitOid = ref.watch(
       selectedCommitProvider(identity),
     );
-    final CommitMeta? meta = selectedCommitOid == null
-        ? null
-        : ref.watch(commitMetaProvider(identity))[selectedCommitOid];
+    // Through the lookup, so a reply for another oid does not rebuild this.
+    final CommitMetaLookup meta = selectedCommitOid == null
+        ? const CommitMetaPending()
+        : ref.watch(
+            repoSessionProvider(identity).select(
+              (RepoSessionState s) => commitMetaLookup(s, selectedCommitOid),
+            ),
+          );
     final ({bool on, int maxLines}) fullFilePref = ref.watch(
       appPreferencesProvider.select(
         (AppPreferences p) =>
@@ -169,7 +175,7 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
 
     return CommitDetailPanelCore(
       selectedFilePath: selectedFilePath,
-      hasSelectedCommit: selectedCommitOid != null,
+      selectedCommitOid: selectedCommitOid,
       uncommittedChangeCount: uncommittedChangeCount,
       // Exactly what GbmActionId.viewWorkingCopy's handler does
       // (workspace_screen.dart) -- `go`, not `push`: the Working Copy is a
@@ -200,13 +206,14 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
 /// container/presentational split).
 ///
 /// [selectedFilePath] == null selects the metadata view; non-null selects
-/// the diff view. [hasSelectedCommit] and [meta] are independent because a
-/// commit can be selected while its metadata is still loading.
+/// the diff view. [selectedCommitOid] and [meta] are independent because a
+/// commit can be selected while its metadata is still loading, or after its
+/// read failed (read-failure-states-spec.html §2c H3/H4).
 class CommitDetailPanelCore extends StatelessWidget {
   const CommitDetailPanelCore({
     super.key,
     required this.selectedFilePath,
-    required this.hasSelectedCommit,
+    required this.selectedCommitOid,
     required this.uncommittedChangeCount,
     required this.onOpenWorkingCopy,
     required this.meta,
@@ -222,7 +229,9 @@ class CommitDetailPanelCore extends StatelessWidget {
   });
 
   final String? selectedFilePath;
-  final bool hasSelectedCommit;
+
+  /// Null when no commit is selected.
+  final String? selectedCommitOid;
 
   /// Non-null when History's uncommitted-changes row is selected, and then it
   /// wins over every other face -- that row is not a commit, so neither the
@@ -237,7 +246,9 @@ class CommitDetailPanelCore extends StatelessWidget {
   /// Where the summary's one button goes. Equivalent to Ctrl/Cmd+2.
   final VoidCallback? onOpenWorkingCopy;
 
-  final CommitMeta? meta;
+  /// The selected commit's metadata; [CommitMetaPending] with nothing
+  /// selected.
+  final CommitMetaLookup meta;
   final ParsedDiff? diff;
 
   /// Which layout the diff face uses. A param rather than a `ref.watch` in
@@ -280,7 +291,7 @@ class CommitDetailPanelCore extends StatelessWidget {
 
     if (selectedFilePath == null) {
       return _CommitMetadataView(
-        hasSelectedCommit: hasSelectedCommit,
+        selectedCommitOid: selectedCommitOid,
         meta: meta,
       );
     }
@@ -395,16 +406,17 @@ class _UncommittedSummaryView extends StatelessWidget {
 /// Shows commit metadata: subject, full body, and other metadata.
 class _CommitMetadataView extends StatelessWidget {
   const _CommitMetadataView({
-    required this.hasSelectedCommit,
+    required this.selectedCommitOid,
     required this.meta,
   });
 
-  final bool hasSelectedCommit;
-  final CommitMeta? meta;
+  final String? selectedCommitOid;
+  final CommitMetaLookup meta;
 
   @override
   Widget build(BuildContext context) {
-    if (!hasSelectedCommit) {
+    final String? oid = selectedCommitOid;
+    if (oid == null) {
       return Center(
         child: Text(
           'Select a commit to view details',
@@ -413,9 +425,37 @@ class _CommitMetadataView extends StatelessWidget {
       );
     }
 
-    final CommitMeta? meta = this.meta;
-    if (meta == null) {
-      return const Center(child: CircularProgressIndicator());
+    // 「失敗與查不到都停轉」: the spinner is for pending only.
+    final CommitMeta meta;
+    switch (this.meta) {
+      case CommitMetaAvailable(meta: final CommitMeta found):
+        meta = found;
+      case CommitMetaPending():
+        return const Center(child: CircularProgressIndicator());
+      // H3: a banner at the top of the pane, nothing under it.
+      case CommitMetaReadFailed(:final GitError error):
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            GbmReadFailureBanner(
+              message:
+                  '無法載入 ${oid.length > 7 ? oid.substring(0, 7) : oid} '
+                  '的 commit 資訊。${error.message}',
+              error: error,
+            ),
+          ],
+        );
+      // H4: one centred line in PanelEmptyList's face.
+      case CommitMetaNotInOdb():
+        return Center(
+          child: Text(
+            kCommitNotInOdbSentence,
+            style: TextStyle(
+              fontSize: GbmTypography.textSm,
+              color: context.gbmColors.textTertiary,
+            ),
+          ),
+        );
     }
 
     final GbmColors colors = context.gbmColors;

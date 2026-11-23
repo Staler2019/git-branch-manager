@@ -6,6 +6,7 @@ import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/repositories/history_repository.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
+import 'package:gbm_flutter/data/models/commit_meta_lookup.dart';
 import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
@@ -96,6 +97,17 @@ ParsedDiff _diff() => const ParsedDiff(
 /// rather than holding the mode itself.
 DiffViewMode? _lastReported;
 
+const String _selectedOid = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+
+const GitError _metaError = GitError(
+  code: 3,
+  codeName: 'Io',
+  message: 'git cat-file 已結束：broken pipe',
+  detail: '',
+  argv: <String>['git', 'cat-file', '--batch'],
+  exitCode: -1,
+);
+
 /// Records whether the uncommitted summary's one button fired.
 bool _openedWorkingCopy = false;
 
@@ -104,6 +116,7 @@ Widget _panel({
   required bool hasSelectedCommit,
   required CommitMeta? meta,
   required ParsedDiff? diff,
+  CommitMetaLookup? metaLookup,
   DiffViewMode mode = DiffViewMode.unified,
   int? uncommittedChangeCount,
   GitError? diffError,
@@ -111,10 +124,12 @@ Widget _panel({
   bool fullFile = false,
 }) => CommitDetailPanelCore(
   selectedFilePath: selectedFilePath,
-  hasSelectedCommit: hasSelectedCommit,
+  selectedCommitOid: hasSelectedCommit ? _selectedOid : null,
   uncommittedChangeCount: uncommittedChangeCount,
   onOpenWorkingCopy: () => _openedWorkingCopy = true,
-  meta: meta,
+  meta:
+      metaLookup ??
+      (meta == null ? const CommitMetaPending() : CommitMetaAvailable(meta)),
   diff: diff,
   diffViewMode: mode,
   onDiffViewModeChanged: (DiffViewMode m) => _lastReported = m,
@@ -503,6 +518,111 @@ void main() {
   });
 
   // read-failure-states-spec.html, H2 (21) and History's C2 for 42.
+  // read-failure-states-spec.html §2c H3/H4: 「失敗與查不到都停轉」.
+  group('the selected commit\'s meta', () {
+    testWidgets('H3: a failed read is a banner at the top, no spinner', (
+      tester,
+    ) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: null,
+          hasSelectedCommit: true,
+          meta: null,
+          metaLookup: const CommitMetaReadFailed(_metaError),
+          diff: null,
+        ),
+      );
+
+      expect(
+        find.text('無法載入 a1b2c3d 的 commit 資訊。${_metaError.message}'),
+        findsOneWidget,
+      );
+      expect(
+        identical(
+          tester
+              .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+              .error,
+          _metaError,
+        ),
+        isTrue,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      // At the top of the pane, not centred in it.
+      final Rect banner = tester.getRect(find.byType(GbmReadFailureBanner));
+      final Rect pane = tester.getRect(find.byType(CommitDetailPanelCore));
+      expect(banner.top, pane.top);
+    });
+
+    testWidgets('H4: a commit git does not have is one centred line, no '
+        'spinner', (tester) async {
+      await pumpGbmWidget(
+        tester,
+        child: _panel(
+          selectedFilePath: null,
+          hasSelectedCommit: true,
+          meta: null,
+          metaLookup: const CommitMetaNotInOdb(),
+          diff: null,
+        ),
+      );
+
+      const String sentence = 'This commit is no longer in the object database';
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(GbmWarningBanner), findsNothing);
+      // PanelEmptyList's face (spec §5 Inferred: 「H4 的置中空狀態文字樣式比照 PanelEmptyList」).
+      final TextStyle? style = tester.widget<Text>(find.text(sentence)).style;
+      expect(style?.fontSize, GbmTypography.textSm);
+      expect(
+        style?.color,
+        tokensFor(GbmThemeVariant.darkTechnical).textTertiary,
+      );
+      final Rect text = tester.getRect(find.text(sentence));
+      final Rect pane = tester.getRect(find.byType(CommitDetailPanelCore));
+      expect(text.center.dx, closeTo(pane.center.dx, 1));
+      expect(text.center.dy, closeTo(pane.center.dy, 1));
+    });
+
+    // Over the provider: the panel reads its commit through commitMetaLookup.
+    testWidgets('the panel draws the session\'s failure for its commit', (
+      tester,
+    ) async {
+      final FakeRepoSessionController fake = FakeRepoSessionController(
+        panelTestIdentity,
+        const RepoSessionState(
+          isOpen: true,
+          commitMetaErrors: <String, GitError>{_selectedOid: _metaError},
+        ),
+      );
+      await pumpGbmWidget(
+        tester,
+        child: CommitDetailPanel(identity: panelTestIdentity),
+        overrides: <Override>[
+          repoSessionProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => fake),
+          selectedCommitProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => _selectedOid),
+        ],
+      );
+      await tester.pump();
+      expect(find.byType(GbmReadFailureBanner), findsOneWidget);
+
+      fake.emit(
+        fake.state.copyWith(
+          commitMetaErrors: const <String, GitError>{},
+          commitMetaNotFound: const <String>{_selectedOid},
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(GbmReadFailureBanner), findsNothing);
+      expect(
+        find.text('This commit is no longer in the object database'),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('a failed read', () {
     testWidgets('21: the banner sits under the title bar, with no body and '
         'no spinner', (tester) async {

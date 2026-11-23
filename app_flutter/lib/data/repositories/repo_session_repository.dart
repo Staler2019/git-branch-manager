@@ -4755,15 +4755,30 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// A read's failure reply, logged as the session-wide `ERROR_OCCURRED`
   /// handler logs one, without [RepoSessionState.lastError].
   void _logReadFailure(GitError error) {
+    final GbmLogEntry entry = AppLogEvents.errorOccurred(
+      codeName: error.codeName,
+      message: error.message,
+      atEpochMs: _nowEpochMs(),
+    );
+    _readFailureLogLines[error] = entry;
     state = state.withOperationRecord(
-      AppLogEvents.errorOccurred(
-        codeName: error.codeName,
-        message: error.message,
-        atEpochMs: _nowEpochMs(),
-      ),
+      entry,
       maxEntries: maxOperationLogEntries,
     );
   }
+
+  /// The log line a read failure wrote, keyed by the very [GitError] object
+  /// the failure stored in state -- which is the one its banner draws, so
+  /// `Open log` can open the drawer at that line rather than the newest error
+  /// (read-failure-states-spec.html §2d). Null for an error never logged:
+  /// an export that returned 0 stages its error, and the native error channel
+  /// logs that one instead. An [Expando] so a failure state dropped from
+  /// [state] takes its entry with it.
+  final Expando<GbmLogEntry> _readFailureLogLines = Expando<GbmLogEntry>();
+
+  /// See [_readFailureLogLines]. The caller still has to check the entry is
+  /// in [RepoSessionState.operationLog]: the cap may have trimmed it.
+  GbmLogEntry? logEntryFor(GitError error) => _readFailureLogLines[error];
 
   /// The error a refreshed list's `*_UPDATED` event carries when the refresh
   /// failed, logged as the session-wide `ERROR_OCCURRED` handler logs one
@@ -4775,14 +4790,7 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     final Object? json = payload['error'];
     if (json is! Map<String, dynamic>) return null;
     final GitError error = GitError.fromJson(json);
-    state = state.withOperationRecord(
-      AppLogEvents.errorOccurred(
-        codeName: error.codeName,
-        message: error.message,
-        atEpochMs: _nowEpochMs(),
-      ),
-      maxEntries: maxOperationLogEntries,
-    );
+    _logReadFailure(error);
     return error;
   }
 

@@ -9,9 +9,8 @@ import '../../data/models/remote_info.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import 'add_remote_prompt.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
@@ -128,9 +127,9 @@ class _RemotesPanelState extends ConsumerState<RemotesPanel> {
       emptyDetailMessage: 'Select a remote to see its details',
       banner: listError == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message: '無法載入 remote 清單。${listError.message}',
-              action: const GbmOpenLogButton(),
+              error: listError,
             ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[

@@ -9,9 +9,8 @@ import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'lfs_pattern_match.dart';
 import 'panel_filter_field.dart';
@@ -136,9 +135,9 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
       emptyDetailMessage: 'Select a tracked pattern to see its files',
       banner: listError == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message: '無法載入 LFS 清單。${listError.message}',
-              action: const GbmOpenLogButton(),
+              error: listError,
             ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[

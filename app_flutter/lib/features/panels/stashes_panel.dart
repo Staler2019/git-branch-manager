@@ -11,9 +11,8 @@ import '../../data/models/stash_entry.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../history_graph/widgets/graph_date_format.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
@@ -157,14 +156,14 @@ class _StashesPanelState extends ConsumerState<StashesPanel> {
       // One banner. A failed refresh keeps the list it had (R class) and,
       // covering the whole panel, wins over the selected stash's diff.
       banner: listError != null
-          ? GbmWarningBanner(
+          ? GbmReadFailureBanner(
               message: '無法載入 stash 清單。${listError.message}',
-              action: const GbmOpenLogButton(),
+              error: listError,
             )
           : diffError != null
-          ? GbmWarningBanner(
+          ? GbmReadFailureBanner(
               message: '無法載入 stash@{$selected} 的變更。${diffError.message}',
-              action: const GbmOpenLogButton(),
+              error: diffError,
             )
           : null,
       detailIsEmpty: selected == null,

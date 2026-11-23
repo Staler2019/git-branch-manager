@@ -11,9 +11,8 @@ import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../../widgets/gbm_row.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
@@ -166,10 +165,10 @@ class _InteractiveRebasePanelState
           'with it',
       banner: error == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message:
                   '無法載入 ${reply?.key.upstream} 的 rebase plan。${error.message}',
-              action: const GbmOpenLogButton(),
+              error: error,
             ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[

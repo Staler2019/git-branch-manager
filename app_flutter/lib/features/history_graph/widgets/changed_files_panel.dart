@@ -29,8 +29,7 @@ import '../../../widgets/file_list_mode_switcher.dart';
 import '../../../widgets/file_change_glyph.dart';
 import '../../../widgets/file_list_mode_toggle_button.dart';
 import '../../../widgets/gbm_badge.dart';
-import '../../../widgets/gbm_banner.dart';
-import '../../../widgets/gbm_open_log_button.dart';
+import '../../../widgets/gbm_read_failure_banner.dart';
 import '../../../widgets/gbm_menu.dart';
 import '../../../routing/dialog_route.dart';
 
@@ -220,11 +219,11 @@ class _ChangedFilesPanelState extends ConsumerState<ChangedFilesPanel> {
           selectedCommitOid != null && reply?.value == null && error == null,
       banner: selectedCommitOid == null || error == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message:
                   '無法載入 ${_shortOid(selectedCommitOid)} 的檔案清單。'
                   '${error.message}',
-              action: const GbmOpenLogButton(),
+              error: error,
             ),
       files: files,
       viewMode: viewMode,

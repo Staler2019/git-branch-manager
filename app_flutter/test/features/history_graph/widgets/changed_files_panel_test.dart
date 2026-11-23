@@ -6,6 +6,7 @@ import 'package:gbm_flutter/features/history_graph/widgets/commit_row.dart';
 import 'package:gbm_flutter/widgets/gbm_badge.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/git_error.dart';
@@ -710,6 +711,14 @@ void main() {
           matching: find.byType(GbmOpenLogButton),
         ),
         findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error
+            .message,
+        'fatal: bad object',
       );
       expect(find.text('No files changed'), findsNothing);
       expect(

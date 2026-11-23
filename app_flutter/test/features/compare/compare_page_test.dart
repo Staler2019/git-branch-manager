@@ -31,6 +31,7 @@ import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/widgets/lucide_icon.dart';
 import 'package:gbm_flutter/widgets/gbm_button.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
@@ -916,6 +917,13 @@ void main() {
           ),
           findsOneWidget,
         );
+        // Open log finds its line by this object (§2d).
+        expect(
+          tester
+              .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+              .error,
+          same(fileError),
+        );
         expect(find.text('No changes'), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsNothing);
       });
@@ -1167,6 +1175,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        same(error),
+      );
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
@@ -1232,6 +1247,13 @@ void main() {
           matching: find.byType(GbmOpenLogButton),
         ),
         findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        same(error),
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
       final Rect banner = tester.getRect(find.byType(GbmWarningBanner));

@@ -16,9 +16,8 @@ import '../../../data/repositories/working_copy_repository.dart';
 import '../../../routing/route_paths.dart';
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/tokens.dart';
-import '../../../widgets/gbm_banner.dart';
+import '../../../widgets/gbm_read_failure_banner.dart';
 import '../../../widgets/gbm_button.dart';
-import '../../../widgets/gbm_open_log_button.dart';
 import '../../diff/widgets/readonly_file_diff_pane.dart';
 
 /// Container: watches the selected commit/file providers for [identity] and
@@ -297,8 +296,9 @@ class CommitDetailPanelCore extends StatelessWidget {
         mode: diffViewMode,
         onModeChanged: onDiffViewModeChanged,
         onToggleFullFile: onToggleFullFile,
-        banner: _failureBanner(
-          '無法載入 $selectedFilePath 的 diff。${diffError.message}',
+        banner: GbmReadFailureBanner(
+          message: '無法載入 $selectedFilePath 的 diff。${diffError.message}',
+          error: diffError,
         ),
       );
     }
@@ -333,15 +333,13 @@ class CommitDetailPanelCore extends StatelessWidget {
       truncated: diff.truncated,
       // Only while Full file is on: with it off nothing asked for the read.
       banner: fullDiffError != null && fullFile
-          ? _failureBanner(
-              '無法載入 $selectedFilePath 的完整檔案。${fullDiffError.message}',
+          ? GbmReadFailureBanner(
+              message: '無法載入 $selectedFilePath 的完整檔案。${fullDiffError.message}',
+              error: fullDiffError,
             )
           : null,
     );
   }
-
-  static Widget _failureBanner(String message) =>
-      GbmWarningBanner(message: message, action: const GbmOpenLogButton());
 }
 
 /// The uncommitted-changes row's detail face: a count and one way out.

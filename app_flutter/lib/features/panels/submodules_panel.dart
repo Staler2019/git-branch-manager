@@ -11,9 +11,8 @@ import '../../data/services/app_action_runner.dart';
 import '../../data/services/app_actions.dart';
 import '../../data/services/desktop_launcher.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
 import 'panel_status_line.dart';
@@ -135,9 +134,9 @@ class _SubmodulesPanelState extends ConsumerState<SubmodulesPanel> {
       emptyDetailMessage: 'Select a submodule to see its details',
       banner: listError == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message: '無法載入 submodule 清單。${listError.message}',
-              action: const GbmOpenLogButton(),
+              error: listError,
             ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[

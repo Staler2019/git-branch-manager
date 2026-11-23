@@ -13,9 +13,8 @@ import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../history_graph/widgets/graph_date_format.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
@@ -166,9 +165,9 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
       emptyDetailMessage: 'Select a reflog entry to see its commit',
       banner: error == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message: '無法載入 $_loadedRef 的 reflog。${error.message}',
-              action: const GbmOpenLogButton(),
+              error: error,
             ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[

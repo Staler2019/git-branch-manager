@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/ffi/event_dispatcher.dart';
 import 'package:gbm_flutter/data/ffi/gbm_bindings.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/blame_result.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
@@ -1896,6 +1897,68 @@ void main() {
         'Native error in gbm_request_commit_file_full_diff',
       );
       expect(_errorLines(c), before);
+    });
+  });
+
+  // Open log on a read-failure banner opens the drawer at the line that
+  // failure wrote (read-failure-states-spec.html §2d; ruling 「併入 S3c 修
+  // （建議）」). Each of the three ways a failure reaches the log is checked
+  // against the error object the banner draws from state.
+  group('the log line a failure wrote (Open log)', () {
+    test('a keyed reply: the blame error maps to its own line', () {
+      c.requestBlame('a.txt');
+      c.debugHandleEvent(_blameFailed('a.txt', 'fatal: no such path'));
+
+      expect(
+        identical(
+          c.logEntryFor(c.state.lastBlame!.error!),
+          c.state.operationLog.last,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a refresh failure: the remotes error maps to its own line', () {
+      c.debugHandleEvent(
+        _refreshFailed(GbmEventType.remotesUpdated, 'fatal: boom'),
+      );
+
+      expect(
+        identical(
+          c.logEntryFor(c.state.remotesError!),
+          c.state.operationLog.last,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a direct site: the commit file diff error maps to its own line, '
+        'not a later one', () {
+      c.requestCommitFileDiff('abc', 'a.dart', oldPath: '');
+      c.debugHandleEvent(
+        readyEvent(GbmEventType.commitFileDiffReady, <String, dynamic>{
+          'oid': 'abc',
+          'path': 'a.dart',
+          'diff': null,
+          'error': gitErrorJson('fatal: bad object'),
+        }),
+      );
+      final GbmLogEntry own = c.state.operationLog.last;
+      c.debugHandleEvent(
+        _refreshFailed(GbmEventType.remotesUpdated, 'fatal: later'),
+      );
+
+      final GitError error =
+          c.state.commitFileDiffErrors[commitFileFullDiffKey('abc', 'a.dart')]!;
+      expect(identical(c.logEntryFor(error), own), isTrue);
+      expect(
+        identical(c.logEntryFor(error), c.state.operationLog.last),
+        isFalse,
+      );
+    });
+
+    test('an error that was never logged maps to nothing', () {
+      expect(c.logEntryFor(GitError.fromJson(gitErrorJson('x'))), isNull);
     });
   });
 }

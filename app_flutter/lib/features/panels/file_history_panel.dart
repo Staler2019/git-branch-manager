@@ -13,10 +13,9 @@ import '../../data/repositories/compare_tabs_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_diff_header_bar.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../diff/diff_page.dart';
 import '../history_graph/widgets/graph_date_format.dart';
 import 'gbm_panel_tab_shell.dart';
@@ -200,14 +199,14 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
       // with the list failed there is nothing to select -- so one slot
       // (read-failure-states-spec.html §3 row 21, 「面板 banner」).
       banner: error != null
-          ? GbmWarningBanner(
+          ? GbmReadFailureBanner(
               message: '無法載入 ${widget.path} 的 file history。${error.message}',
-              action: const GbmOpenLogButton(),
+              error: error,
             )
           : diffError != null && selected != null
-          ? GbmWarningBanner(
+          ? GbmReadFailureBanner(
               message: '無法載入 ${_pathAt(selected)} 的 diff。${diffError.message}',
-              action: const GbmOpenLogButton(),
+              error: diffError,
             )
           : null,
       toolbar: PanelToolbarSpec(

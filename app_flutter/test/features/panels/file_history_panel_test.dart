@@ -24,6 +24,7 @@ import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/routing/route_paths.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:go_router/go_router.dart';
 
@@ -446,6 +447,14 @@ void main() {
           matching: find.byType(GbmOpenLogButton),
         ),
         findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error
+            .message,
+        'fatal: bad object',
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });

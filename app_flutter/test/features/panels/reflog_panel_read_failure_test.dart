@@ -16,6 +16,7 @@ import 'package:gbm_flutter/features/panels/panel_filter_field.dart';
 import 'package:gbm_flutter/features/panels/reflog_panel.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 
 import '../../support/fake_repo_session.dart';
 import '../../support/read_bindings.dart';
@@ -89,6 +90,17 @@ void main() {
         matching: find.byType(GbmOpenLogButton),
       ),
       findsOneWidget,
+    );
+    // The banner carries the stored error object itself, which is how Open
+    // log finds that failure's own log line.
+    expect(
+      identical(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        _error,
+      ),
+      isTrue,
     );
     expect(find.text('reset: moving to HEAD~1'), findsNothing);
   });

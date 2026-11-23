@@ -12,6 +12,7 @@ import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/panels/stashes_panel.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 
 import '../../support/fake_repo_session.dart';
 import '../../support/read_bindings.dart';
@@ -82,6 +83,17 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The banner carries the stored error object itself, which is how Open
+    // log finds that failure's own log line.
+    expect(
+      identical(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        _listError,
+      ),
+      isTrue,
+    );
   });
 
   // (w3) The selected stash's diff failed: the wait ends and the banner
@@ -127,6 +139,17 @@ void main() {
         matching: find.byType(GbmOpenLogButton),
       ),
       findsOneWidget,
+    );
+    // The banner carries the stored error object itself, which is how Open
+    // log finds that failure's own log line.
+    expect(
+      identical(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        _diffError,
+      ),
+      isTrue,
     );
   });
 

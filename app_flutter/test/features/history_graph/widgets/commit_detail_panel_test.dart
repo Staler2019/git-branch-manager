@@ -19,6 +19,7 @@ import 'package:gbm_flutter/theme/tokens.dart';
 import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
 import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 
 import '../../../support/fake_repo_session.dart';
 import '../../../support/pump_app.dart';
@@ -524,6 +525,13 @@ void main() {
           matching: find.byType(GbmOpenLogButton),
         ),
         findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error,
+        same(_badObject),
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('No changes'), findsNothing);

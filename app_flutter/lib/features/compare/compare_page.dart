@@ -20,9 +20,8 @@ import '../../widgets/file_change_glyph.dart';
 import '../../widgets/file_list_mode_switcher.dart';
 import '../../widgets/file_list_mode_toggle_button.dart';
 import '../../widgets/gbm_badge.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../../widgets/gbm_row.dart';
 import '../../widgets/lucide_icon.dart';
 import '../../widgets/split_pane.dart';
@@ -618,6 +617,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       if (session.compareWithWorkingCopyErrors[key] case final GitError error) {
         return _failedResult(
           '無法比較 ${spec.left} 與 Working Copy。${error.message}',
+          error,
         );
       }
       final CompareWithWorkingCopyResult? result =
@@ -661,6 +661,7 @@ class _ComparePageState extends ConsumerState<ComparePage> {
     if (session.compareErrors[key] case final GitError error) {
       return _failedResult(
         '無法比較 ${spec.left} 與 ${spec.right}。${error.message}',
+        error,
       );
     }
     final CompareResult? result = session.compareResults[key];
@@ -695,11 +696,11 @@ class _ComparePageState extends ConsumerState<ComparePage> {
   /// changes, which is not what happened. The diff pane is blank, as with no
   /// file selected but without the hint, since there is nothing to select
   /// (ruling 「留白」).
-  Widget _failedResult(String message) {
+  Widget _failedResult(String message, GitError error) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        GbmWarningBanner(message: message, action: const GbmOpenLogButton()),
+        GbmReadFailureBanner(message: message, error: error),
         Expanded(
           child: _panes(
             commits: null,
@@ -754,7 +755,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
         file: null,
         fullDiffFile: null,
         truncated: false,
-        banner: _failureBanner('無法載入 $_selectedPath 的 diff。${error.message}'),
+        banner: GbmReadFailureBanner(
+          message: '無法載入 $_selectedPath 的 diff。${error.message}',
+          error: error,
+        ),
       );
     }
     final CompareFileDiffResult? diffResult =
@@ -768,9 +772,6 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       fullDiffError: session.compareFileFullDiffErrors[key],
     );
   }
-
-  static Widget _failureBanner(String message) =>
-      GbmWarningBanner(message: message, action: const GbmOpenLogButton());
 
   /// Both branches say 唯讀 in the title bar ([ReadOnlyFileDiffPane]): P12's
   /// 「結果一律唯讀」 (ruling 「5b補回來」), and against Working Copy too by
@@ -805,7 +806,10 @@ class _ComparePageState extends ConsumerState<ComparePage> {
       // C2 over the -U3 excerpt (ruling 「C2 banner，片段照留」); only while
       // Full file is on, since with it off nothing asked for the full read.
       banner: fullDiffError != null && fullFilePref.on
-          ? _failureBanner('無法載入 $_selectedPath 的完整檔案。${fullDiffError.message}')
+          ? GbmReadFailureBanner(
+              message: '無法載入 $_selectedPath 的完整檔案。${fullDiffError.message}',
+              error: fullDiffError,
+            )
           : null,
     );
   }

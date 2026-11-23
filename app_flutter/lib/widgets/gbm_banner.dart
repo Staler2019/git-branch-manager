@@ -12,8 +12,8 @@ class GbmWarningBanner extends StatelessWidget {
   final String message;
 
   /// Drawn after the message, the way P07's conflict mock puts `gbm-btn-sm`
-  /// buttons after its `flex:1` text; a panel's failed read puts
-  /// `GbmOpenLogButton` here (read-failure-states-spec.html, candidate A).
+  /// buttons after its `flex:1` text; a failed read's `GbmReadFailureBanner`
+  /// puts `GbmOpenLogButton` here (read-failure-states-spec.html, candidate A).
   final Widget? action;
 
   @override

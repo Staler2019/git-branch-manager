@@ -22,9 +22,9 @@ import '../dialogs/preferences/preferences_section.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_menu.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../../widgets/gbm_split_button.dart';
 import '../../widgets/lucide_icon.dart';
 import 'panel_filter_field.dart';
@@ -363,9 +363,9 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
       // One banner, and a failure wins over the gone paths
       // (read-failure-states-spec.html: 「兩則 banner 同時出現時，只顯示失敗那一則」).
       banner: listError != null
-          ? GbmWarningBanner(
+          ? GbmReadFailureBanner(
               message: '無法載入 worktree 清單。${listError.message}',
-              action: const GbmOpenLogButton(),
+              error: listError,
             )
           : goneCount == 0
           ? null

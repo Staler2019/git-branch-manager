@@ -18,11 +18,10 @@ import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../data/repositories/app_preferences_repository.dart';
 import '../../widgets/code_line_metrics.dart';
-import '../../widgets/gbm_banner.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_code_hscroll.dart';
 import '../../widgets/gbm_code_text.dart';
-import '../../widgets/gbm_open_log_button.dart';
 import '../../widgets/gbm_row.dart';
 import '../history_graph/widgets/graph_date_format.dart';
 import 'gbm_panel_tab_shell.dart';
@@ -195,9 +194,9 @@ class _BlamePanelState extends ConsumerState<BlamePanel> {
       storageId: panelStorageId(GbmPanelKind.blame, subject: widget.path),
       banner: error == null
           ? null
-          : GbmWarningBanner(
+          : GbmReadFailureBanner(
               message: '無法載入 ${widget.path} 的 blame。${error.message}',
-              action: const GbmOpenLogButton(),
+              error: error,
             ),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a line to see the commit that wrote it',

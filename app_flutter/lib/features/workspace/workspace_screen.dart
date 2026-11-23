@@ -14,6 +14,7 @@ import '../diff/temporary_scope_provider.dart';
 import '../../actions/gbm_edit_intents.dart';
 import '../../actions/gbm_menu_model.dart';
 import '../../actions/gbm_sequencer_operation.dart';
+import '../../data/models/git_error.dart';
 import '../../data/models/clone_job.dart';
 import '../../data/models/operation_record.dart';
 import '../../data/models/ref_snapshot.dart';
@@ -816,7 +817,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
           // A panel's failure banner opens the log through this, the same
           // method as the status bar's red summary (WorkspaceLogScope's doc).
           child: WorkspaceLogScope(
-            openLogAtNewestError: _openLogAtNewestError,
+            openLogFor: _openLogFor,
             child: widget.child,
           ),
         ),
@@ -835,6 +836,31 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     setState(() {
       _logFocus = identical(newestError, _seenError) ? null : newestError;
       _seenError = newestError;
+      _logFocusSerial++;
+    });
+    _logDrawerController.open();
+  }
+
+  /// A read-failure banner's `Open log`: the drawer opens at the line [error]
+  /// wrote (read-failure-states-spec.html §2d; 「open確認，對應得到就c2提案，
+  /// 因為還是看得到詳細資訊」). An error never logged, or a line the cap has
+  /// trimmed, falls back to [_openLogAtNewestError].
+  void _openLogFor(GitError error) {
+    final GbmLogEntry? own = ref
+        .read(repoSessionProvider(widget.identity).notifier)
+        .logEntryFor(error);
+    final bool inLog =
+        own != null &&
+        ref
+            .read(repoSessionProvider(widget.identity))
+            .operationLog
+            .any((GbmLogEntry e) => identical(e, own));
+    if (!inLog) {
+      _openLogAtNewestError();
+      return;
+    }
+    setState(() {
+      _logFocus = own;
       _logFocusSerial++;
     });
     _logDrawerController.open();

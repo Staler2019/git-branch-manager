@@ -7,9 +7,19 @@ import 'lucide_icon.dart';
 /// `.gbm-banner-warning` (docs/design/tokens-reference.md's components.css)
 /// -- used to surface a [GitError.message] near the top of a screen.
 class GbmWarningBanner extends StatelessWidget {
-  const GbmWarningBanner({super.key, required this.message, this.action});
+  const GbmWarningBanner({
+    super.key,
+    required this.message,
+    this.action,
+    this.maxLines,
+  });
 
   final String message;
+
+  /// Null wraps the whole message. A read failure passes 1 through
+  /// `GbmReadFailureBanner`, because its Open log shows the rest; this
+  /// banner's other users have no such button, so they keep wrapping.
+  final int? maxLines;
 
   /// Drawn after the message, the way P07's conflict mock puts `gbm-btn-sm`
   /// buttons after its `flex:1` text; a failed read's `GbmReadFailureBanner`
@@ -36,6 +46,8 @@ class GbmWarningBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
+              maxLines: maxLines,
+              overflow: maxLines == null ? null : TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: GbmTypography.textSm,
                 color: colors.diffDelText,

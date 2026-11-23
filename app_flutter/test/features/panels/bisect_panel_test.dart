@@ -300,6 +300,20 @@ void main() {
 
       expect(find.textContaining('Nothing marked yet'), findsOneWidget);
     });
+
+    // Steps exist, the filter hides them all: 「Nothing marked yet」 would be
+    // false, so the panel says what the other filtered lists say
+    // (read-failure-states-spec.html §2d; ruling 「是」).
+    testWidgets('a filter that hides every step says no step matches', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await _filter(tester, 'zzz');
+
+      expect(find.text('No step matches the filter'), findsOneWidget);
+      expect(find.textContaining('Nothing marked yet'), findsNothing);
+    });
   });
 
   // Not in the focus/F5 sweep: this panel is the only reader, so it

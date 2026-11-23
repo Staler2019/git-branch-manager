@@ -199,6 +199,7 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           : status.active
           ? _MarkedSteps(
               steps: visible,
+              total: steps.length,
               selectedOid: _selectedOid,
               onSelect: (String oid) => _select(oid, session.commitMetaCache),
             )
@@ -265,19 +266,28 @@ List<BisectStep> bisectSteps(BisectStatus status, GbmColors colors) =>
 class _MarkedSteps extends StatelessWidget {
   const _MarkedSteps({
     required this.steps,
+    required this.total,
     required this.selectedOid,
     required this.onSelect,
   });
 
+  /// The steps the filter left visible.
   final List<BisectStep> steps;
+
+  /// Every marked step, filtered or not: with some marked and none visible
+  /// the filter is the reason, not an empty bisect (read-failure-states-spec.html
+  /// §2d; ruling 「是」).
+  final int total;
   final String? selectedOid;
   final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
     if (steps.isEmpty) {
-      return const PanelEmptyList(
-        message: 'Nothing marked yet — test HEAD and mark it good or bad',
+      return PanelEmptyList(
+        message: total == 0
+            ? 'Nothing marked yet — test HEAD and mark it good or bad'
+            : 'No step matches the filter',
       );
     }
 

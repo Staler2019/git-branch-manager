@@ -56,6 +56,14 @@ S3b：
 4. spec-auditor 40 值：24 符合、5 不符、6 無出處、5 裁定。H2 的標題列：mock 畫「Commit detail」窗格名，app 是 diff 標題列，裁定「沿用 diff 標題列（建議）」。File history 清單失敗時清單欄寫 No commits touched this file（S1 起就這樣）：裁定「這輪一起修，失敗時留白（建議）」，`26c711c3`，Mutation 1/1。其餘無出處的項目在 `e78fd841` 補進設計稿 §5。同類的其他七個面板：裁定「併入 S3c，全部失敗時留白（建議）」。
 5. wiring-auditor：`ReadBindings.commitFileFullDiffRequests` 只寫不讀（S3a 同一個形狀），`60b9c629` 改由測試斷言請求參數，Mutation 1/1。
 
+S3c-2（裁定「切三片，先做 S3c-2（建議）」）：
+1. 設計先行：使用者要求「「全部」把這 3 個也算進去 => spec 記得出給我看」。設計稿新增 2d 節，經 spec-auditor 兩輪（第一輪 79 值找出 5 不符、4 無出處；第二輪 Bisect 區塊 23 值）。第二輪指出我先前說的「讀取失敗時 app 不知道有沒有在 bisect」與 core 不符：`BisectStore::status` 只在 bisect log 檔存在時才跑 `git bisect log`，所以失敗時多半正有一個 bisect；已在設計稿就地劃掉更正。Bisect 裁定「處理，描述目前讀取不到」「是」。設計稿 `8c429226` 在實作前提交。
+2. `c314a21e` Open log 跳到自己那一筆 log（裁定「併入 S3c 修（建議）」）：controller 以 `Expando<GbmLogEntry>` 把每個讀取失敗的 `GitError` 對到它寫的 log，`logEntryFor` 讀回；`_refreshFailure` 改走 `_logReadFailure`，所以三種寫 log 的路徑只剩一處記錄。`WorkspaceLogScope.openLogFor(GitError)`，找不到（被上限裁掉，或 export 回 0、由原生端記錄）就退回最新一筆 error。新 widget `GbmReadFailureBanner` 取代 19 處直接組 banner 的寫法（計畫寫 18，Compare 頁兩個呼叫點共用一個 helper）。Mutation 6/6。
+3. `e2e93599` banner 一行（裁定「併入 S3c，改成一行（建議）」）：`GbmWarningBanner.maxLines` 預設不限，只有讀取失敗的 banner 傳 1；workspace 錯誤列與更新對話框沒有 Open log，照舊換行。Mutation 3/3。
+4. `f31666b9` 失敗時清單欄留白（裁定「併入 S3c，全部失敗時留白（建議）」）：條件一律是「有錯誤且沒有可列的內容」，R 類保留的舊清單照畫。Bisect 失敗且手上不是進行中：不畫 Start 表單，明細 Bisect state could not be read，篩選停用說明改「讀不到 bisect 狀態，沒有已標記的步驟可以篩選」。三條舊測試仍斷言被裁定拿掉的句子，就地改為斷言不出現。Mutation 15 個、14 紅；存活的 `unreadable = statusError != null` 是等價 mutation（進行中時明細與停用說明都不畫），沒有補只為它而寫的測試。
+5. `2b0a09ff` Bisect 篩選後沒有步驟寫 No step matches the filter（裁定「是」）。Mutation 2/2。
+6. wiring-auditor：7 個符號都有生產端讀者，沒有孤兒；`ReadOnlyFileDiffPane` 的註解還寫 `GbmWarningBanner`，另一個 commit 更正。spec-auditor 對實作：39 值、38 符合、0 不符、1 未查（LFS 分頁標題不在檔案清單內）。它另列設計稿沒寫到的兩點：LFS 沒安裝時清單欄照畫沒安裝說明（那是另一次讀取的實際結果，不改）；Open log 退回最新一筆時沿用 status bar 的去重，同一筆再按不再捲動（既有行為，不改）。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -89,3 +97,9 @@ S3b：
 - 推斷、沒有出處（設計稿 §5 已列）：H2／42／File history 兩句文案比照 Compare；21 讀取中照舊轉圈；History 等 commit 的檔案清單到了才重讀 diff（改名的舊路徑要從清單取）。
 - 未處理：Open log 在 workspace 外不畫，spec-auditor 列為無出處；S1 起就這樣，這輪沒動，也沒補進 §5。
 - 沒有新規則：讀自己的 key、失敗回在自己事件上，[CPP-read-throw-still-replies] 與 S3a 的做法已涵蓋。
+
+S3c-2：
+- `flutter test` +4903 ~19 全綠、analyze 0、format 乾淨；`src/` 這片沒有改動，ctest 沒跑。
+- 裝置層：以面板類別名搜到 4 個檔（以元件名與句子搜 `integration_test` 為 0），逐檔 `-d macos`：`commit_file_counts_test` 2/2、`context_menu_flows_test` 5/5、`operation_log_benign_exit_test` 1/1、`repo_lifecycle_test` 1/1。
+- 沒有風險觸發（沒有 FFI、安全、持久化），沒有 plan-verifier／verifier。
+- 沒有新規則：讀取失敗留白的條件與 Open log 對應都寫在設計稿 2d 與各處註解，由測試釘住。

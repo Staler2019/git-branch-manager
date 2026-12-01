@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../data/models/commit_meta.dart';
+import '../../../data/models/commit_meta_lookup.dart';
 import '../../../data/models/working_copy_status.dart';
 import '../../../data/repositories/repo_identity.dart';
 import '../../../data/repositories/repo_session_repository.dart';
@@ -47,7 +48,7 @@ import '../../../widgets/gbm_dialog_shell.dart';
 ///   invented number (the same adaptation [DRIFT-auto-fetch-unwired]'s
 ///   entry calls for elsewhere: phrase to the app's real capability, not
 ///   the spec's as-if-working prose).
-class RestoreFileDialogContent extends ConsumerWidget {
+class RestoreFileDialogContent extends ConsumerStatefulWidget {
   const RestoreFileDialogContent({
     super.key,
     required this.identity,
@@ -63,7 +64,39 @@ class RestoreFileDialogContent extends ConsumerWidget {
   /// commit the context menu was opened on even if the selection moves.
   final String oid;
 
+  @override
+  ConsumerState<RestoreFileDialogContent> createState() =>
+      _RestoreFileDialogContentState();
+}
+
+class _RestoreFileDialogContentState
+    extends ConsumerState<RestoreFileDialogContent> {
+  RepoIdentity get identity => widget.identity;
+  String get path => widget.path;
+  String get oid => widget.oid;
+
   String get _shortOid => oid.length > 7 ? oid.substring(0, 7) : oid;
+
+  /// The 「還原成」 subject has no answer and nothing on the way: on open
+  /// when History never scrolled past the commit, or an answer evicted while
+  /// the dialog is up. Asked for then (read-failure-states-spec.html §2e E3:
+  /// 「這輪改成打開時問一次」; while open, ruling 「照 History 明細：沒在讀就問
+  /// 一次（建議）」 -- one subject and nothing to select again). After the
+  /// frame: asking writes the session's state, which a build must not;
+  /// re-checked there, so a second build in the frame sends nothing more.
+  void _askForMeta() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final RepoSessionState session = ref.read(repoSessionProvider(identity));
+      if (commitMetaLookup(session, oid) is! CommitMetaNotLoaded) return;
+      ref.read(repoSessionProvider(identity).notifier).requestCommitMeta(
+        <String>[oid],
+      );
+    });
+    // A post-frame callback does not ask for a frame by itself
+    // ([FLU-postframe-no-frame]).
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
 
   /// Whether the working copy currently has uncommitted changes to [path] --
   /// the case the spec asks to mark in red, because that is the work the
@@ -76,10 +109,27 @@ class RestoreFileDialogContent extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
     final RepoSessionState session = ref.watch(repoSessionProvider(identity));
-    final CommitMeta? meta = session.commitMetaCache[oid];
+    final CommitMetaLookup lookup = commitMetaLookup(session, oid);
+    if (lookup is CommitMetaNotLoaded) _askForMeta();
+    final String subject = switch (lookup) {
+      CommitMetaAvailable(:final meta) => meta.subject,
+      _ => '',
+    };
+    // E3a/E3b: a failed read only loses the subject -- the restore may
+    // still succeed, so the buttons stay; a commit git no longer has makes
+    // `git restore --source` fail for certain, so both restore buttons are
+    // disabled (ruling 「停用（建議）」).
+    final String? warn = switch (lookup) {
+      CommitMetaReadFailed(:final error) => commitMetaFailureSentence(error),
+      CommitMetaNotInOdb() => kCommitNotInOdbSentence,
+      CommitMetaAvailable() ||
+      CommitMetaPending() ||
+      CommitMetaNotLoaded() => null,
+    };
+    final bool gone = lookup is CommitMetaNotInOdb;
     final bool dirty = _hasUncommittedChanges(session);
 
     void restore({required bool alsoStage}) {
@@ -102,12 +152,12 @@ class RestoreFileDialogContent extends ConsumerWidget {
         GbmButton(label: 'Cancel', onPressed: () => context.pop()),
         GbmButton(
           label: 'Restore and stage',
-          onPressed: () => restore(alsoStage: true),
+          onPressed: gone ? null : () => restore(alsoStage: true),
         ),
         GbmButton(
           label: 'Restore',
           kind: GbmButtonKind.primary,
-          onPressed: () => restore(alsoStage: false),
+          onPressed: gone ? null : () => restore(alsoStage: false),
         ),
       ],
       // Scrollable, like Rebase onto's and Checkout's: the two ro labels
@@ -152,13 +202,19 @@ class RestoreFileDialogContent extends ConsumerWidget {
                       // answered for this oid; the hash above always
                       // identifies the commit, so an unresolved subject is
                       // left blank rather than filled with a guess.
-                      meta?.subject ?? '',
+                      subject,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
             ),
+            if (warn != null) ...<Widget>[
+              const SizedBox(height: GbmSpacing.space2),
+              // §2e E3: dlgFields' `warn` kind, the dialog's failure field
+              // (section 4's ruling 「對話框用 warn 欄位」).
+              GbmDialogWarnField(message: warn),
+            ],
             const SizedBox(height: GbmSpacing.space3),
             Text(
               // DLGS 的 warn 欄位要求寫出實際變更行數，但這個對話框只知道

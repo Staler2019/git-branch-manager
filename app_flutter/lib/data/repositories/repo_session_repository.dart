@@ -571,6 +571,7 @@ class RepoSessionState {
     this.commitMetaCache = const <String, CommitMeta>{},
     this.commitMetaNotFound = const <String>{},
     this.commitMetaErrors = const <String, GitError>{},
+    this.commitMetaInFlight = const <String>{},
     this.commitMetaReplySeq = 0,
     this.commitOutcomeSeq = 0,
     this.lastCommitSucceeded = false,
@@ -712,6 +713,22 @@ class RepoSessionState {
 
   /// See [commitMetaNotFound].
   final Map<String, GitError> commitMetaErrors;
+
+  /// Oids a meta request was sent for and no reply has named yet -- every
+  /// request, whoever sent it ([RepoSessionController.requestCommitMeta]
+  /// records it). What lets a reader tell 「在讀」 from 「沒在讀」: an
+  /// answer evicted from [commitMetaCache] leaves an oid with no answer and
+  /// nothing on the way (read-failure-states-spec.html §2c, 2026-12-01).
+  /// history_repository.dart's `requestCommitMeta` skips these oids, which
+  /// is what stops a row rebuilt by scrolling back from being asked twice
+  /// (S3a P3). Keyed by oid; emptied by [withCommitMetaOutcome] for every
+  /// oid a reply names, and by an export that queued nothing, which answers
+  /// through the same method. In state, not a controller field, so a reader
+  /// rebuilds when it changes. Never stranded while the session lives: a
+  /// queued read always replies, and the native side cancels reads only when
+  /// the session closes; a missed removal would hold an oid at 「在讀」 and
+  /// stop the viewport path from asking for it again.
+  final Set<String> commitMetaInFlight;
 
   /// One per GBM_EVENT_COMMIT_META_READY, an empty reply included -- the
   /// commit box's parent check (prepared-commit-message Slice D) reads "a
@@ -1045,6 +1062,7 @@ class RepoSessionState {
     Map<String, CommitMeta>? commitMetaCache,
     Set<String>? commitMetaNotFound,
     Map<String, GitError>? commitMetaErrors,
+    Set<String>? commitMetaInFlight,
     int? commitMetaReplySeq,
     int? commitOutcomeSeq,
     bool? lastCommitSucceeded,
@@ -1138,6 +1156,7 @@ class RepoSessionState {
       commitMetaCache: commitMetaCache ?? this.commitMetaCache,
       commitMetaNotFound: commitMetaNotFound ?? this.commitMetaNotFound,
       commitMetaErrors: commitMetaErrors ?? this.commitMetaErrors,
+      commitMetaInFlight: commitMetaInFlight ?? this.commitMetaInFlight,
       commitMetaReplySeq: commitMetaReplySeq ?? this.commitMetaReplySeq,
       commitOutcomeSeq: commitOutcomeSeq ?? this.commitOutcomeSeq,
       lastCommitSucceeded: lastCommitSucceeded ?? this.lastCommitSucceeded,
@@ -1319,7 +1338,8 @@ class RepoSessionState {
   /// One meta reply's three answers, merged: [found] goes through
   /// [withCommitMeta] and leaves [commitMetaNotFound]/[commitMetaErrors];
   /// [notFound] and [failed] enter them, each oid in one place only. Both
-  /// are capped like the cache, oldest first.
+  /// are capped like the cache, oldest first. Every named oid leaves
+  /// [commitMetaInFlight].
   RepoSessionState withCommitMetaOutcome({
     List<CommitMeta> found = const <CommitMeta>[],
     Iterable<String> notFound = const <String>[],
@@ -1343,6 +1363,9 @@ class RepoSessionState {
       ...failed,
     };
     return cached.copyWith(
+      commitMetaInFlight: Set<String>.unmodifiable(
+        commitMetaInFlight.where((String oid) => !answered.contains(oid)),
+      ),
       commitMetaNotFound: Set<String>.unmodifiable(
         missing.skip(
           missing.length > _kMaxCommitMetaCacheEntries
@@ -1905,10 +1928,6 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
                   in payload['notFound'] as List<dynamic>? ?? const <dynamic>[])
                 if (oid is String && oid.isNotEmpty) oid,
             ];
-            _commitMetaInFlight
-              ..removeAll(<String>[for (final CommitMeta m in found) m.oid])
-              ..removeAll(notFound)
-              ..removeAll(failed.keys);
             merged = state.withCommitMetaOutcome(
               found: found,
               notFound: notFound,
@@ -3306,7 +3325,6 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         commitMetaNotFound: const <String>{},
         commitMetaErrors: const <String, GitError>{},
       );
-      noteCommitMetaAsked(retry);
       requestCommitMeta(retry);
     }
     // The two synchronous ones go first: they publish through copyWith
@@ -4972,24 +4990,20 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
 
   int _commitMetaRequestSeq = 0;
 
-  /// Oids the viewport path (history_repository.dart's `requestCommitMeta`)
-  /// has asked for and no reply has named yet; that helper skips them, which
-  /// is what stops a row rebuilt by scrolling back from being asked for twice
-  /// (S3a P3: CompareCommitsPane used to keep its own set, which never forgot
-  /// an oid). Filled by [noteCommitMetaAsked], not by [requestCommitMeta],
-  /// so a test fake that overrides [requestCommitMeta] still has it. Emptied
-  /// by each reply for the oids it names, and by an export that queued
-  /// nothing. Never stranded while the session lives: a queued read always
-  /// replies, and the native side cancels reads only when the session closes.
-  final Set<String> _commitMetaInFlight = <String>{};
+  /// See [RepoSessionState.commitMetaInFlight].
+  Set<String> get commitMetaInFlight => state.commitMetaInFlight;
 
-  /// See [_commitMetaInFlight].
-  Set<String> get commitMetaInFlight =>
-      Set<String>.unmodifiable(_commitMetaInFlight);
-
-  /// Records [oids] as asked for; see [_commitMetaInFlight].
-  void noteCommitMetaAsked(Iterable<String> oids) =>
-      _commitMetaInFlight.addAll(oids);
+  /// Records [oids] as asked for; see [RepoSessionState.commitMetaInFlight].
+  /// [requestCommitMeta] calls it, and so does the test fake's override.
+  void noteCommitMetaAsked(Iterable<String> oids) {
+    if (oids.every(state.commitMetaInFlight.contains)) return;
+    state = state.copyWith(
+      commitMetaInFlight: Set<String>.unmodifiable(<String>{
+        ...state.commitMetaInFlight,
+        ...oids,
+      }),
+    );
+  }
 
   /// A meta reply's `failed` list, oid to error. Failures with the same code
   /// and message share one [GitError] object and one log line: a broken
@@ -5036,6 +5050,7 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   void requestCommitMeta(List<String> oids) {
     if (_session == nullptr || oids.isEmpty) return;
     _commitMetaRequestSeq++;
+    noteCommitMetaAsked(oids);
     final int queued = _withNativeStringArray(
       oids,
       (array, count) => _bindings.requestCommitMeta(_session, array, count),
@@ -5045,7 +5060,6 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     // would -- every oid failed, under the staged error the native channel
     // has already logged -- and count it, or a waiter comparing
     // commitMetaReplySeq with commitMetaRequestSeq waits for good.
-    _commitMetaInFlight.removeAll(oids);
     final GitError error = _stagedNativeError();
     state = state
         .withCommitMetaOutcome(

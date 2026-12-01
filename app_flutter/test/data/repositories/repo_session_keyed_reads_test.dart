@@ -2092,6 +2092,21 @@ void main() {
   });
 
   group('commit meta in flight', () {
+    // Every request counts, not only the viewport helper's: a panel asking
+    // directly must also tell 「在讀」 from 「沒在讀」 (§2c, 2026-12-01).
+    test('a request overlapping one in flight adds the rest', () {
+      c.requestCommitMeta(<String>['a' * 40]);
+      c.requestCommitMeta(<String>['a' * 40, 'b' * 40]);
+
+      expect(c.state.commitMetaInFlight, <String>{'a' * 40, 'b' * 40});
+    });
+
+    test('a direct request puts its oids in flight, in the state', () {
+      c.requestCommitMeta(<String>['a' * 40]);
+
+      expect(c.state.commitMetaInFlight, <String>{'a' * 40});
+    });
+
     test('a reply takes every oid it names out of flight', () {
       c.noteCommitMetaAsked(<String>['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40]);
       c.debugHandleEvent(

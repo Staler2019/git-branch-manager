@@ -40,13 +40,16 @@ void main() {
     commitMetaCache: <String, CommitMeta>{'a': _meta},
     commitMetaNotFound: <String>{'b'},
     commitMetaErrors: <String, GitError>{'c': _error},
+    commitMetaInFlight: <String>{'e'},
   );
 
-  test('each of the four cases', () {
+  test('each of the five cases', () {
     expect(commitMetaLookup(state, 'a'), const CommitMetaAvailable(_meta));
     expect(commitMetaLookup(state, 'b'), const CommitMetaNotInOdb());
     expect(commitMetaLookup(state, 'c'), const CommitMetaReadFailed(_error));
-    expect(commitMetaLookup(state, 'd'), const CommitMetaPending());
+    expect(commitMetaLookup(state, 'e'), const CommitMetaPending());
+    // No answer and nothing on the way: an answer evicted by the cache cap.
+    expect(commitMetaLookup(state, 'd'), const CommitMetaNotLoaded());
   });
 
   test('a failure carries the stored error object itself', () {

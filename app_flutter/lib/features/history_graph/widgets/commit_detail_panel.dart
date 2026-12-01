@@ -431,6 +431,7 @@ class _CommitMetadataView extends StatelessWidget {
       case CommitMetaAvailable(meta: final CommitMeta found):
         meta = found;
       case CommitMetaPending():
+      case CommitMetaNotLoaded():
         return const Center(child: CircularProgressIndicator());
       // H3: a banner at the top of the pane, nothing under it.
       case CommitMetaReadFailed(:final GitError error):

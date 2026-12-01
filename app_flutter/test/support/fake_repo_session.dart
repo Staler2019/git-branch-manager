@@ -1041,7 +1041,10 @@ class FakeRepoSessionController extends RepoSessionController {
     commandLog.add(
       FakeCommand('requestCommitMeta', <String, Object?>{'oids': oids}),
     );
-    if (oids.isNotEmpty) _fakeCommitMetaRequests++;
+    if (oids.isEmpty) return;
+    _fakeCommitMetaRequests++;
+    // As the real one does, so a reader over the fake can tell 「在讀」.
+    noteCommitMetaAsked(oids);
   }
 
   /// Recorded, not no-opped: without this override the real method hits its

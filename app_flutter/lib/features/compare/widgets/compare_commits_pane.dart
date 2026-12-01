@@ -125,7 +125,8 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
             itemBuilder: (BuildContext context, int index) {
               final String oid = widget.oids![index];
               final CommitMetaLookup lookup = commitMetaLookup(session, oid);
-              if (lookup is CommitMetaPending) _noteBuilt(oid);
+              // In flight or answered: not asked again.
+              if (lookup is CommitMetaNotLoaded) _noteBuilt(oid);
               final (String subject, Color subjectColor) = switch (lookup) {
                 CommitMetaAvailable(:final meta) => (
                   meta.subject,
@@ -139,7 +140,8 @@ class _CompareCommitsPaneState extends ConsumerState<CompareCommitsPane> {
                   kCommitNotInOdbSentence,
                   colors.textTertiary,
                 ),
-                CommitMetaPending() => ('', colors.textPrimary),
+                CommitMetaPending() ||
+                CommitMetaNotLoaded() => ('', colors.textPrimary),
               };
               return GbmRow(
                 key: ValueKey<String>(oid),

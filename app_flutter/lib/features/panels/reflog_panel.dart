@@ -336,7 +336,7 @@ class _ReflogDetail extends StatelessWidget {
           ],
           // Kept from before failure and not-found were told apart: the
           // field the spec reuses for both (§2c).
-          CommitMetaPending() => const <Widget>[
+          CommitMetaPending() || CommitMetaNotLoaded() => const <Widget>[
             PanelDetailField(
               label: 'Commit details',
               value: 'Loading, or no longer in the object database',

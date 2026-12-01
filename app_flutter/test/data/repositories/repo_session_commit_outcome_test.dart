@@ -227,6 +227,14 @@ void main() {
       expect(c.commitMetaInFlight, containsAll(<String>['b' * 40, 'c' * 40]));
     });
 
+    // The fake records its own requests too, so a panel test over it sees
+    // what the real controller would.
+    test('the fake\'s request puts its oids in flight', () {
+      final FakeRepoSessionController c = _controller();
+      c.requestCommitMeta(<String>['b' * 40]);
+      expect(c.state.commitMetaInFlight, <String>{'b' * 40});
+    });
+
     test('asks for nothing when nothing failed', () {
       final FakeRepoSessionController c = _controller();
       c.refreshRepoStatus();

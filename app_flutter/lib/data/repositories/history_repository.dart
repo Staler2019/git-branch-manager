@@ -63,9 +63,7 @@ void requestCommitMeta(
       )
       .toList(growable: false);
   if (missing.isEmpty) return;
-  session
-    ..noteCommitMetaAsked(missing)
-    ..requestCommitMeta(missing);
+  session.requestCommitMeta(missing);
 }
 
 /// How many files each commit changed, keyed by oid -- see

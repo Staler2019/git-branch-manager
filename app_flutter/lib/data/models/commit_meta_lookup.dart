@@ -2,7 +2,7 @@ import '../repositories/repo_session_repository.dart';
 import 'commit_meta.dart';
 import 'git_error.dart';
 
-/// Which of four cases one commit's metadata is in -- the one place that
+/// Which of five cases one commit's metadata is in -- the one place that
 /// reads [RepoSessionState.commitMetaCache], [RepoSessionState.commitMetaNotFound]
 /// and [RepoSessionState.commitMetaErrors] together, so no reader re-derives it
 /// (read-failure-states-spec.html §2c, §2e). Value-equal, so a `select` through
@@ -50,7 +50,8 @@ final class CommitMetaReadFailed extends CommitMetaLookup {
   int get hashCode => identityHashCode(error);
 }
 
-/// Not answered yet.
+/// Not answered yet, and a request is on the way
+/// ([RepoSessionState.commitMetaInFlight]).
 final class CommitMetaPending extends CommitMetaLookup {
   const CommitMetaPending();
 
@@ -61,13 +62,27 @@ final class CommitMetaPending extends CommitMetaLookup {
   int get hashCode => (CommitMetaPending).hashCode;
 }
 
+/// No answer and nothing on the way: never asked for, or answered and then
+/// evicted by the cache cap. Not a failure, so 「不自動重讀」 does not cover
+/// it (read-failure-states-spec.html §2c, 2026-12-01).
+final class CommitMetaNotLoaded extends CommitMetaLookup {
+  const CommitMetaNotLoaded();
+
+  @override
+  bool operator ==(Object other) => other is CommitMetaNotLoaded;
+
+  @override
+  int get hashCode => (CommitMetaNotLoaded).hashCode;
+}
+
 CommitMetaLookup commitMetaLookup(RepoSessionState state, String oid) {
   final CommitMeta? meta = state.commitMetaCache[oid];
   if (meta != null) return CommitMetaAvailable(meta);
   final GitError? error = state.commitMetaErrors[oid];
   if (error != null) return CommitMetaReadFailed(error);
   if (state.commitMetaNotFound.contains(oid)) return const CommitMetaNotInOdb();
-  return const CommitMetaPending();
+  if (state.commitMetaInFlight.contains(oid)) return const CommitMetaPending();
+  return const CommitMetaNotLoaded();
 }
 
 /// Spec §2c's shared rule: 「讀取失敗寫 無法載入 commit 資訊。<原因>」

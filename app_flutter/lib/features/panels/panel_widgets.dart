@@ -262,7 +262,9 @@ Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
         label: 'Commit details',
         value: kCommitNotInOdbSentence,
       ),
-      CommitMetaAvailable() || CommitMetaPending() => null,
+      CommitMetaAvailable() ||
+      CommitMetaPending() ||
+      CommitMetaNotLoaded() => null,
     };
 
 /// The scrolling container a P19 detail column's [PanelDetailField]s sit in.

@@ -39,6 +39,7 @@ const GitError _error = GitError(
 
 const String _failed = '無法載入 commit 資訊。git cat-file 已結束：broken pipe';
 const String _gone = 'This commit is no longer in the object database';
+const String _notLoaded = 'Not loaded — select the entry again to reload';
 
 const Signature _sig = Signature(
   name: 'Ada',
@@ -278,6 +279,156 @@ void main() {
     await tester.pumpAndSettle();
 
     await _expectField(tester, _Case.failed);
+  });
+
+  // 「照事實說，所以加錯誤顯示」(§2c, 2026-12-01): in flight draws no field;
+  // no answer and nothing on the way -- an answer evicted by the cache cap --
+  // says so in the failure colour.
+  group('not loaded', () {
+    /// Drops every in-flight oid, as an eviction after the reply would leave.
+    Future<void> evict(WidgetTester tester, PumpedPanel pumped) async {
+      pumped.fake.emit(
+        pumped.fake.state.copyWith(commitMetaInFlight: const <String>{}),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectNotLoaded(WidgetTester tester) {
+      final GbmColors colors = tester.element(_field).gbmColors;
+      expect(tester.widget<SelectableText>(_field).data, _notLoaded);
+      expect(_fieldColor(tester), colors.diffDelText);
+    }
+
+    testWidgets('reflog: in flight draws no field, not loaded says so', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await _pumpReflog(
+        tester,
+        const RepoSessionState(),
+      );
+      expect(_field, findsNothing);
+      expect(
+        find.text('Loading, or no longer in the object database'),
+        findsNothing,
+      );
+
+      await evict(tester, pumped);
+      expectNotLoaded(tester);
+    });
+
+    testWidgets('bisect: a selected step', (tester) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        BisectPanel(identity: panelTestIdentity),
+        state: const RepoSessionState(isOpen: true, bisectStatus: _bisect),
+      );
+      await tester.tap(find.text('9999999'));
+      await tester.pumpAndSettle();
+      expect(_field, findsNothing);
+
+      await evict(tester, pumped);
+      expectNotLoaded(tester);
+    });
+
+    // 「照 History 明細：沒在讀就問一次（建議）」: with no step selected the
+    // detail is HEAD, which nothing else asks for.
+    testWidgets('bisect: HEAD with no answer is asked for once, no field', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        BisectPanel(identity: panelTestIdentity),
+        state: const RepoSessionState(isOpen: true, bisectStatus: _bisect),
+      );
+      int asked() => pumped.fake.commandLog
+          .where(
+            (FakeCommand x) =>
+                x.name == 'requestCommitMeta' &&
+                (x.args['oids']! as List<String>).contains(_oid),
+          )
+          .length;
+      expect(asked(), 1);
+      expect(_field, findsNothing);
+
+      // Rebuilds while it is in flight ask nothing more.
+      pumped.fake.emit(pumped.fake.state.copyWith(isOpen: true));
+      await tester.pumpAndSettle();
+      expect(asked(), 1);
+    });
+
+    // A selected step is the detail's subject; HEAD is not asked for then.
+    testWidgets('bisect: HEAD is not asked for while a step is selected', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        BisectPanel(identity: panelTestIdentity),
+        state: const RepoSessionState(
+          isOpen: true,
+          bisectStatus: _bisect,
+          commitMetaCache: <String, CommitMeta>{_oid: _meta},
+        ),
+      );
+      await tester.tap(find.text('9999999'));
+      await tester.pumpAndSettle();
+
+      // HEAD's answer is evicted while the step is selected.
+      pumped.fake.emit(
+        pumped.fake.state.copyWith(
+          commitMetaCache: const <String, CommitMeta>{},
+          commitMetaInFlight: const <String>{},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        pumped.fake.commandLog.where(
+          (FakeCommand x) =>
+              x.name == 'requestCommitMeta' &&
+              (x.args['oids']! as List<String>).contains(_oid),
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets('worktrees: the HEAD row', (tester) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        WorktreesPanel(identity: panelTestIdentity),
+        state: RepoSessionState(
+          isOpen: true,
+          worktrees: <WorktreeInfo>[_worktree()],
+        ),
+      );
+      await tester.tap(find.text('gbm-lfs'));
+      await tester.pumpAndSettle();
+      expect(_field, findsNothing);
+
+      await evict(tester, pumped);
+      expectNotLoaded(tester);
+      final List<String> labels = _labels(tester);
+      expect(labels.indexOf('Commit details'), labels.indexOf('HEAD') + 1);
+    });
+
+    testWidgets('blame: in Body\'s place', (tester) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        BlamePanel(identity: panelTestIdentity, path: 'lib/main.dart'),
+        state: const RepoSessionState(
+          isOpen: true,
+          lastBlame: KeyedReadReply<BlameKey, BlameResult>.succeeded(
+            BlameKey(path: 'lib/main.dart'),
+            BlameResult(lines: <BlameLine>[_line], truncated: false),
+          ),
+        ),
+      );
+      await tester.tap(find.text('int lanes = 0;'));
+      await tester.pumpAndSettle();
+      expect(_field, findsNothing);
+
+      await evict(tester, pumped);
+      expectNotLoaded(tester);
+    });
   });
 
   // A6, the select-driven reader: after the sweep clears the failure the

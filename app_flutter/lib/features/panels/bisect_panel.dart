@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,6 +110,27 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     _session.requestCommitMeta(<String>[oid]);
   }
 
+  /// With no step selected the detail is HEAD, and nothing else asks for its
+  /// meta -- [_select] asks only for a selected step. Asked once when it has
+  /// no answer and nothing on the way (ruling 「照 History 明細：沒在讀就問
+  /// 一次（建議）」); after that it is in flight. After the frame: asking
+  /// writes the session's state, which a build must not. Re-checked there,
+  /// so a second build in the same frame, or another reader asking first,
+  /// sends nothing more: the first request is already in the state.
+  void _askForHead(String oid) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final RepoSessionState session = ref.read(
+        repoSessionProvider(widget.identity),
+      );
+      if (commitMetaLookup(session, oid) is! CommitMetaNotLoaded) return;
+      _session.requestCommitMeta(<String>[oid]);
+    });
+    // A post-frame callback does not ask for a frame by itself
+    // ([FLU-postframe-no-frame]).
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   @override
   Widget build(BuildContext context) {
     listenToRefreshSweep(ref, widget.identity, _session.refreshBisectStatus);
@@ -123,6 +145,12 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     // (read-failure-states-spec.html §2d; ruling 「處理，描述目前讀取不到」).
     final bool unreadable = statusError != null && !status.active;
     final List<BisectStep> steps = bisectSteps(status, context.gbmColors);
+    if (status.active &&
+        _selectedOid == null &&
+        status.currentOid.isNotEmpty &&
+        commitMetaLookup(session, status.currentOid) is CommitMetaNotLoaded) {
+      _askForHead(status.currentOid);
+    }
     final List<BisectStep> visible = steps
         .where(
           (BisectStep s) =>

@@ -334,15 +334,12 @@ class _ReflogDetail extends StatelessWidget {
               value: '${meta.author.name} <${meta.author.email}>',
             ),
           ],
-          // Kept from before failure and not-found were told apart: the
-          // field the spec reuses for both (§2c).
-          CommitMetaPending() || CommitMetaNotLoaded() => const <Widget>[
-            PanelDetailField(
-              label: 'Commit details',
-              value: 'Loading, or no longer in the object database',
-            ),
-          ],
-          CommitMetaReadFailed() || CommitMetaNotInOdb() => <Widget>[
+          // On the way: nothing to say about it yet (「在讀」 draws no field,
+          // §2c 2026-12-01).
+          CommitMetaPending() => const <Widget>[],
+          CommitMetaReadFailed() ||
+          CommitMetaNotInOdb() ||
+          CommitMetaNotLoaded() => <Widget>[
             commitMetaProblemField(context, meta)!,
           ],
         },

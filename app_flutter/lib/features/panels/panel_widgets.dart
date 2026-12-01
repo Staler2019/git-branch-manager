@@ -245,12 +245,19 @@ class PanelDetailField extends StatelessWidget {
   }
 }
 
+/// The ruled sentence (§2c, 2026-12-01).
+const String kCommitMetaNotLoadedSentence =
+    'Not loaded — select the entry again to reload';
+
 /// The `Commit details` field the four P19 panels that show a commit (reflog,
 /// bisect, worktrees, blame) draw when its meta read failed or git no longer
 /// has it -- a field, not the panel's banner slot, which belongs to the
-/// panel's own read (read-failure-states-spec.html §2c). Null while the meta
-/// is available or pending: each panel says what it draws then. Failure text
-/// in the banner's --diff-del-text.
+/// panel's own read (read-failure-states-spec.html §2c). Also when there is
+/// no answer and nothing on the way, which an answer evicted by the cache cap
+/// leaves (§2c, 2026-12-01: 「照事實說，所以加錯誤顯示」); selecting the row
+/// asks again. Null while the meta is available or on the way: each panel
+/// says what it draws then. Failure and not-loaded text in the banner's
+/// --diff-del-text.
 Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
     switch (meta) {
       CommitMetaReadFailed(:final error) => PanelDetailField(
@@ -262,9 +269,12 @@ Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
         label: 'Commit details',
         value: kCommitNotInOdbSentence,
       ),
-      CommitMetaAvailable() ||
-      CommitMetaPending() ||
-      CommitMetaNotLoaded() => null,
+      CommitMetaNotLoaded() => PanelDetailField(
+        label: 'Commit details',
+        value: kCommitMetaNotLoadedSentence,
+        valueColor: context.gbmColors.diffDelText,
+      ),
+      CommitMetaAvailable() || CommitMetaPending() => null,
     };
 
 /// The scrolling container a P19 detail column's [PanelDetailField]s sit in.

@@ -306,6 +306,7 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
       GitError? listError,
       _,
       _,
+      _,
     ) = ref.watch(
       repoSessionProvider(widget.identity).select(
         (state) => (
@@ -313,10 +314,12 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
           state.refs,
           state.commitMetaCache,
           state.worktreesError,
-          // The HEAD row's failure and not-found answers, read below through
-          // commitMetaLookup.
+          // The HEAD row's failure, not-found and not-loaded answers, read
+          // below through commitMetaLookup.
           state.commitMetaNotFound,
           state.commitMetaErrors,
+          // 「在讀」 vs 「沒在讀」: an eviction changes only this.
+          state.commitMetaInFlight,
         ),
       ),
     );

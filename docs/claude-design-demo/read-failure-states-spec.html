@@ -321,6 +321,15 @@ Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</s
 <li>History 明細沒在讀時也問一次，問了之後轉圈才是事實；Compare commits 窗格的列重建時本來就會再問，不動（裁定：「History 明細再問一次，Compare 照舊（建議）」）。</li>
 </ul>
 <p>被擠出快取不是讀取失敗，所以「不自動重讀」不適用於這裡的「問一次」。</p>
+<p><b>實作稽核後的補充裁定（S3c-1，2026-12-01）</b>：</p>
+<ul>
+<li>四個面板的 <code>Commit details</code> 欄，git 讀不到時那句 This commit is no longer in the object database 用三級字色（<code>--text-tertiary</code>），與 H4、E1、E2 的同一句一致（裁定：「三級字色（建議）」）。</li>
+<li>Patches 待建立的列沒在讀時，明細在「Not written yet…」下方同樣寫 <code>Not loaded — select the entry again to reload</code>（失敗色），點那一列就再問（裁定：「保留（建議）」）。</li>
+<li>Restore File 對話框開著時、Amend 模式還沒帶入 HEAD 訊息時，答案被擠出快取也自動再問一次：兩處都只有一個對象、沒有列可以重選，「select the entry again」不成立（裁定：「保留（建議）」）。</li>
+<li>E4 的「讀不到版本」：<code>GbmWarningBanner</code> 一行寫 This commit is no longer in the object database，不放 Open log，因為沒有失敗紀錄可開（裁定：「照現在（建議）」）。</li>
+<li>F5／回到視窗時，除了讀取失敗與讀不到的 oid，也把還在讀的一起重問：回覆無法解碼時說不出是哪些 oid，否則它們會一直算在讀（裁定：「F5 也重問在讀的（建議）」）。</li>
+<li>Bisect 已開始、還沒有待測 commit（Now testing 寫 Waiting for a good and a bad commit）時沒有 commit 可載入，不畫 <code>Commit details</code> 欄、也不問。</li>
+</ul>
 
 <h2>2d. 讀取失敗時清單欄留白（S3c-2）</h2>
 <p>規則：<b>面板讀取失敗、而且清單本來就沒有東西時，清單欄不寫任何空清單句子</b>，只由 banner 說明（裁定 2026-11-23：「併入 S3c，全部失敗時留白（建議）」；LFS、Bisect、Interactive rebase 依「全部」納入，裁定：「「全部」把這 3 個也算進去」）。U 類讀取失敗時清空，所以一定留白；R 類失敗時保留舊清單（第 4 節裁定 4），只有第一次就失敗、手上沒有舊清單時才留白。保留下來的舊清單被篩選到一列都不剩時，「No X matches the filter」照寫：那句話對畫面上的舊清單是成立的。Bisect 原本沒有這句，依裁定補上 No step matches the filter（見下方 Bisect 的兩個裁定）。</p>

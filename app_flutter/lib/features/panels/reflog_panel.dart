@@ -4,6 +4,7 @@ import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/commit_meta.dart';
 import '../../data/models/git_error.dart';
 import '../../data/models/keyed_read_reply.dart';
@@ -288,7 +289,7 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
           : _ReflogDetail(
               entry: selected,
               ref: _loadedRef,
-              meta: session.commitMetaCache[selected.oid],
+              meta: commitMetaLookup(session, selected.oid),
             ),
     );
   }
@@ -304,7 +305,7 @@ class _ReflogDetail extends StatelessWidget {
 
   final ReflogEntry entry;
   final String ref;
-  final CommitMeta? meta;
+  final CommitMetaLookup meta;
 
   @override
   Widget build(BuildContext context) {
@@ -323,21 +324,28 @@ class _ReflogDetail extends StatelessWidget {
           label: 'Logged by',
           value: '${entry.who.name} <${entry.who.email}>',
         ),
-        if (meta != null) ...<Widget>[
-          PanelDetailField(label: 'Subject', value: meta!.subject),
-          if (meta!.body.trim().isNotEmpty)
-            PanelDetailField(label: 'Body', value: meta!.body.trim()),
-          PanelDetailField(
-            label: 'Author',
-            value: '${meta!.author.name} <${meta!.author.email}>',
-          ),
-        ] else
-          // Two different causes, and the user can act on the second one:
-          // a commit only reachable through the reflog can be lost to gc.
-          const PanelDetailField(
-            label: 'Commit details',
-            value: 'Loading, or no longer in the object database',
-          ),
+        ...switch (meta) {
+          CommitMetaAvailable(:final CommitMeta meta) => <Widget>[
+            PanelDetailField(label: 'Subject', value: meta.subject),
+            if (meta.body.trim().isNotEmpty)
+              PanelDetailField(label: 'Body', value: meta.body.trim()),
+            PanelDetailField(
+              label: 'Author',
+              value: '${meta.author.name} <${meta.author.email}>',
+            ),
+          ],
+          // Kept from before failure and not-found were told apart: the
+          // field the spec reuses for both (§2c).
+          CommitMetaPending() => const <Widget>[
+            PanelDetailField(
+              label: 'Commit details',
+              value: 'Loading, or no longer in the object database',
+            ),
+          ],
+          CommitMetaReadFailed() || CommitMetaNotInOdb() => <Widget>[
+            commitMetaProblemField(context, meta)!,
+          ],
+        },
       ],
     );
   }

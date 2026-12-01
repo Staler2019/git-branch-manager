@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
+
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_row.dart';
@@ -186,10 +188,14 @@ class PanelDetailField extends StatelessWidget {
     required this.label,
     required this.value,
     this.mono = false,
+    this.valueColor,
   });
 
   final String label;
   final String value;
+
+  /// [GbmColors.textPrimary] when null.
+  final Color? valueColor;
 
   /// Monospace for values whose characters line up or are compared by eye:
   /// paths, oids, URLs.
@@ -228,7 +234,7 @@ class PanelDetailField extends StatelessWidget {
               value,
               style: TextStyle(
                 fontSize: GbmTypography.textSm,
-                color: colors.textPrimary,
+                color: valueColor ?? colors.textPrimary,
                 fontFamily: mono ? 'monospace' : null,
               ),
             ),
@@ -238,6 +244,26 @@ class PanelDetailField extends StatelessWidget {
     );
   }
 }
+
+/// The `Commit details` field the four P19 panels that show a commit (reflog,
+/// bisect, worktrees, blame) draw when its meta read failed or git no longer
+/// has it -- a field, not the panel's banner slot, which belongs to the
+/// panel's own read (read-failure-states-spec.html §2c). Null while the meta
+/// is available or pending: each panel says what it draws then. Failure text
+/// in the banner's --diff-del-text.
+Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
+    switch (meta) {
+      CommitMetaReadFailed(:final error) => PanelDetailField(
+        label: 'Commit details',
+        value: commitMetaFailureSentence(error),
+        valueColor: context.gbmColors.diffDelText,
+      ),
+      CommitMetaNotInOdb() => const PanelDetailField(
+        label: 'Commit details',
+        value: kCommitNotInOdbSentence,
+      ),
+      CommitMetaAvailable() || CommitMetaPending() => null,
+    };
 
 /// The scrolling container a P19 detail column's [PanelDetailField]s sit in.
 class PanelDetailColumn extends StatelessWidget {

@@ -3,6 +3,7 @@ import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/bisect_status.dart';
 import '../../data/models/commit_meta.dart';
 import '../../data/models/git_error.dart';
@@ -220,7 +221,10 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           : _BisectDetail(
               status: status,
               selected: selected,
-              meta: session.commitMetaCache[selected?.oid ?? status.currentOid],
+              meta: commitMetaLookup(
+                session,
+                selected?.oid ?? status.currentOid,
+              ),
             ),
     );
   }
@@ -317,7 +321,7 @@ class _BisectDetail extends StatelessWidget {
 
   final BisectStatus status;
   final BisectStep? selected;
-  final CommitMeta? meta;
+  final CommitMetaLookup meta;
 
   @override
   Widget build(BuildContext context) {
@@ -339,8 +343,10 @@ class _BisectDetail extends StatelessWidget {
           PanelDetailField(label: 'Commit', value: step.oid, mono: true),
           PanelDetailField(label: 'Marked', value: step.mark),
         ],
-        if (meta != null)
-          PanelDetailField(label: 'Subject', value: meta!.subject),
+        if (meta case CommitMetaAvailable(:final CommitMeta meta))
+          PanelDetailField(label: 'Subject', value: meta.subject),
+        // In Subject's place (§2c).
+        ?commitMetaProblemField(context, meta),
         PanelDetailField(
           label: 'Marked so far',
           value:

@@ -4,6 +4,7 @@ import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/blame_result.dart';
 import '../../data/models/git_error.dart';
 import '../../data/models/keyed_read_reply.dart';
@@ -177,9 +178,13 @@ class _BlamePanelState extends ConsumerState<BlamePanel> {
     final BlameLine? selected = lines
         .where((BlameLine l) => l.finalLine == _selectedLine)
         .firstOrNull;
-    final CommitMeta? meta = selected == null
+    final CommitMetaLookup? lookup = selected == null
         ? null
-        : session.commitMetaCache[selected.commitOid];
+        : commitMetaLookup(session, selected.commitOid);
+    final CommitMeta? meta = switch (lookup) {
+      CommitMetaAvailable(:final CommitMeta meta) => meta,
+      _ => null,
+    };
     final String? parent = (meta != null && meta.parents.isNotEmpty)
         ? meta.parents.first
         : null;
@@ -339,6 +344,9 @@ class _BlamePanelState extends ConsumerState<BlamePanel> {
                 ),
                 if (meta != null && meta.body.trim().isNotEmpty)
                   PanelDetailField(label: 'Body', value: meta.body.trim()),
+                // In Body's place (§2c); Previous revision stays off, since
+                // the parent comes from the same meta.
+                if (lookup != null) ?commitMetaProblemField(context, lookup),
                 // A boundary line predates the blame's range, so there is
                 // nothing earlier to walk back to for it.
                 if (selected.boundary)

@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/commit_meta.dart';
 import '../../data/models/external_app_entry.dart';
 import '../../data/models/git_error.dart';
@@ -303,6 +304,8 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
       RefSnapshot refSnapshot,
       Map<String, CommitMeta> metas,
       GitError? listError,
+      _,
+      _,
     ) = ref.watch(
       repoSessionProvider(widget.identity).select(
         (state) => (
@@ -310,6 +313,10 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
           state.refs,
           state.commitMetaCache,
           state.worktreesError,
+          // The HEAD row's failure and not-found answers, read below through
+          // commitMetaLookup.
+          state.commitMetaNotFound,
+          state.commitMetaErrors,
         ),
       ),
     );
@@ -413,6 +420,10 @@ class _WorktreesPanelState extends ConsumerState<WorktreesPanel> {
               title: selected.path.split('/').last,
               branchLine: _branchLine(selected, refSnapshot),
               headLine: _headLine(selected, metas),
+              headMeta: commitMetaLookup(
+                ref.read(repoSessionProvider(widget.identity)),
+                selected.headOid,
+              ),
               statusLine: _detailStatusLine(selected),
               createdLine: selected.createdAt == null
                   ? 'git 未記錄'
@@ -660,6 +671,7 @@ class _WorktreeDetail extends StatelessWidget {
     required this.title,
     required this.branchLine,
     required this.headLine,
+    required this.headMeta,
     required this.statusLine,
     required this.createdLine,
   });
@@ -675,6 +687,9 @@ class _WorktreeDetail extends StatelessWidget {
   /// that reached for them itself would be a second source for each.
   final String branchLine;
   final String headLine;
+
+  /// Only its failure and not-found cases are drawn: a row under HEAD (§2c).
+  final CommitMetaLookup headMeta;
   final String statusLine;
   final String createdLine;
 
@@ -686,6 +701,7 @@ class _WorktreeDetail extends StatelessWidget {
         PanelDetailField(label: '路徑', value: worktree.path, mono: true),
         PanelDetailField(label: '分支', value: branchLine, mono: true),
         PanelDetailField(label: 'HEAD', value: headLine, mono: true),
+        ?commitMetaProblemField(context, headMeta),
         PanelDetailField(label: '狀態', value: statusLine),
         // Drawn even when git recorded nothing. Rule 4 makes the detail
         // 一律 a definition list, so a row that disappears would make the

@@ -99,7 +99,9 @@ Future<void> _expectField(WidgetTester tester, _Case c) async {
   expect(text.data, c == _Case.failed ? _failed : _gone);
   expect(
     _fieldColor(tester),
-    c == _Case.failed ? colors.diffDelText : colors.textPrimary,
+    // Not found in the tertiary colour, as H4, E1 and E2 draw the same
+    // sentence (ruling 「三級字色（建議）」, 2026-12-01).
+    c == _Case.failed ? colors.diffDelText : colors.textTertiary,
   );
   // Not the panel's banner slot.
   expect(find.byType(GbmWarningBanner), findsNothing);

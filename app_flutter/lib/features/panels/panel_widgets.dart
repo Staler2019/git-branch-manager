@@ -257,7 +257,7 @@ const String kCommitMetaNotLoadedSentence =
 /// leaves (§2c, 2026-12-01: 「照事實說，所以加錯誤顯示」); selecting the row
 /// asks again. Null while the meta is available or on the way: each panel
 /// says what it draws then. Failure and not-loaded text in the banner's
-/// --diff-del-text.
+/// --diff-del-text, not found in --text-tertiary.
 Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
     switch (meta) {
       CommitMetaReadFailed(:final error) => PanelDetailField(
@@ -265,9 +265,12 @@ Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
         value: commitMetaFailureSentence(error),
         valueColor: context.gbmColors.diffDelText,
       ),
-      CommitMetaNotInOdb() => const PanelDetailField(
+      // Tertiary, as H4, E1 and E2 draw the same sentence: not a failure
+      // (ruling 「三級字色（建議）」, 2026-12-01).
+      CommitMetaNotInOdb() => PanelDetailField(
         label: 'Commit details',
         value: kCommitNotInOdbSentence,
+        valueColor: context.gbmColors.textTertiary,
       ),
       CommitMetaNotLoaded() => PanelDetailField(
         label: 'Commit details',

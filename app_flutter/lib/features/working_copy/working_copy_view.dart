@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../actions/gbm_action_availability.dart';
 import '../../actions/gbm_action_id.dart';
 import '../../data/models/commit_meta.dart';
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/parsed_diff.dart';
 import '../../data/models/prepared_message_policy.dart';
 import '../../data/models/working_copy_status.dart';
@@ -33,8 +34,10 @@ import '../../routing/route_paths.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_badge.dart' show GbmBadge, GbmBadgeKind;
+import '../../widgets/gbm_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_menu.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/split_pane.dart';
 import '../diff/diff_full_file_fill.dart';
 import '../diff/temporary_scope_provider.dart';
@@ -695,7 +698,8 @@ class _WorkingCopyViewState extends ConsumerState<WorkingCopyView> {
           .select((WorkingCopyDraft d) => d.amending),
     );
 
-    return Padding(
+    final Widget? headBanner = amending ? _amendHeadBanner(session) : null;
+    final Widget box = Padding(
       padding: const EdgeInsets.all(GbmSpacing.space3),
       // Buttons in a fixed-width column at the right of the fields, which is
       // where spec P03's mockup draws them. The width is explicit and the
@@ -772,6 +776,40 @@ class _WorkingCopyViewState extends ConsumerState<WorkingCopyView> {
         ],
       ),
     );
+    // One shape with or without the banner: the box keeps its element (and
+    // the fields their focus and cursor) when the banner comes or goes.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ?headBanner,
+        Expanded(child: box),
+      ],
+    );
+  }
+
+  /// E4 (read-failure-states-spec.html §2e, ruling 「commit 框頂端 banner
+  /// （建議）」): HEAD's message could not be brought into the box, so the
+  /// box says why at its top; the fields stay empty to type into. Null once
+  /// the message is in, or while it is on the way.
+  Widget? _amendHeadBanner(RepoSessionState session) {
+    final String head = session.refs.head.target;
+    if (head.isEmpty || _amendPrefilledFor == head) return null;
+    return switch (commitMetaLookup(session, head)) {
+      // H3's sentence with HEAD in the hash's place.
+      CommitMetaReadFailed(:final error) => GbmReadFailureBanner(
+        message: '無法載入 HEAD 的 commit 資訊。${error.message}',
+        error: error,
+      ),
+      // 「HEAD 讀不到（物件不在）時用同一句的讀不到版本」: no GitError to log,
+      // so no Open log.
+      CommitMetaNotInOdb() => const GbmWarningBanner(
+        message: kCommitNotInOdbSentence,
+        maxLines: 1,
+      ),
+      CommitMetaAvailable() ||
+      CommitMetaPending() ||
+      CommitMetaNotLoaded() => null,
+    };
   }
 
   /// Pulls HEAD's message into the box once it arrives, exactly once per oid.
@@ -787,7 +825,26 @@ class _WorkingCopyViewState extends ConsumerState<WorkingCopyView> {
     final String head = session.refs.head.target;
     if (head.isEmpty || _amendPrefilledFor == head) return;
     final CommitMeta? meta = session.commitMetaCache[head];
-    if (meta == null) return;
+    if (meta == null) {
+      // Not filled in yet, no answer and nothing on the way -- evicted
+      // before it was read: asked again (ruling 「照 History 明細：沒在讀就問
+      // 一次（建議）」). After the frame, re-checked there, as below.
+      if (commitMetaLookup(session, head) is CommitMetaNotLoaded) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final RepoSessionState now = ref.read(
+            repoSessionProvider(widget.identity),
+          );
+          if (commitMetaLookup(now, head) is! CommitMetaNotLoaded) return;
+          ref
+              .read(repoSessionProvider(widget.identity).notifier)
+              .requestCommitMeta(<String>[head]);
+        });
+        // [FLU-postframe-no-frame].
+        SchedulerBinding.instance.ensureVisualUpdate();
+      }
+      return;
+    }
 
     _amendPrefilledFor = head;
     // Post-frame: this runs from build(), and both the controllers and the

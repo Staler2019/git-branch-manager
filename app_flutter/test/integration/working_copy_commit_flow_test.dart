@@ -23,7 +23,10 @@ import 'package:gbm_flutter/features/working_copy/working_copy_view.dart';
 import 'package:gbm_flutter/routing/route_paths.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_button.dart';
+import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 
 import '../support/fake_repo_session.dart';
 import '../support/pump_workspace.dart';
@@ -242,6 +245,190 @@ void main() {
         pumped.container.read(workingCopyDraftProvider(_identity)).summary,
         'fix: something',
       );
+    });
+  });
+
+  // read-failure-states-spec.html §2e E4 (ruling 「commit 框頂端 banner
+  // （建議）」): HEAD's message cannot be brought in, so the box says why at
+  // its top and the fields stay empty to type into.
+  group('E4: HEAD\'s meta while amending', () {
+    const GitError error = GitError(
+      code: 3,
+      codeName: 'Io',
+      message: 'git cat-file 已結束：broken pipe',
+      detail: '',
+      argv: <String>['git', 'cat-file', '--batch'],
+      exitCode: -1,
+    );
+
+    int asked(PumpedWorkspace p) => p.controller.commandLog
+        .where(
+          (FakeCommand c) =>
+              c.name == 'requestCommitMeta' &&
+              (c.args['oids']! as List<String>).contains('deadbeef'),
+        )
+        .length;
+
+    /// Enters amend mode, then answers HEAD's request with [answer].
+    Future<PumpedWorkspace> amendThen(
+      WidgetTester tester,
+      RepoSessionState Function(RepoSessionState) answer,
+    ) async {
+      final PumpedWorkspace pumped = await _pumpAtWorkingCopy(tester);
+      await tester.tap(find.widgetWithText(GbmButton, 'Amend'));
+      await tester.pumpAndSettle();
+      pumped.controller.emit(
+        answer(
+          pumped.controller.state.copyWith(
+            commitMetaInFlight: const <String>{},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return pumped;
+    }
+
+    testWidgets('a failed read is a banner at the top of the box', (
+      tester,
+    ) async {
+      await amendThen(
+        tester,
+        (s) => s.copyWith(
+          commitMetaErrors: const <String, GitError>{'deadbeef': error},
+        ),
+      );
+
+      final GbmReadFailureBanner banner = tester.widget(
+        find.byType(GbmReadFailureBanner),
+      );
+      expect(
+        banner.message,
+        '無法載入 HEAD 的 commit 資訊。git cat-file 已結束：broken pipe',
+      );
+      expect(identical(banner.error, error), isTrue);
+      final Rect bannerRect = tester.getRect(find.byType(GbmReadFailureBanner));
+      final Rect boxRect = tester.getRect(find.byType(CommitMessageBox));
+      expect(bannerRect.bottom, lessThanOrEqualTo(boxRect.top));
+      // Inside the commit area, not above the diff: within one box height.
+      expect(boxRect.top - bannerRect.top, lessThan(80));
+      expect(tester.widget<TextField>(_summaryField).controller!.text, '');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a HEAD git does not have says so, with no Open log', (
+      tester,
+    ) async {
+      await amendThen(
+        tester,
+        (s) => s.copyWith(commitMetaNotFound: const <String>{'deadbeef'}),
+      );
+
+      expect(find.byType(GbmReadFailureBanner), findsNothing);
+      final Finder banner = find.byType(GbmWarningBanner);
+      expect(banner, findsOneWidget);
+      expect(
+        tester.widget<GbmWarningBanner>(banner).message,
+        'This commit is no longer in the object database',
+      );
+      expect(tester.widget<GbmWarningBanner>(banner).maxLines, 1);
+      expect(
+        find.descendant(of: banner, matching: find.byType(GbmOpenLogButton)),
+        findsNothing,
+      );
+      expect(
+        tester.getRect(banner).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(CommitMessageBox)).top),
+      );
+    });
+
+    testWidgets('cancelling the mode takes the banner away', (tester) async {
+      await amendThen(
+        tester,
+        (s) => s.copyWith(
+          commitMetaErrors: const <String, GitError>{'deadbeef': error},
+        ),
+      );
+      expect(find.byType(GbmReadFailureBanner), findsOneWidget);
+      await tester.tap(find.widgetWithText(GbmButton, 'Cancel amend'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GbmReadFailureBanner), findsNothing);
+    });
+
+    // A6: the sweep re-asks HEAD and the message comes in with no action.
+    testWidgets('F5 asks again, and the answer fills the box in', (
+      tester,
+    ) async {
+      final PumpedWorkspace pumped = await amendThen(
+        tester,
+        (s) => s.copyWith(
+          commitMetaErrors: const <String, GitError>{'deadbeef': error},
+        ),
+      );
+      expect(find.byType(GbmReadFailureBanner), findsOneWidget);
+      final int before = asked(pumped);
+
+      pumped.controller.refreshRepoStatus();
+      await tester.pumpAndSettle();
+      expect(asked(pumped), before + 1);
+      expect(find.byType(GbmReadFailureBanner), findsNothing);
+
+      pumped.controller.emit(
+        pumped.controller.state.copyWith(
+          commitMetaCache: <String, CommitMeta>{'deadbeef': _meta()},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('feat: the last commit'), findsOneWidget);
+      // The sweep's deferred tier-2 fallback timer; let it fire.
+      await tester.pump(kDeferredRefreshFallback);
+    });
+
+    // 「照 History 明細：沒在讀就問一次（建議）」: the box has not been filled
+    // and nothing is on the way, so HEAD is asked for again.
+    testWidgets('no answer and nothing on the way asks again', (tester) async {
+      final PumpedWorkspace pumped = await amendThen(tester, (s) => s);
+      expect(asked(pumped), 2);
+      expect(find.byType(GbmWarningBanner), findsNothing);
+    });
+
+    // The box already holds the message: a later failed re-read of HEAD
+    // has nothing to say about it.
+    testWidgets('once filled in, a later failure draws no banner', (
+      tester,
+    ) async {
+      final PumpedWorkspace pumped = await amendThen(
+        tester,
+        (s) => s.copyWith(
+          commitMetaCache: <String, CommitMeta>{'deadbeef': _meta()},
+        ),
+      );
+      pumped.controller.emit(
+        pumped.controller.state.copyWith(
+          commitMetaCache: const <String, CommitMeta>{},
+          commitMetaErrors: const <String, GitError>{'deadbeef': error},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GbmReadFailureBanner), findsNothing);
+      expect(find.text('feat: the last commit'), findsOneWidget);
+    });
+
+    testWidgets('once filled in, an eviction asks nothing more', (
+      tester,
+    ) async {
+      final PumpedWorkspace pumped = await amendThen(
+        tester,
+        (s) => s.copyWith(
+          commitMetaCache: <String, CommitMeta>{'deadbeef': _meta()},
+        ),
+      );
+      pumped.controller.emit(
+        pumped.controller.state.copyWith(
+          commitMetaCache: const <String, CommitMeta>{},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(asked(pumped), 1);
     });
   });
 

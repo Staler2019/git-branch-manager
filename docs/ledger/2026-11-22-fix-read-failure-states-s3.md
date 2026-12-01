@@ -10,6 +10,8 @@ S3a（2026-11-23）：Compare 頁的五個讀取（22 compare refs、24 與 Work
 
 S3c-1（2026-11-23 至 2026-12-01）：commit meta（18）與 file counts（19）讀取失敗時回 `[]`，meta 永遠是 null，History 明細與四個 P19 面板一直轉圈；git 讀不到的 oid 與讀取失敗分不開。設計稿 §2e（`bf0de0c3`）補上其餘四處：Compare commits（E1）、Patches（E2）、Restore File（E3）、Amend 的 commit 框（E4）。
 
+S3c-3（2026-12-01）：S3a-0 延到 S3c 的兩個 P4——Compare ref 搜尋欄 Enter 送出的短 hex 若是某選項標籤的子字串會被選成那個選項；sweep 時初次請求還沒回來、先到的舊回覆清掉 `_sweepPending`。
+
 ## Task
 
 依已核准的 S3a-0 計畫（7 個 commit，ASK 模式）讓 Compare 頁照 P12：
@@ -23,6 +25,8 @@ S3-dv（ASK 模式，「核准，ASK 模式 (建議)」）：設定「設定照�
 S3a（ASK 模式，「核准，ASK 模式（建議）」）：照 `read-failure-states-spec.html` §2b，22／24 用 C1（結果區頂端一則 banner），23 用 C2（diff 那一格頂端）。43／44 使用者裁定「C2 banner，片段照留（建議）」；沒有結果時的標題裁定「沒結果時只寫 COMMITS（建議）」。
 
 S3c-1（ASK 模式，「核准，ASK 模式（建議）」，計畫 R0–R4 經 plan-verifier 兩次 REVISE 後一次收尾審查）：C++ 逐 oid 回 found／notFound／failed；counts 失敗「只寫 log，不加 banner」；「不自動重讀，F5／回到視窗時清掉再問（建議）」；「失敗與查不到都停轉」；讀不到句依「如果都是英文就統一英文」寫 This commit is no longer in the object database；E3 讀不到「停用（建議）」；E4「commit 框頂端 banner（建議）」。
+
+S3c-3（ASK 模式，「如果沒事，那就可以做了」）：Enter 依「移過高亮才選項（建議）」；清空後 Enter 依「不變，回到 chip（建議）」；sweep 時序依「這機率很小，而且時間差很短，不處理」，不改程式。
 
 ## Action
 
@@ -77,6 +81,11 @@ S3c-1（commit 1–8g，每個先紅後綠、各自 mutation，紀錄在 scratch
 6. spec-auditor 對實作 55 值：48 符合、0 不符、7 無出處。第 21 列是 5c 引入的錯（bisect 沒有待測 commit 時拿空 oid 查出「沒在讀」）→ `3b897d71`。第 16、41、47、54、55 列裁定「三級字色（建議）」與三個「保留／照現在（建議）」，`1942c66f` 寫進設計稿、`e4a65b50` 改字色。第 18 列是共用 `PanelDetailField` 的間距，這輪沒動。
 7. verifier 在 `e4a65b50` 判 CONFIRMED。它的 A1：同一 oid 同時有 meta 與錯誤時 F5 會多問。我先回答使用者「實際上不會發生」，查證後更正：那只在呼叫端不重複送 oid 時成立，而 reflog／blame 每次選取都送 request，前後兩則回覆就碰得到。裁定「修，另開一個 commit」→ `0b535261`（快取裡有 meta 的 oid 不留錯誤或讀不到），新的 verifier 複驗 CONFIRMED。
 
+S3c-3：
+1. `90887a64`：原因是 `RawAutocomplete` 從一開始就高亮第一個符合項，`onFieldSubmitted` 選高亮項（Flutter 3.47.7 `autocomplete.dart:515-517`）。`CompareRefPicker` 在 `TextField` 外包一層 `Focus(onKeyEvent:)`，↑↓／PageUp／PageDown 記下 `_moved` 並回 `ignored`（`RawAutocomplete` 自己的 Shortcuts 照常移動高亮）；文字一改就清掉。Enter：移過高亮→高亮項；名稱完全相同（分大小寫）→該選項；空白→回到 chip 不改值；其餘→當 revision。
+2. 清空後 Enter 原本會選第一項（我先由讀程式推斷，新測試的紅燈證實是 `main`）；`text.isEmpty ? null` 那一支實際跑不到。
+3. 7 條新測試，5 條改動前紅、2 條（移過高亮、名稱完全相同）改動前就綠，由 mutation 證明。Mutation 6/6；`key-handled` 另外紅了兩條 Esc 測試（回 `handled` 連 Esc 一起吞掉）。hover 那條沒有可 mutate 的路徑。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -125,3 +134,10 @@ S3c-1：
 - Scratchpad 在 2026-11-29 被 macOS /tmp 清理刪掉，計畫 R4 與 mutation 腳本從本機 transcript 重建（沒有對外傳）。
 - 沒處理：reflog `_select` 的註解說重問已快取 oid「對畫面沒影響」，畫面確實沒影響，不是這輪改的，照留。
 - 沒有新規則：逐 oid 回覆、在讀追蹤、快取優先都由測試與註解釘住；~~樹形狀固定避免重掛已有 [FLU-] 之外的通用 Flutter 知識，不寫。~~ 「banner 出現或消失時保持同一個樹形狀」是一般 Flutter 知識，由 `working_copy_commit_flow_test.dart` 的 F5 測試釘住，不寫成規則。
+
+S3c-3：
+- `flutter test` +4985 ~19 全綠、analyze 0、format 乾淨；`src/` 沒有改動，ctest 沒重跑（S3c-1 的 1232/1232 之後只動 Dart）。
+- 裝置層：以 `CompareRefPicker`、`receiveAction` grep `integration_test` 為 0。S3c-1 留下沒重跑的三個檔在 `90887a64` 上逐檔 `-d macos`：`commit_flow` 1/1、`prepared_message_flow` 5/5、`conflict_flow` 1/1。
+- 沒有風險觸發，沒有 plan-verifier／verifier；只改行為、沒有畫新值，沒有 spec-auditor。
+- 依裁定不處理：sweep 時初次請求還沒回來、舊回覆先到會清掉 `_sweepPending`（未重現）。
+- 沒有新規則：Enter 的判斷寫在 `_submit` 的註解並由測試釘住。

@@ -313,6 +313,14 @@ Refs: #482</div><div class="his-meta"><span>j.chen &lt;j.chen@example.com&gt;</s
 <div><div class="stage" data-pal="neutral-professional"><div class="gbm-panel-tab-shell"><div class="mklbl">Blame · line 41</div><div class="p19-detail"><div class="p19-fields"><span class="k">Line</span><span class="v">41</span><span class="k">Commit</span><span class="v mono">a1b2c3d</span><span class="k">Subject</span><span class="v">Fix lane allocator overflow gutter</span><span class="k">Author</span><span class="v">j.chen &lt;j.chen@example.com&gt; · 2026-06-02</span><span class="k">Commit details</span><span class="v fail">無法載入 commit 資訊。git cat-file 已結束：broken pipe</span></div></div></div></div><p class="cap"><b>blame</b>：Subject／Author 來自 blame 本身，照常顯示；放在原本 <code>Body</code> 的位置。「Previous revision」維持停用。</p></div>
 </div>
 <p class="cap">文案內的 oid、路徑、exit code 與 git 訊息都是示意字串。</p>
+<p><b>沒有答案、也沒在讀（S3c-1 增補，已裁定 2026-12-01）</b>：回覆到過、後來被擠出 meta 快取（上限 5000，History 捲動會填滿）時，快取裡沒有、沒失敗、也沒讀不到，卻沒有 request 在路上；舊的寫法把它當成讀取中。依裁定「照事實說，所以加錯誤顯示」，controller 記下每個送出的 meta request，四個面板分得出兩種：</p>
+<ul>
+<li>在讀（request 在路上）：不畫 <code>Commit details</code> 欄；reflog 原本的 <s>Loading, or no longer in the object database</s> 一併拿掉（讀不到已另有一句）。裁定：「A 不畫、B 顯示錯誤（建議）」。</li>
+<li>沒在讀：<code>Commit details</code> 欄寫 <code>Not loaded — select the entry again to reload</code>，字色同失敗（<code>--diff-del-text</code>）。句子裁定：「Not loaded — select the entry again to reload」。</li>
+<li>Bisect 沒選步驟、明細顯示 HEAD 時，面板原本從不替 HEAD 送 request；改成沒在讀就問一次，送出後即是在讀（裁定：「照 History 明細：沒在讀就問一次（建議）」）。</li>
+<li>History 明細沒在讀時也問一次，問了之後轉圈才是事實；Compare commits 窗格的列重建時本來就會再問，不動（裁定：「History 明細再問一次，Compare 照舊（建議）」）。</li>
+</ul>
+<p>被擠出快取不是讀取失敗，所以「不自動重讀」不適用於這裡的「問一次」。</p>
 
 <h2>2d. 讀取失敗時清單欄留白（S3c-2）</h2>
 <p>規則：<b>面板讀取失敗、而且清單本來就沒有東西時，清單欄不寫任何空清單句子</b>，只由 banner 說明（裁定 2026-11-23：「併入 S3c，全部失敗時留白（建議）」；LFS、Bisect、Interactive rebase 依「全部」納入，裁定：「「全部」把這 3 個也算進去」）。U 類讀取失敗時清空，所以一定留白；R 類失敗時保留舊清單（第 4 節裁定 4），只有第一次就失敗、手上沒有舊清單時才留白。保留下來的舊清單被篩選到一列都不剩時，「No X matches the filter」照寫：那句話對畫面上的舊清單是成立的。Bisect 原本沒有這句，依裁定補上 No step matches the filter（見下方 Bisect 的兩個裁定）。</p>

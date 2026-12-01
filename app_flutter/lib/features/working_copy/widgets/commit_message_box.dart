@@ -40,18 +40,45 @@ class _CommitMessageBoxState extends State<CommitMessageBox> {
     _summaryFocus = FocusNode();
     _descriptionFocus = FocusNode();
 
-    widget.summaryController.addListener(() {
-      widget.onSummaryChanged(widget.summaryController.text);
-      setState(() {});
-    });
+    _listen(widget);
+  }
 
-    widget.descriptionController.addListener(() {
-      widget.onDescriptionChanged(widget.descriptionController.text);
-    });
+  void _onSummaryText() {
+    widget.onSummaryChanged(widget.summaryController.text);
+    setState(() {});
+  }
+
+  void _onDescriptionText() {
+    widget.onDescriptionChanged(widget.descriptionController.text);
+  }
+
+  /// The controllers belong to the parent and outlive this State, so every
+  /// listener added here is removed when the box is unmounted or handed
+  /// other controllers. Otherwise a later edit reaches a disposed State and
+  /// a remounted box is told twice.
+  void _listen(CommitMessageBox w) {
+    w.summaryController.addListener(_onSummaryText);
+    w.descriptionController.addListener(_onDescriptionText);
+  }
+
+  void _unlisten(CommitMessageBox w) {
+    w.summaryController.removeListener(_onSummaryText);
+    w.descriptionController.removeListener(_onDescriptionText);
+  }
+
+  @override
+  void didUpdateWidget(CommitMessageBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.summaryController != widget.summaryController ||
+        oldWidget.descriptionController != widget.descriptionController) {
+      _unlisten(oldWidget);
+      _listen(widget);
+    }
   }
 
   @override
   void dispose() {
+    _unlisten(widget);
     _summaryFocus.dispose();
     _descriptionFocus.dispose();
     super.dispose();

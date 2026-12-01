@@ -48,7 +48,8 @@ class CompareRefOption {
 /// A thin [RawAutocomplete] wrapper rather than a hand-rolled overlay --
 /// it already gives keyboard navigation, filtering, and overlay positioning
 /// for free; only the field/options rendering is customized to carry
-/// [CompareRefOption.iconName] and to accept freeform text on submit.
+/// [CompareRefOption.iconName], and Enter is decided here (see `_submit`):
+/// its own Enter picks the highlighted option, which is always the first.
 ///
 /// [RawAutocomplete] and not the [Autocomplete] convenience wrapper, and
 /// stateful and not stateless, for one reason: `Autocomplete.initialValue`
@@ -78,11 +79,18 @@ class CompareRefPicker extends StatefulWidget {
 class _CompareRefPickerState extends State<CompareRefPicker> {
   late final TextEditingController _controller = TextEditingController(
     text: _displayValue,
-  );
+  )..addListener(_onText);
   late final FocusNode _focusNode = FocusNode()..addListener(_onFocusChange);
 
   /// Chip (false) or search field (true).
   bool _editing = false;
+
+  /// The keyboard has moved the list's highlight since the text last
+  /// changed. [RawAutocomplete] highlights the first match from the start,
+  /// so without this Enter turned `fe` into `feature/foo` (user ruling
+  /// 「移過高亮才選項（建議）」).
+  bool _moved = false;
+  late String _lastText = _controller.text;
 
   /// Null is Working Copy, and the text for it is the option's *label*, not
   /// the value -- copying [CompareRefPicker.value] verbatim would blank the
@@ -130,6 +138,43 @@ class _CompareRefPickerState extends State<CompareRefPicker> {
     if (!_focusNode.hasFocus) _close();
   }
 
+  /// Text only: the controller also notifies on a selection change.
+  void _onText() {
+    if (_controller.text == _lastText) return;
+    _lastText = _controller.text;
+    _moved = false;
+  }
+
+  /// [RawAutocomplete]'s own highlight keys. Ignored, so its shortcuts above
+  /// still move the highlight.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (event is! KeyUpEvent &&
+        (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.pageUp ||
+            key == LogicalKeyboardKey.pageDown)) {
+      _moved = true;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Enter: the highlighted option once the highlight was moved, an option
+  /// whose label is the text exactly, else the text as a revision expression
+  /// (a raw oid, HEAD~3, ...) -- git accepts far more than what's in
+  /// `options`. Empty text changes nothing (ruling 「不變，回到 chip（建議）」).
+  void _submit(String text, VoidCallback onFieldSubmitted) {
+    if (text.isEmpty) return _close();
+    if (_moved) {
+      onFieldSubmitted();
+      if (!_editing) return;
+    }
+    for (final CompareRefOption o in widget.options) {
+      if (o.label == text) return _choose(o.value);
+    }
+    _choose(text);
+  }
+
   void _choose(String? value) {
     widget.onChanged(value);
     _close();
@@ -146,7 +191,9 @@ class _CompareRefPickerState extends State<CompareRefPicker> {
   @override
   void dispose() {
     _focusNode.removeListener(_onFocusChange);
-    _controller.dispose();
+    _controller
+      ..removeListener(_onText)
+      ..dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -223,48 +270,46 @@ class _CompareRefPickerState extends State<CompareRefPicker> {
               bindings: <ShortcutActivator, VoidCallback>{
                 const SingleActivator(LogicalKeyboardKey.escape): _close,
               },
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                // A click elsewhere returns to the chip on every platform; a
-                // TextField's own default unfocuses only on desktop. The
-                // options list is in the field's tap region, so picking one
-                // is not "elsewhere".
-                onTapOutside: (_) => _close(),
-                style: TextStyle(
-                  fontSize: GbmTypography.textSm,
-                  color: colors.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: LucideIcon(
-                      'search',
-                      size: 12,
-                      color: colors.textTertiary,
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onKeyEvent: _onKey,
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  // A click elsewhere returns to the chip on every platform; a
+                  // TextField's own default unfocuses only on desktop. The
+                  // options list is in the field's tap region, so picking one
+                  // is not "elsewhere".
+                  onTapOutside: (_) => _close(),
+                  style: TextStyle(
+                    fontSize: GbmTypography.textSm,
+                    color: colors.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: LucideIcon(
+                        'search',
+                        size: 12,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                    prefixIconConstraints: const BoxConstraints(),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: GbmSpacing.space2,
+                      vertical: GbmSpacing.space2,
+                    ),
+                    filled: true,
+                    fillColor: colors.surfacePanelRaised,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(GbmSpacing.radiusMd),
+                      borderSide: BorderSide(color: colors.borderDefault),
                     ),
                   ),
-                  prefixIconConstraints: const BoxConstraints(),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: GbmSpacing.space2,
-                    vertical: GbmSpacing.space2,
-                  ),
-                  filled: true,
-                  fillColor: colors.surfacePanelRaised,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(GbmSpacing.radiusMd),
-                    borderSide: BorderSide(color: colors.borderDefault),
-                  ),
+                  onSubmitted: (String text) => _submit(text, onFieldSubmitted),
                 ),
-                onSubmitted: (String text) {
-                  // Enter without picking a suggestion: accept it as a
-                  // freeform revision expression (a raw oid, HEAD~3, ...)
-                  // rather than discarding it, since git accepts far more
-                  // than what's in `options`.
-                  onFieldSubmitted();
-                  if (_editing) _choose(text.isEmpty ? null : text);
-                },
               ),
             ),
         // `.gbm-menu`, as gbm_menu.dart draws it: overlay surface, 1px

@@ -316,4 +316,115 @@ void main() {
 
     expect(selected, isNull);
   });
+
+  // RawAutocomplete highlights the first match from the start, and its
+  // onFieldSubmitted picks whatever is highlighted -- so `fe` became
+  // `feature/foo`. User ruling 「移過高亮才選項（建議）」: Enter picks an
+  // option only once the highlight has been moved, or the text is an
+  // option's label exactly.
+  group('Enter', () {
+    Future<List<String?>> submit(
+      WidgetTester tester,
+      Future<void> Function() act,
+    ) async {
+      final List<String?> chosen = <String?>[];
+      await _pump(
+        tester,
+        options: _options,
+        value: 'main',
+        onChanged: chosen.add,
+      );
+      await _open(tester);
+      await act();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      return chosen;
+    }
+
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump();
+    }
+
+    testWidgets('text that only partly matches an option is a revision', (
+      tester,
+    ) async {
+      final List<String?> chosen = await submit(
+        tester,
+        () => type(tester, 'fe'),
+      );
+
+      expect(chosen, <String?>['fe']);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('a moved highlight picks the highlighted option', (
+      tester,
+    ) async {
+      // `o` matches feature/foo and Working Copy; one ↓ highlights the second.
+      final List<String?> chosen = await submit(tester, () async {
+        await type(tester, 'o');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      });
+
+      expect(chosen, <String?>[null]);
+    });
+
+    testWidgets('typing after moving the highlight makes it a revision '
+        'again', (tester) async {
+      final List<String?> chosen = await submit(tester, () async {
+        await type(tester, 'f');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await type(tester, 'fe');
+      });
+
+      expect(chosen, <String?>['fe']);
+    });
+
+    testWidgets('an option label typed exactly picks that option', (
+      tester,
+    ) async {
+      final List<String?> chosen = await submit(
+        tester,
+        () => type(tester, 'stash@{0}: WIP'),
+      );
+
+      expect(chosen, <String?>['stash@{0}']);
+    });
+
+    testWidgets('a label differing only in case is a revision', (tester) async {
+      final List<String?> chosen = await submit(
+        tester,
+        () => type(tester, 'Main'),
+      );
+
+      expect(chosen, <String?>['Main']);
+    });
+
+    testWidgets('a hovered row is not a moved highlight', (tester) async {
+      final List<String?> chosen = await submit(tester, () async {
+        await type(tester, 'fe');
+        final TestGesture mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(find.text('feature/foo').last));
+        await tester.pump();
+      });
+
+      expect(chosen, <String?>['fe']);
+    });
+
+    testWidgets('empty text changes nothing and returns to the chip '
+        '(ruling 「不變，回到 chip（建議）」)', (tester) async {
+      final List<String?> chosen = await submit(tester, () => type(tester, ''));
+
+      expect(chosen, isEmpty);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('main'), findsOneWidget);
+    });
+  });
 }

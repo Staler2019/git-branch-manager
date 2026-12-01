@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -77,6 +78,28 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
     );
   }
 
+  /// The selected commit has no answer and nothing on the way -- an answer
+  /// evicted while its row was off screen, which the viewport path will not
+  /// ask for again. Asked once (ruling 「History 明細再問一次，Compare 照舊
+  /// （建議）」, read-failure-states-spec.html §2c); after that it is in
+  /// flight and the spinner is true. Not a failure, so 「不自動重讀」 does not
+  /// apply. After the frame: asking writes the session's state, which a build
+  /// must not; re-checked there, so a second build in the frame sends nothing
+  /// more.
+  void _askForSelected(String oid) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final RepoSessionState session = ref.read(repoSessionProvider(identity));
+      if (commitMetaLookup(session, oid) is! CommitMetaNotLoaded) return;
+      ref.read(repoSessionProvider(identity).notifier).requestCommitMeta(
+        <String>[oid],
+      );
+    });
+    // A post-frame callback does not ask for a frame by itself
+    // ([FLU-postframe-no-frame]).
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   @override
   Widget build(BuildContext context) {
     final String? selectedFilePath = ref.watch(
@@ -93,6 +116,9 @@ class _CommitDetailPanelState extends ConsumerState<CommitDetailPanel> {
               (RepoSessionState s) => commitMetaLookup(s, selectedCommitOid),
             ),
           );
+    if (selectedCommitOid != null && meta is CommitMetaNotLoaded) {
+      _askForSelected(selectedCommitOid);
+    }
     final ({bool on, int maxLines}) fullFilePref = ref.watch(
       appPreferencesProvider.select(
         (AppPreferences p) =>

@@ -623,6 +623,63 @@ void main() {
     });
   });
 
+  // 「History 明細再問一次，Compare 照舊（建議）」(§2c, 2026-12-01): a
+  // selected commit with no answer and nothing on the way -- an answer
+  // evicted while the row was off screen -- is asked for once; the spinner
+  // that follows is then true.
+  group('the selected commit not loaded', () {
+    Future<FakeRepoSessionController> pump(WidgetTester tester) async {
+      final FakeRepoSessionController fake = FakeRepoSessionController(
+        panelTestIdentity,
+        const RepoSessionState(isOpen: true),
+      );
+      await pumpGbmWidget(
+        tester,
+        child: CommitDetailPanel(identity: panelTestIdentity),
+        overrides: <Override>[
+          repoSessionProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => fake),
+          selectedCommitProvider(panelTestIdentity)
+              .overrideWith((Ref ref) => _selectedOid),
+        ],
+      );
+      await tester.pump();
+      return fake;
+    }
+
+    int asked(FakeRepoSessionController c) => c.commandLog
+        .where(
+          (FakeCommand x) =>
+              x.name == 'requestCommitMeta' &&
+              (x.args['oids']! as List<String>).contains(_selectedOid),
+        )
+        .length;
+
+    testWidgets('is asked for once, then spins', (tester) async {
+      final FakeRepoSessionController c = await pump(tester);
+
+      expect(asked(c), 1);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      // Rebuilds while it is on the way ask nothing more.
+      c.emit(c.state.copyWith(isOpen: true));
+      await tester.pump();
+      await tester.pump();
+      expect(asked(c), 1);
+    });
+
+    testWidgets('an answer evicted later is asked for again, once', (
+      tester,
+    ) async {
+      final FakeRepoSessionController c = await pump(tester);
+      c.emit(c.state.copyWith(commitMetaInFlight: const <String>{}));
+      await tester.pump();
+      await tester.pump();
+
+      expect(asked(c), 2);
+    });
+  });
+
   group('a failed read', () {
     testWidgets('21: the banner sits under the title bar, with no body and '
         'no spinner', (tester) async {

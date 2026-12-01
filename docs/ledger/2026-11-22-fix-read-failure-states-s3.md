@@ -8,6 +8,8 @@ S3-dv（2026-11-22）：S3a-0 之後使用者要求「history 跟compare 要補�
 
 S3a（2026-11-23）：Compare 頁的五個讀取（22 compare refs、24 與 Working Copy 比較、23 單檔 diff、43 單檔全檔、44 與 Working Copy 比較的單檔全檔）失敗時發 `ERROR_OCCURRED`，Dart 端不知道是哪個 key 失敗，畫面一直轉圈，或把舊的全檔 diff 留著。
 
+S3c-1（2026-11-23 至 2026-12-01）：commit meta（18）與 file counts（19）讀取失敗時回 `[]`，meta 永遠是 null，History 明細與四個 P19 面板一直轉圈；git 讀不到的 oid 與讀取失敗分不開。設計稿 §2e（`bf0de0c3`）補上其餘四處：Compare commits（E1）、Patches（E2）、Restore File（E3）、Amend 的 commit 框（E4）。
+
 ## Task
 
 依已核准的 S3a-0 計畫（7 個 commit，ASK 模式）讓 Compare 頁照 P12：
@@ -19,6 +21,8 @@ S3a（2026-11-23）：Compare 頁的五個讀取（22 compare refs、24 與 Work
 S3-dv（ASK 模式，「核准，ASK 模式 (建議)」）：設定「設定照你建議」——`fullFileViewEnabled` 三頁共用、`diffViewMode` History 與 Compare 共用、Working Copy 保留自己的；三種全檔讀取（commit 檔、compare 檔、ref 對 Working Copy 檔）各一個事件；兩欄切換紀錄就地更正。停止條件：5000 行 `2 file` 每幀超過 16 ms 先問。
 
 S3a（ASK 模式，「核准，ASK 模式（建議）」）：照 `read-failure-states-spec.html` §2b，22／24 用 C1（結果區頂端一則 banner），23 用 C2（diff 那一格頂端）。43／44 使用者裁定「C2 banner，片段照留（建議）」；沒有結果時的標題裁定「沒結果時只寫 COMMITS（建議）」。
+
+S3c-1（ASK 模式，「核准，ASK 模式（建議）」，計畫 R0–R4 經 plan-verifier 兩次 REVISE 後一次收尾審查）：C++ 逐 oid 回 found／notFound／failed；counts 失敗「只寫 log，不加 banner」；「不自動重讀，F5／回到視窗時清掉再問（建議）」；「失敗與查不到都停轉」；讀不到句依「如果都是英文就統一英文」寫 This commit is no longer in the object database；E3 讀不到「停用（建議）」；E4「commit 框頂端 banner（建議）」。
 
 ## Action
 
@@ -64,6 +68,15 @@ S3c-2（裁定「切三片，先做 S3c-2（建議）」）：
 5. `2b0a09ff` Bisect 篩選後沒有步驟寫 No step matches the filter（裁定「是」）。Mutation 2/2。
 6. wiring-auditor：7 個符號都有生產端讀者，沒有孤兒；`ReadOnlyFileDiffPane` 的註解還寫 `GbmWarningBanner`，另一個 commit 更正。spec-auditor 對實作：39 值、38 符合、0 不符、1 未查（LFS 分頁標題不在檔案清單內）。它另列設計稿沒寫到的兩點：LFS 沒安裝時清單欄照畫沒安裝說明（那是另一次讀取的實際結果，不改）；Open log 退回最新一筆時沿用 status bar 的去重，同一筆再按不再捲動（既有行為，不改）。
 
+S3c-1（commit 1–8g，每個先紅後綠、各自 mutation，紀錄在 scratchpad `mut/record.txt`）：
+1. `9c89aaba` C++ `CatFileBatch::readCommits` 依錯誤碼分 found／notFound／failed，丟例外時 `onFailure` 把每個 oid 放進 failed；`gbm_request_commit_meta` 回 int32，export 0 時 Dart 視為全部失敗。`38a403d9` counts 失敗回 `{"error","oids"}`，寫一行 log，F5 前不重問。
+2. `e7c3487f`、`654fb535`、`6796c949`：Dart 不自動重讀、F5 清掉再問；Compare 逐列寫失敗；History 明細 H3 banner／H4 一行；四個 P19 面板的 Commit details 欄。
+3. 計畫缺口（R5）：commit 5 後發現 reflog 的「Loading, or no longer…」把兩件事混在一起——答案被 5000 筆上限擠出快取時沒有 request 在路上，畫面卻說在讀。使用者指正「照事實改，所以要調整」，並要求用詞照 spec 或裁定、不自己發明（我先前說「用詞是我選的」）。裁定「照事實說，所以加錯誤顯示」「A 不畫、B 顯示錯誤（建議）」、句子「Not loaded — select the entry again to reload」「History 明細再問一次，Compare 照舊（建議）」「照 History 明細：沒在讀就問一次（建議）」；設計稿 `324f7578` 先提交，再做 `fd38efac`（`commitMetaInFlight` 進 state、`CommitMetaNotLoaded`）、`e2104c88`、`866e8cbe`。
+4. `204c5469` E2、`3155083f` E3、`d3fbe1a6` E4。E3／E4 的「被擠出就再問」是我延伸的，事後經裁定保留。E4 第一版讓 banner 出現或消失時改變 commit 框的樹形狀，F5 測試因此抓到 `CommitMessageBox` 的 listener 從不移除（S3c 之前就有）；裁定「要，另開一個 commit 修掉 listener」→ `3542dbfc`。
+5. wiring-auditor：沒有孤兒；指出回覆無法解碼時 oid 永遠在讀（5b 引入）→ 裁定「F5 也重問在讀的（建議）」→ `1a5e02b8`。
+6. spec-auditor 對實作 55 值：48 符合、0 不符、7 無出處。第 21 列是 5c 引入的錯（bisect 沒有待測 commit 時拿空 oid 查出「沒在讀」）→ `3b897d71`。第 16、41、47、54、55 列裁定「三級字色（建議）」與三個「保留／照現在（建議）」，`1942c66f` 寫進設計稿、`e4a65b50` 改字色。第 18 列是共用 `PanelDetailField` 的間距，這輪沒動。
+7. verifier 在 `e4a65b50` 判 CONFIRMED。它的 A1：同一 oid 同時有 meta 與錯誤時 F5 會多問。我先回答使用者「實際上不會發生」，查證後更正：那只在呼叫端不重複送 oid 時成立，而 reflog／blame 每次選取都送 request，前後兩則回覆就碰得到。裁定「修，另開一個 commit」→ `0b535261`（快取裡有 meta 的 oid 不留錯誤或讀不到），新的 verifier 複驗 CONFIRMED。
+
 ## Result
 
 - G3：ctest 1186/1186；`flutter test` +4758 ~19 全綠；analyze 0；format 乾淨；裝置層 `integration_test/context_menu_flows_test.dart -d macos` 5/5（它讀的 `Working Copy` 現在是 chip 名稱）。孤兒接線兩個方向都 grep 過：`CompareCommitEntry`、舊 `readCommits` 沒有殘留讀者（剩下的 `readCommits` 是 `CatFileBatch` 的另一個函式），新符號都有呼叫者。
@@ -103,3 +116,12 @@ S3c-2：
 - 裝置層：以面板類別名搜到 4 個檔（以元件名與句子搜 `integration_test` 為 0），逐檔 `-d macos`：`commit_file_counts_test` 2/2、`context_menu_flows_test` 5/5、`operation_log_benign_exit_test` 1/1、`repo_lifecycle_test` 1/1。
 - 沒有風險觸發（沒有 FFI、安全、持久化），沒有 plan-verifier／verifier。
 - 沒有新規則：讀取失敗留白的條件與 Open log 對應都寫在設計稿 2d 與各處註解，由測試釘住。
+
+S3c-1：
+- 最終 `flutter test` +4978 ~19 全綠、analyze 0、format 乾淨；ctest 1232/1232；`src/` clang-format 22 無差異（測試檔只查這輪改到的行，0；未改動行原有違規，CI 只查 `src/`）；`check-native-exception-guards.py` 通過。
+- 裝置層（以元件、句子、路由名 grep `integration_test`）：`commit_flow` 1/1、`prepared_message_flow` 5/5、`conflict_flow` 1/1、`context_menu_flows` 5/5，逐檔 `-d macos`。8b 之後的 commit 沒有重跑裝置層。
+- verifier 兩次 CONFIRMED（`e4a65b50` 全範圍；`0b535261` 單一 commit，含快取淘汰與失敗同時發生的 probe）。
+- Mutation：存活者都記在紀錄裡。等價：post-frame 再確認與 build 閘門是同一個防重送的兩層（5c、5d、7、8 各一），`compare-asks-pending`。實作後才補的測試（紅燈只由 mutation 證明）：helper 篩選（3）、worktrees 晚到（5）、overlap（5b）、選了步驟時不問 HEAD（5c）、已帶入後失敗不出 banner（8）、只換 description controller（8b）。
+- Scratchpad 在 2026-11-29 被 macOS /tmp 清理刪掉，計畫 R4 與 mutation 腳本從本機 transcript 重建（沒有對外傳）。
+- 沒處理：reflog `_select` 的註解說重問已快取 oid「對畫面沒影響」，畫面確實沒影響，不是這輪改的，照留。
+- 沒有新規則：逐 oid 回覆、在讀追蹤、快取優先都由測試與註解釘住；~~樹形狀固定避免重掛已有 [FLU-] 之外的通用 Flutter 知識，不寫。~~ 「banner 出現或消失時保持同一個樹形狀」是一般 Flutter 知識，由 `working_copy_commit_flow_test.dart` 的 F5 測試釘住，不寫成規則。

@@ -1340,6 +1340,12 @@ class RepoSessionState {
   /// [notFound] and [failed] enter them, each oid in one place only. Both
   /// are capped like the cache, oldest first. Every named oid leaves
   /// [commitMetaInFlight].
+  ///
+  /// A meta in the cache is the only answer for its oid: a not-found or
+  /// failed answer for it -- in the same reply, when a request named it
+  /// twice and the second read broke, or in a later one, since reflog and
+  /// blame ask on every selection -- is dropped. Otherwise the next F5 would
+  /// ask again for a commit already on screen.
   RepoSessionState withCommitMetaOutcome({
     List<CommitMeta> found = const <CommitMeta>[],
     Iterable<String> notFound = const <String>[],
@@ -1353,14 +1359,16 @@ class RepoSessionState {
       ...notFound,
       ...failed.keys,
     };
+    bool uncached(String oid) => !cached.commitMetaCache.containsKey(oid);
     final Set<String> missing = <String>{
       ...commitMetaNotFound.where((String oid) => !answered.contains(oid)),
-      ...notFound,
+      ...notFound.where(uncached),
     };
     final Map<String, GitError> errors = <String, GitError>{
       for (final MapEntry<String, GitError> e in commitMetaErrors.entries)
         if (!answered.contains(e.key)) e.key: e.value,
-      ...failed,
+      for (final MapEntry<String, GitError> e in failed.entries)
+        if (uncached(e.key)) e.key: e.value,
     };
     return cached.copyWith(
       commitMetaInFlight: Set<String>.unmodifiable(

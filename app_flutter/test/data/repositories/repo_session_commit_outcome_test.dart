@@ -8,6 +8,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/ffi/event_dispatcher.dart';
 import 'package:gbm_flutter/data/ffi/gbm_bindings.dart';
+import 'package:gbm_flutter/data/models/commit_meta.dart';
+import 'package:gbm_flutter/data/models/commit_meta_lookup.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
+import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/models/ref_snapshot.dart';
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
@@ -280,6 +284,94 @@ void main() {
       final FakeRepoSessionController c = _controller();
       c.refreshRepoStatus();
       expect(metaRequests(c), isEmpty);
+    });
+  });
+
+  // One oid, one answer: a meta in the cache is what git said, so no error
+  // or not-found entry sits beside it -- otherwise the next F5 asks again
+  // for a commit already on screen. Reachable across replies (reflog and
+  // blame ask on every selection, cached or not), and within one reply
+  // when a request names an oid twice and the second read breaks.
+  group('a cached meta is the only answer', () {
+    const Signature who = Signature(
+      name: 'a',
+      email: 'a@example.invalid',
+      when: 0,
+      tzOffsetMinutes: 0,
+    );
+    final String oid = 'e' * 40;
+    final CommitMeta meta = CommitMeta(
+      oid: oid,
+      tree: '',
+      parents: const <String>[],
+      author: who,
+      committer: who,
+      subject: 's',
+      body: '',
+      signedCommit: false,
+    );
+    const GitError error = GitError(
+      code: 3,
+      codeName: 'Io',
+      message: 'broken pipe',
+      detail: '',
+      argv: <String>[],
+      exitCode: -1,
+    );
+
+    void expectOnlyCached(RepoSessionState s) {
+      expect(s.commitMetaCache[oid], same(meta));
+      expect(s.commitMetaErrors.containsKey(oid), isFalse);
+      expect(s.commitMetaNotFound.contains(oid), isFalse);
+      expect(commitMetaLookup(s, oid), isA<CommitMetaAvailable>());
+    }
+
+    test('found and failed in one reply', () {
+      expectOnlyCached(
+        const RepoSessionState().withCommitMetaOutcome(
+          found: <CommitMeta>[meta],
+          failed: <String, GitError>{oid: error},
+        ),
+      );
+    });
+
+    test('found and not found in one reply', () {
+      expectOnlyCached(
+        const RepoSessionState().withCommitMetaOutcome(
+          found: <CommitMeta>[meta],
+          notFound: <String>[oid],
+        ),
+      );
+    });
+
+    test('a later failure for a cached oid', () {
+      expectOnlyCached(
+        const RepoSessionState()
+            .withCommitMetaOutcome(found: <CommitMeta>[meta])
+            .withCommitMetaOutcome(failed: <String, GitError>{oid: error}),
+      );
+    });
+
+    test('a later not-found for a cached oid', () {
+      expectOnlyCached(
+        const RepoSessionState()
+            .withCommitMetaOutcome(found: <CommitMeta>[meta])
+            .withCommitMetaOutcome(notFound: <String>[oid]),
+      );
+    });
+
+    test('F5 does not ask again for it', () {
+      final FakeRepoSessionController c = _controller();
+      c.emit(
+        c.state
+            .withCommitMetaOutcome(found: <CommitMeta>[meta])
+            .withCommitMetaOutcome(failed: <String, GitError>{oid: error}),
+      );
+      c.refreshRepoStatus();
+      expect(
+        c.commandLog.where((FakeCommand x) => x.name == 'requestCommitMeta'),
+        isEmpty,
+      );
     });
   });
 }

@@ -235,6 +235,47 @@ void main() {
       expect(c.state.commitMetaInFlight, <String>{'b' * 40});
     });
 
+    // Ruling 「F5 也重問在讀的（建議）」: a reply that cannot be decoded
+    // names no oid, so what it was for stays in flight -- pending, a spinner
+    // -- until the sweep asks for it again.
+    test('asks again for what an undecodable reply left in flight', () {
+      final FakeRepoSessionController c = _controller();
+      c.requestCommitMeta(<String>['d' * 40]);
+      c.debugHandleEvent(
+        GbmEvent(
+          GbmEventType.commitMetaReady,
+          Uint8List.fromList(<int>[0xff, 0xfe]),
+        ),
+      );
+      expect(c.state.commitMetaInFlight, <String>{'d' * 40});
+      c.commandLog.clear();
+
+      c.refreshRepoStatus();
+
+      expect(metaRequests(c), hasLength(1));
+      expect(metaRequests(c).single, <String>['d' * 40]);
+      expect(c.state.commitMetaInFlight, <String>{'d' * 40});
+    });
+
+    test('one request for in-flight, failed and missing oids together', () {
+      final FakeRepoSessionController c = _controller();
+      c.debugHandleEvent(
+        outcome(notFound: <String>['b' * 40], failed: <String>['c' * 40]),
+      );
+      c.requestCommitMeta(<String>['d' * 40]);
+      c.commandLog.clear();
+
+      c.refreshRepoStatus();
+
+      expect(metaRequests(c), hasLength(1));
+      expect(metaRequests(c).single, hasLength(3));
+      expect(metaRequests(c).single.toSet(), <String>{
+        'b' * 40,
+        'c' * 40,
+        'd' * 40,
+      });
+    });
+
     test('asks for nothing when nothing failed', () {
       final FakeRepoSessionController c = _controller();
       c.refreshRepoStatus();

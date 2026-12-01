@@ -3316,10 +3316,15 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     // 「不自動重讀，F5／回到視窗時清掉再問（建議）」: clear what failed or
     // was missing and ask for exactly that again, here -- most readers ask
     // only on a user action, and would otherwise sit at pending for good.
-    final List<String> retry = <String>[
+    // What is still in flight is asked for too (「F5 也重問在讀的（建議）」):
+    // a reply that cannot be decoded names no oid, so nothing else would
+    // ever take its oids out of flight. One still on its way is merely sent
+    // twice; the second reply merges like the first.
+    final List<String> retry = <String>{
       ...state.commitMetaNotFound,
       ...state.commitMetaErrors.keys,
-    ];
+      ...state.commitMetaInFlight,
+    }.toList(growable: false);
     if (retry.isNotEmpty) {
       state = state.copyWith(
         commitMetaNotFound: const <String>{},

@@ -326,7 +326,7 @@ class _CompareRefPickerState extends State<CompareRefPicker> {
                 color: colors.surfaceOverlay,
                 border: Border.all(color: colors.borderDefault),
                 borderRadius: BorderRadius.circular(GbmSpacing.radiusMd),
-                boxShadow: GbmEffects.shadowLg(context.gbmThemeVariant),
+                boxShadow: GbmEffects.shadowLg(Theme.of(context).brightness),
               ),
               child: ListView(
                 padding: EdgeInsets.zero,

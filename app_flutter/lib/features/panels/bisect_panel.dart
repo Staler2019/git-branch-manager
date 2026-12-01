@@ -249,10 +249,12 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           : _BisectDetail(
               status: status,
               selected: selected,
-              meta: commitMetaLookup(
-                session,
-                selected?.oid ?? status.currentOid,
-              ),
+              meta: switch (selected?.oid ?? status.currentOid) {
+                // Started with no commit to test yet: no commit, so nothing
+                // to load and nothing to say about one.
+                '' => null,
+                final String oid => commitMetaLookup(session, oid),
+              },
             ),
     );
   }
@@ -349,7 +351,9 @@ class _BisectDetail extends StatelessWidget {
 
   final BisectStatus status;
   final BisectStep? selected;
-  final CommitMetaLookup meta;
+
+  /// Null when there is no commit to describe yet.
+  final CommitMetaLookup? meta;
 
   @override
   Widget build(BuildContext context) {
@@ -374,7 +378,8 @@ class _BisectDetail extends StatelessWidget {
         if (meta case CommitMetaAvailable(:final CommitMeta meta))
           PanelDetailField(label: 'Subject', value: meta.subject),
         // In Subject's place (§2c).
-        ?commitMetaProblemField(context, meta),
+        if (meta case final CommitMetaLookup meta)
+          ?commitMetaProblemField(context, meta),
         PanelDetailField(
           label: 'Marked so far',
           value:

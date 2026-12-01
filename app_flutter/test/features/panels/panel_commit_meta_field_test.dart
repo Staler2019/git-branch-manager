@@ -391,6 +391,36 @@ void main() {
       );
     });
 
+    // Started, with no commit to test yet: there is no commit, so there is
+    // nothing to load and nothing to say about it.
+    testWidgets('bisect: no commit to test yet draws no field, asks nothing', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        BisectPanel(identity: panelTestIdentity),
+        state: const RepoSessionState(
+          isOpen: true,
+          bisectStatus: BisectStatus(
+            active: true,
+            currentOid: '',
+            badOid: '',
+            goodOids: <String>[],
+            skippedOids: <String>[],
+            logText: '',
+          ),
+        ),
+      );
+      expect(find.text('Waiting for a good and a bad commit'), findsOneWidget);
+      expect(_field, findsNothing);
+      expect(
+        pumped.fake.commandLog.where(
+          (FakeCommand x) => x.name == 'requestCommitMeta',
+        ),
+        isEmpty,
+      );
+    });
+
     testWidgets('worktrees: the HEAD row', (tester) async {
       final PumpedPanel pumped = await pumpPanel(
         tester,

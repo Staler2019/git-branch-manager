@@ -9,6 +9,7 @@
 // Branch names are flat (no `/`) on purpose: a slash folds a row into a
 // folder, folders start collapsed, and then "the row is not on screen" would
 // prove the folder rule instead of the toggle.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -270,5 +271,26 @@ void main() {
     final Rect button = tester.getRect(_toggle);
     expect(button.right, lessThanOrEqualTo(panel.right));
     expect(tester.getSize(find.byType(TextField)).width, greaterThan(0));
+  });
+
+  testWidgets('hovering the off toggle turns its icon textPrimary '
+      '(.gbm-iconbtn:hover), and leaving restores textSecondary', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final GbmColors colors = tokensFor(GbmThemeVariant.darkTechnical);
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+
+    await mouse.moveTo(tester.getCenter(_toggle));
+    await tester.pumpAndSettle();
+    expect(_iconFilter(tester), _paint(colors.textPrimary));
+
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(_iconFilter(tester), _paint(colors.textSecondary));
   });
 }

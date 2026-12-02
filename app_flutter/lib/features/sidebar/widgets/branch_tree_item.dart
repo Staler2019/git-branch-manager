@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import '../../../data/models/ref_snapshot.dart';
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/ref_chip_colors.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/gbm_icon_button.dart';
 import '../../../widgets/gbm_menu.dart';
 import '../../../widgets/gbm_row.dart';
 import '../../../widgets/lucide_icon.dart';
@@ -37,6 +39,8 @@ class BranchTreeItem extends StatelessWidget {
     this.conflictActive = false,
     this.isGonePending = false,
     this.remoteCounterpart = '',
+    this.inGraph = false,
+    this.onToggleGraph,
   });
 
   final RefInfo ref;
@@ -177,6 +181,13 @@ class BranchTreeItem extends StatelessWidget {
   /// Width of the trailing actions slot. Fixed so the ⋯ buttons form one
   /// straight column down the sidebar regardless of a row's folder depth,
   /// name length, or tracking badge.
+  /// Whether this branch is in the History graph's branch list.
+  final bool inGraph;
+
+  /// Puts the branch in, or takes it out of, the graph list. Null for rows
+  /// that are not branches (tags), which then get no button at all.
+  final VoidCallback? onToggleGraph;
+
   static const double _kActionsSlotWidth = 32;
 
   @override
@@ -327,6 +338,12 @@ class BranchTreeItem extends StatelessWidget {
             ),
           ),
         ),
+        // The graph button (sidebar-graph-branch-filter-spec.html R2, G1, G2,
+        // I1, I2): a sibling of the body like ⋯, so clicking it never selects
+        // the row. Its slot is kept while it is hidden, so hovering a row
+        // does not shift its badge.
+        if (onToggleGraph != null)
+          _GraphToggle(inGraph: inGraph, onPressed: onToggleGraph!),
         // Every row kind's _buildMenuItems() returns a non-empty list, so
         // every row gets the button -- and it lives in a fixed-width slot so
         // the column is straight by construction rather than by luck.
@@ -392,32 +409,34 @@ class BranchTreeItem extends StatelessWidget {
         ? Opacity(opacity: 0.62, child: maybeTooltip)
         : maybeTooltip;
 
-    return Semantics(
-      button: !ref.isHead,
-      label: label.toString(),
-      child: GbmRow(
-        height: GbmSpacing.rowHeightCompact,
-        padding: const EdgeInsets.symmetric(horizontal: GbmSpacing.space2),
-        // Two rows share one background token by design. BRANCH_STATES draws
-        // 目前分支 as 「整列以 selected 底色標示」 and a bulk-selected row uses
-        // the same surface; the bold name is what still tells HEAD apart.
-        //
-        // Before this, `selected` had exactly one consumer in the whole
-        // widget -- the checkbox's `value:` -- so a selected row was
-        // otherwise indistinguishable from an idle one.
-        selected: ref.isHead || selected,
-        onSecondaryTapDown: (details) => _openContextMenu(context, details),
-        // No primary tap callback on purpose. A DoubleTapGestureRecognizer
-        // anywhere on the row's ancestor path holds the gesture arena open
-        // for kDoubleTapTimeout, which would make every press of the trailing
-        // ⋯ button wait ~300ms for its own menu. Both primary gestures live
-        // on the row *body* below instead, where the button is a sibling
-        // rather than a descendant and competes with nothing.
-        //
-        // Hover survives this: InkResponse.isWidgetEnabled is
-        // `_primaryButtonEnabled || _secondaryButtonEnabled`, and
-        // onSecondaryTapDown satisfies the second half.
-        child: maybeDim,
+    return _RowHoverRegion(
+      child: Semantics(
+        button: !ref.isHead,
+        label: label.toString(),
+        child: GbmRow(
+          height: GbmSpacing.rowHeightCompact,
+          padding: const EdgeInsets.symmetric(horizontal: GbmSpacing.space2),
+          // Two rows share one background token by design. BRANCH_STATES draws
+          // 目前分支 as 「整列以 selected 底色標示」 and a bulk-selected row uses
+          // the same surface; the bold name is what still tells HEAD apart.
+          //
+          // Before this, `selected` had exactly one consumer in the whole
+          // widget -- the checkbox's `value:` -- so a selected row was
+          // otherwise indistinguishable from an idle one.
+          selected: ref.isHead || selected,
+          onSecondaryTapDown: (details) => _openContextMenu(context, details),
+          // No primary tap callback on purpose. A DoubleTapGestureRecognizer
+          // anywhere on the row's ancestor path holds the gesture arena open
+          // for kDoubleTapTimeout, which would make every press of the trailing
+          // ⋯ button wait ~300ms for its own menu. Both primary gestures live
+          // on the row *body* below instead, where the button is a sibling
+          // rather than a descendant and competes with nothing.
+          //
+          // Hover survives this: InkResponse.isWidgetEnabled is
+          // `_primaryButtonEnabled || _secondaryButtonEnabled`, and
+          // onSecondaryTapDown satisfies the second half.
+          child: maybeDim,
+        ),
       ),
     );
   }
@@ -528,5 +547,82 @@ class BranchTreeItem extends StatelessWidget {
     }
     onCollapseSelectionToThis?.call();
     showGbmContextMenu(context, details.globalPosition, _buildMenuItems());
+  }
+}
+
+/// Tracks whether the pointer is over the whole row (padding included), for
+/// the graph button that only shows on row hover (spec G2).
+class _RowHoverRegion extends StatefulWidget {
+  const _RowHoverRegion({required this.child});
+
+  final Widget child;
+
+  static ValueListenable<bool>? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_RowHoverScope>()?.hovered;
+
+  @override
+  State<_RowHoverRegion> createState() => _RowHoverRegionState();
+}
+
+class _RowHoverRegionState extends State<_RowHoverRegion> {
+  final ValueNotifier<bool> _hovered = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => _hovered.value = true,
+    onExit: (_) => _hovered.value = false,
+    child: _RowHoverScope(hovered: _hovered, child: widget.child),
+  );
+}
+
+class _RowHoverScope extends InheritedWidget {
+  const _RowHoverScope({required this.hovered, required super.child});
+
+  final ValueListenable<bool> hovered;
+
+  @override
+  bool updateShouldNotify(_RowHoverScope old) => old.hovered != hovered;
+}
+
+/// The row's graph button: `git-commit-horizontal` 13 in a 22x22,
+/// radius-4 `.gbm-iconbtn`, `textTertiary` at rest (spec G1, I1). Shown on
+/// row hover, and always while the branch is listed, in `.active` colours
+/// (G2). Hidden, it keeps its slot but neither paints nor takes clicks.
+class _GraphToggle extends StatelessWidget {
+  const _GraphToggle({required this.inGraph, required this.onPressed});
+
+  final bool inGraph;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ValueListenable<bool> hovered =
+        _RowHoverRegion.of(context) ?? ValueNotifier<bool>(false);
+    return ValueListenableBuilder<bool>(
+      valueListenable: hovered,
+      builder: (BuildContext context, bool isHovered, Widget? child) =>
+          Visibility(
+            visible: inGraph || isHovered,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: child!,
+          ),
+      child: GbmIconButton(
+        dimension: 22,
+        radius: GbmSpacing.radiusSm,
+        idleIconColor: context.gbmColors.textTertiary,
+        active: inGraph,
+        tooltip: inGraph ? 'Remove from graph' : 'Show in graph',
+        icon: const LucideIcon('git-commit-horizontal', size: 13),
+        onPressed: onPressed,
+      ),
+    );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,7 @@ import '../../data/repositories/repo_identity.dart';
 import '../../actions/gbm_selection_gesture.dart';
 import '../../data/models/list_selection.dart';
 import '../../data/repositories/branch_filter_repository.dart';
+import '../../data/repositories/graph_branch_filter_repository.dart';
 import '../../data/repositories/branch_selection_repository.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../data/repositories/sidebar_local_only_repository.dart';
@@ -665,6 +668,9 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     if (node is BranchTreeLeaf) {
       final bool isRemoteOnly = node.ref.kind == RefKind.remoteBranch;
       final BranchRowActions actions = _rowActions;
+      // Full ref names, so a remote-only row and a local one of the same short
+      // name are different entries (sidebar-graph-branch-filter-spec.html R2).
+      final String fullName = node.ref.fullName;
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: GbmSpacing.space1),
         child: BranchTreeItem(
@@ -677,6 +683,14 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           // leaned on to keep the hierarchy readable -- see its doc comment.
           // Shortening those rows too would leave them with neither indent
           // nor prefix.
+          inGraph: ref
+              .watch(graphBranchFilterProvider(widget.identity))
+              .contains(fullName),
+          onToggleGraph: () => unawaited(
+            ref
+                .read(graphBranchFilterProvider(widget.identity).notifier)
+                .toggle(fullName),
+          ),
           displayName: depth > _kMaxIndentedDepth
               ? node.ref.shortName
               : node.displayLabel,

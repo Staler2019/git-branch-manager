@@ -241,7 +241,7 @@ td.num { font-family:"JetBrains Mono",monospace; color:var(--pg-ink-3); white-sp
 .sb-gbar .cnt { font-variant-numeric:tabular-nums; margin-left:4px; }                           /* [APP] sidebar_filter_field.dart:168-175 tabularFigures; gap 4 = I6 */
 .sb-gbar .sp { flex:1; }                                                                         /* page-chrome: pushes actions right */
 .sb-gbar .act { background:none; border:0; padding:0 8px; font:inherit; color:var(--gbm-text-secondary); cursor:pointer; white-space:nowrap; }  /* [APP] :36 TextButton horizontal space2; :72-73 textSecondary */
-.sb-gbar .act:last-child { padding-right:0; }                                                   /* page-chrome: bar padding already gives the right edge */
+/* 2026-12-03 裁定「都照建議」: struck `.sb-gbar .act:last-child { padding-right:0; }` -- the last button keeps the shipped bar's 8px (I6), so its right edge is 12+8=20px, aligned with the multi-select bar it shares the slot with */
 
 .slot24 { height:24px; flex:0 0 auto; }                                                         /* [APP] sidebar_panel.dart:539-546 selection slot SizedBox(height: space6), laid out even when empty */
 .sb-gbar .lead { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }  /* [APP] branch_selection_action_bar.dart Expanded + ellipsis */
@@ -340,7 +340,7 @@ td.num { font-family:"JetBrains Mono",monospace; color:var(--pg-ink-3); white-sp
         <tr><td class="num">R6</td><td>清單有值時，History 頂端多一列：先寫 <code>Graph 選中數/分支總數</code>（例如 <code>Graph 2/4</code>），再列出每個分支，可以逐個移除或全部清除。Sidebar 隱藏、或選中的分支被篩掉時，這一列是唯一看得到「graph 正在過濾」的地方。</td><td>[UX] rubric D「no hidden material state」；ledger〈History density…〉:「would let the graph stay converged with nothing on screen to say why or to clear it」</td></tr>
         <tr><td class="num">R7</td><td>清單裡的分支被刪除或 prune：core 會丟掉不存在的 ref，graph 自然變寬。清單要不要同步移除它見 I8。</td><td>[APP] <code>gbm_capi.h:494-499</code>「Names that no longer exist in the current refs are dropped」</td></tr>
         <tr><td class="num">R8</td><td>清單一有值，<code>trunkTip</code> 就不傳，lane 0 不預留給 HEAD，即使 HEAD 的分支在清單裡也一樣。樣本把 main 畫在 lane 0 只是示意（I4）。</td><td>[APP] <code>Session.cpp:940-965</code> 只在 <code>includeRefs</code> 為空時設 <code>trunkTip</code>；<code>GraphBuilder.h:28-30</code>「passes it only for an unfiltered <code>--all</code> walk」</td></tr>
-        <tr><td class="num">R9</td><td>Sidebar 正在被篩選（有 search 或 Local branches only 開著）時，filter 列下方出現 graph 列，<code>Add N to graph</code> 把目前看得到、且真的命中的分支一次<strong>加入</strong> graph 清單，原本的清單保留；N 只算還不在清單裡的，N 為 0 時不出現。search 時只顯示命中的列，HEAD 沒命中也不顯示（2026-12-03 裁定「search時，filter 清單list不保留顯示，也就是畫面s4只顯示wip」；app 的 <code>filterBranches</code> 現在就是這樣，P02-14「目前分支永遠置頂」本來就沒實作）。</td><td>[裁定]「一鍵filter目前search到的分支」，更正「目前search到的一次加入filter清單」；2026-12-03 確認 Local branches only 開著時也出現：「local 開關打開可見沒問題」；[P02] 14「目前分支永遠置頂顯示，即使不符合條件也不會被濾掉」</td></tr>
+        <tr><td class="num">R9</td><td>Sidebar 正在被篩選（有 search 或 Local branches only 開著）時，filter 列下方出現 graph 列，<code>Add N to graph</code> 把<s>目前看得到</s>篩選留下（search 命中、Local branches only 留下的列；收合資料夾裡的也算，2026-12-03 裁定「都照建議」）、且真的命中的分支一次<strong>加入</strong> graph 清單，原本的清單保留；N 只算還不在清單裡的，N 為 0 時不出現。search 時只顯示命中的列，HEAD 沒命中也不顯示（2026-12-03 裁定「search時，filter 清單list不保留顯示，也就是畫面s4只顯示wip」；app 的 <code>filterBranches</code> 現在就是這樣，P02-14「目前分支永遠置頂」本來就沒實作）。</td><td>[裁定]「一鍵filter目前search到的分支」，更正「目前search到的一次加入filter清單」；2026-12-03 確認 Local branches only 開著時也出現：「local 開關打開可見沒問題」；[P02] 14「目前分支永遠置頂顯示，即使不符合條件也不會被濾掉」</td></tr>
         <tr><td class="num">R10</td><td>Graph 清單有值時，graph 列顯示 <code>Graph 選中數/總數</code> 和 <code>Clear</code>；History 過濾列也有同一個 <code>Clear</code>（sidebar 隱藏時用）。</td><td>[裁定]「一鍵清除目前filter」；R6</td></tr>
       </tbody>
     </table></div>
@@ -454,7 +454,7 @@ td.num { font-family:"JetBrains Mono",monospace; color:var(--pg-ink-3); white-sp
     var rows = BR.filter(function(b){ return !(st.local && b.k==='remote') && (!q || b.n.indexOf(q)>=0); });
     if (q) h += '<span class="count">'+rows.length+'/'+(BR.length+1)+'</span>';
     h += '<span class="gap"></span><button class="gbm-iconbtn'+(st.local?' active':'')+'" type="button" title="Local branches only">'+IC['git-branch']+'</button></div>';
-    var results = rows.filter(function(b){ return !q || b.n.indexOf(q)>=0; });   // R9: the HEAD row is pinned but not a hit
+    var results = rows.filter(function(b){ return !q || b.n.indexOf(q)>=0; });   // R9: the HEAD row is not pinned (struck: "is pinned but not a hit")
     var narrowed = !!q || st.local;
     var gBar = '';
     if (narrowed || st.sel.length){

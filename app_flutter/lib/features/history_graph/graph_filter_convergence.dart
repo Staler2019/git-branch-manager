@@ -2,9 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/ref_snapshot.dart';
 import '../../data/repositories/branch_filter_repository.dart';
-import '../../data/repositories/branch_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../sidebar/branch_tree_builder.dart';
+import '../sidebar/sidebar_branches_provider.dart';
 
 /// How long the dispatcher waits after the last keystroke before starting a
 /// walk. Long enough that typing a branch name is one `git rev-list` rather
@@ -87,9 +87,9 @@ class HistoryFilterRequest {
 /// a surprise. The filter is the thing the user typed to change what they are
 /// looking at.
 ///
-/// [branches] must be the merged local ∪ remote-only list the sidebar renders
-/// (`mergeLocalAndRemoteBranches`), so a remote-only row counts as a branch
-/// exactly as it looks on screen.
+/// [branches] must be the list the sidebar renders (`sidebarBranchesProvider`:
+/// local ∪ remote-only, narrowed to local while "Local branches only" is on),
+/// so a branch counts here exactly when it is on screen.
 HistoryFilterRequest historyFilterFor(List<RefInfo> branches, String query) {
   if (query.trim().isEmpty) return HistoryFilterRequest.none;
 
@@ -116,9 +116,8 @@ HistoryFilterRequest historyFilterFor(List<RefInfo> branches, String query) {
 final ProviderFamily<HistoryFilterRequest, RepoIdentity>
 historyFilterRequestProvider =
     Provider.family<HistoryFilterRequest, RepoIdentity>((ref, identity) {
-      final RefSnapshot refs = ref.watch(repoRefsProvider(identity));
       return historyFilterFor(
-        mergeLocalAndRemoteBranches(refs.localBranches, refs.remoteBranches),
+        ref.watch(sidebarBranchesProvider(identity)),
         ref.watch(branchFilterQueryProvider(identity)),
       );
     });

@@ -72,8 +72,11 @@ class _OpenBindings extends _RefsBindings {
 
   @override
   RequestCommitMetaDart get requestCommitMeta =>
-      (Pointer<Void> session, Pointer<Pointer<Utf8>> oids, int oidCount) =>
-          metaRequestsSent++;
+      (Pointer<Void> session, Pointer<Pointer<Utf8>> oids, int oidCount) {
+        metaRequestsSent++;
+        // Queued, so this keeps testing the path where a reply will come.
+        return 1;
+      };
 
   @override
   SessionCloseDart get sessionClose => (Pointer<Void> session) {};

@@ -4,12 +4,17 @@ import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/commit_meta.dart';
+import '../../data/models/git_error.dart';
+import '../../data/models/keyed_read_reply.dart';
+import '../../data/models/read_keys.dart';
 import '../../data/models/reflog_entry.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../history_graph/widgets/graph_date_format.dart';
 import 'gbm_panel_tab_shell.dart';
@@ -69,10 +74,30 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
   int? _selectedIndex;
   String _query = '';
 
+  /// The request this panel last sent. The session's
+  /// [RepoSessionState.lastReflog] is drawn -- content and failure banner
+  /// alike -- only while its key is this one: the mount's send reaches the
+  /// controller a microtask late, and the frame in between must not show
+  /// another ref (read-failure-states-spec.html, ruling 4).
+  ReflogKey? _sentKey;
+
+  /// Every send goes through here, so [_sentKey] is always the request the
+  /// controller was last asked for. From a lifecycle method the controller
+  /// call is deferred: a provider write during build throws.
+  void _send(ReflogKey key, {bool fromLifecycle = false}) {
+    _sentKey = key;
+    void request() => _session.requestReflog(ref: key.ref);
+    if (fromLifecycle) {
+      Future.microtask(request);
+    } else {
+      request();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => _session.requestReflog());
+    _send(const ReflogKey(''), fromLifecycle: true);
   }
 
   @override
@@ -90,7 +115,7 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
       _loadedRef = ref.isEmpty ? 'HEAD' : ref;
       _selectedIndex = null;
     });
-    _session.requestReflog(ref: ref);
+    _send(ReflogKey(ref));
   }
 
   /// Matches the action text **and the oid**, though the row draws only the
@@ -122,7 +147,12 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
     final RepoSessionState session = ref.watch(
       repoSessionProvider(widget.identity),
     );
-    final List<ReflogEntry> entries = session.lastReflog;
+    final KeyedReadReply<ReflogKey, List<ReflogEntry>>? reply =
+        session.lastReflog;
+    final bool answersThisPanel = reply != null && reply.key == _sentKey;
+    final List<ReflogEntry> entries =
+        (answersThisPanel ? reply.value : null) ?? const <ReflogEntry>[];
+    final GitError? error = answersThisPanel ? reply.error : null;
     final List<ReflogEntry> visible = entries
         .where(_matchesQuery)
         .toList(growable: false);
@@ -134,6 +164,12 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
       storageId: panelStorageId(GbmPanelKind.reflog),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a reflog entry to see its commit',
+      banner: error == null
+          ? null
+          : GbmReadFailureBanner(
+              message: '無法載入 $_loadedRef 的 reflog。${error.message}',
+              error: error,
+            ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[
           // Restoring a branch needs a name, so it opens the new-branch
@@ -196,6 +232,8 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
               children: <Widget>[
                 Expanded(
                   child: TextField(
+                    // Own scroll-memory slot (expectDistinctScrollStorage).
+                    key: const PageStorageKey<String>('panel-field:ref'),
                     controller: _refController,
                     onSubmitted: (_) => _load(),
                     decoration: const InputDecoration(
@@ -211,13 +249,20 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
             ),
           ),
           Expanded(
-            child: visible.isEmpty
+            // A failure with nothing to list leaves the column blank: an empty-list
+            // sentence would claim what the failed read never established
+            // (read-failure-states-spec.html §2d).
+            child: error != null && entries.isEmpty
+                ? const SizedBox.shrink()
+                : visible.isEmpty
                 ? PanelEmptyList(
                     message: entries.isEmpty
                         ? 'No reflog entries'
                         : 'No reflog entry matches the filter',
                   )
                 : ListView.builder(
+                    // Own scroll-memory slot (expectDistinctScrollStorage).
+                    key: const PageStorageKey<String>('panel-list'),
                     itemCount: visible.length,
                     itemBuilder: (context, i) {
                       final ReflogEntry e = visible[i];
@@ -244,7 +289,7 @@ class _ReflogPanelState extends ConsumerState<ReflogPanel> {
           : _ReflogDetail(
               entry: selected,
               ref: _loadedRef,
-              meta: session.commitMetaCache[selected.oid],
+              meta: commitMetaLookup(session, selected.oid),
             ),
     );
   }
@@ -260,7 +305,7 @@ class _ReflogDetail extends StatelessWidget {
 
   final ReflogEntry entry;
   final String ref;
-  final CommitMeta? meta;
+  final CommitMetaLookup meta;
 
   @override
   Widget build(BuildContext context) {
@@ -279,21 +324,25 @@ class _ReflogDetail extends StatelessWidget {
           label: 'Logged by',
           value: '${entry.who.name} <${entry.who.email}>',
         ),
-        if (meta != null) ...<Widget>[
-          PanelDetailField(label: 'Subject', value: meta!.subject),
-          if (meta!.body.trim().isNotEmpty)
-            PanelDetailField(label: 'Body', value: meta!.body.trim()),
-          PanelDetailField(
-            label: 'Author',
-            value: '${meta!.author.name} <${meta!.author.email}>',
-          ),
-        ] else
-          // Two different causes, and the user can act on the second one:
-          // a commit only reachable through the reflog can be lost to gc.
-          const PanelDetailField(
-            label: 'Commit details',
-            value: 'Loading, or no longer in the object database',
-          ),
+        ...switch (meta) {
+          CommitMetaAvailable(:final CommitMeta meta) => <Widget>[
+            PanelDetailField(label: 'Subject', value: meta.subject),
+            if (meta.body.trim().isNotEmpty)
+              PanelDetailField(label: 'Body', value: meta.body.trim()),
+            PanelDetailField(
+              label: 'Author',
+              value: '${meta.author.name} <${meta.author.email}>',
+            ),
+          ],
+          // On the way: nothing to say about it yet (「在讀」 draws no field,
+          // §2c 2026-12-01).
+          CommitMetaPending() => const <Widget>[],
+          CommitMetaReadFailed() ||
+          CommitMetaNotInOdb() ||
+          CommitMetaNotLoaded() => <Widget>[
+            commitMetaProblemField(context, meta)!,
+          ],
+        },
       ],
     );
   }

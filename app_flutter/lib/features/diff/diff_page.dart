@@ -24,20 +24,13 @@ import 'widgets/diff_line.dart';
 /// Working Copy's diff and this one no longer has a mutating caller. The
 /// three callbacks and the checkbox selection set were removed rather than
 /// left behind, because a parameter no caller passes is this repo's
-/// recurring defect shape.
+/// recurring defect shape. `staged` followed for the same reason: it only
+/// chose 「Stage」 or 「Unstage」 for 05-G's item, which is disabled here, and
+/// no caller had passed it since the Working Copy moved to ScopedDiffView.
 class DiffPage extends ConsumerStatefulWidget {
-  const DiffPage({
-    super.key,
-    required this.diff,
-    this.staged = false,
-    this.scrollController,
-  });
+  const DiffPage({super.key, required this.diff, this.scrollController});
 
   final ParsedDiff diff;
-
-  /// Whether this diff is the staged side, which only changes the wording of
-  /// context menu 05-G's Stage/Unstage item.
-  final bool staged;
 
   /// Optional scroll controller for the diff ListView.
   /// If provided, allows external code to save/restore scroll position.
@@ -122,118 +115,122 @@ class _DiffPageState extends ConsumerState<DiffPage> {
             gutterWidth: kDiffGutterWidth + kDiffLinePaddingX,
           );
 
+    final List<_DiffItem> items = _flatten(diff);
     return SelectionArea(
       child: GbmCodeHScroll(
         contentWidth: cap?.totalWidth ?? 0,
         codeClipWidth: cap?.clipWidth,
         verticalController: _vertical,
         backdrop: colors.surfacePanel,
-        child: ListView(
+        // Built lazily, one item per row: a full-file diff is one hunk of
+        // the whole file, and building it whole before the first frame cost
+        // 1012 ms at 5,000 lines (diff_page_lazy_test.dart).
+        child: ListView.builder(
           controller: _vertical,
-          children: <Widget>[
-            for (final DiffFile file in diff.files)
-              _DiffFileSection(
-                file: file,
-                staged: widget.staged,
-                softWrap: softWrap,
-              ),
-          ],
+          itemCount: items.length,
+          itemBuilder: (BuildContext context, int i) => switch (items[i]) {
+            _FileNotice(:final String text) => _DiffFileNotice(text: text),
+            _HunkHeader(:final DiffHunk hunk) => _DiffHunkHeader(
+              hunk: hunk,
+              softWrap: softWrap,
+            ),
+            _Line(:final DiffLine line) => DiffLineView(
+              line: line,
+              softWrap: softWrap,
+            ),
+          },
         ),
       ),
     );
   }
 }
 
-class _DiffFileSection extends StatelessWidget {
-  const _DiffFileSection({
-    required this.file,
-    required this.staged,
-    required this.softWrap,
-  });
+/// One row of the lazily built list: what [_flatten] turns a [ParsedDiff]
+/// into, in paint order.
+sealed class _DiffItem {
+  const _DiffItem();
+}
 
-  final DiffFile file;
-  final bool staged;
-  final bool softWrap;
+/// A file with no lines to draw: binary, or a pure rename.
+final class _FileNotice extends _DiffItem {
+  const _FileNotice(this.text);
+  final String text;
+}
+
+final class _HunkHeader extends _DiffItem {
+  const _HunkHeader(this.hunk);
+  final DiffHunk hunk;
+}
+
+final class _Line extends _DiffItem {
+  const _Line(this.line);
+  final DiffLine line;
+}
+
+/// Files, then each file's hunks, then each hunk's lines -- the order the
+/// eager `Column`s painted. Not cached: one pass over references, cheaper
+/// than the build it feeds.
+List<_DiffItem> _flatten(ParsedDiff diff) => <_DiffItem>[
+  for (final DiffFile file in diff.files)
+    if (file.binary)
+      _FileNotice('${file.displayPath} (binary file)')
+    // Drawn like the binary notice. Spec:
+    // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 3.
+    else if (file.isPureRename)
+      const _FileNotice(kPureRenameNote)
+    else
+      for (final DiffHunk hunk in file.hunks) ...<_DiffItem>[
+        _HunkHeader(hunk),
+        for (final DiffLine line in hunk.lines) _Line(line),
+      ],
+];
+
+class _DiffFileNotice extends StatelessWidget {
+  const _DiffFileNotice({required this.text});
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
-
-    if (file.binary) {
-      return Padding(
-        padding: const EdgeInsets.all(GbmSpacing.space3),
-        child: Text(
-          '${file.displayPath} (binary file)',
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: GbmTypography.textSm,
-          ),
+    return Padding(
+      padding: const EdgeInsets.all(GbmSpacing.space3),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: colors.textTertiary,
+          fontSize: GbmTypography.textSm,
         ),
-      );
-    }
-
-    // Drawn like the binary notice above. Spec:
-    // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 3.
-    if (file.isPureRename) {
-      return Padding(
-        padding: const EdgeInsets.all(GbmSpacing.space3),
-        child: Text(
-          kPureRenameNote,
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: GbmTypography.textSm,
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        for (final DiffHunk hunk in file.hunks)
-          _DiffHunkSection(hunk: hunk, staged: staged, softWrap: softWrap),
-      ],
+      ),
     );
   }
 }
 
-class _DiffHunkSection extends StatelessWidget {
-  const _DiffHunkSection({
-    required this.hunk,
-    required this.staged,
-    required this.softWrap,
-  });
+class _DiffHunkHeader extends StatelessWidget {
+  const _DiffHunkHeader({required this.hunk, required this.softWrap});
 
   final DiffHunk hunk;
-  final bool staged;
   final bool softWrap;
 
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Container(
-          color: colors.surfaceSunken,
-          padding: const EdgeInsets.symmetric(
-            horizontal: GbmSpacing.space3,
-            vertical: 2,
-          ),
-          child: GbmCodeText(
-            '@@ -${hunk.oldStart},${hunk.oldCount} '
-            '+${hunk.newStart},${hunk.newCount} @@ ${hunk.heading}',
-            softWrap: softWrap,
-            style: TextStyle(
-              fontFamily: GbmTypography.fontMono,
-              fontSize: GbmTypography.textXs,
-              color: colors.textTertiary,
-            ),
-          ),
+    return Container(
+      color: colors.surfaceSunken,
+      padding: const EdgeInsets.symmetric(
+        horizontal: GbmSpacing.space3,
+        vertical: 2,
+      ),
+      child: GbmCodeText(
+        '@@ -${hunk.oldStart},${hunk.oldCount} '
+        '+${hunk.newStart},${hunk.newCount} @@ ${hunk.heading}',
+        softWrap: softWrap,
+        style: TextStyle(
+          fontFamily: GbmTypography.fontMono,
+          fontSize: GbmTypography.textXs,
+          color: colors.textTertiary,
         ),
-        for (final DiffLine line in hunk.lines)
-          DiffLineView(line: line, staged: staged, softWrap: softWrap),
-      ],
+      ),
     );
   }
 }

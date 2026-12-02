@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/bisect_status.dart';
 import '../../data/models/commit_meta.dart';
+import '../../data/models/git_error.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'panel_filter_field.dart';
@@ -106,6 +110,27 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     _session.requestCommitMeta(<String>[oid]);
   }
 
+  /// With no step selected the detail is HEAD, and nothing else asks for its
+  /// meta -- [_select] asks only for a selected step. Asked once when it has
+  /// no answer and nothing on the way (ruling 「照 History 明細：沒在讀就問
+  /// 一次（建議）」); after that it is in flight. After the frame: asking
+  /// writes the session's state, which a build must not. Re-checked there,
+  /// so a second build in the same frame, or another reader asking first,
+  /// sends nothing more: the first request is already in the state.
+  void _askForHead(String oid) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final RepoSessionState session = ref.read(
+        repoSessionProvider(widget.identity),
+      );
+      if (commitMetaLookup(session, oid) is! CommitMetaNotLoaded) return;
+      _session.requestCommitMeta(<String>[oid]);
+    });
+    // A post-frame callback does not ask for a frame by itself
+    // ([FLU-postframe-no-frame]).
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   @override
   Widget build(BuildContext context) {
     listenToRefreshSweep(ref, widget.identity, _session.refreshBisectStatus);
@@ -113,7 +138,19 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
       repoSessionProvider(widget.identity),
     );
     final BisectStatus status = session.bisectStatus;
+    final GitError? statusError = session.bisectError;
+    // The read failed and nothing running is in hand. Core reads the bisect
+    // log only when the file exists, so a bisect is most likely running: the
+    // Start form and 「No bisect in progress」 would both be false
+    // (read-failure-states-spec.html §2d; ruling 「處理，描述目前讀取不到」).
+    final bool unreadable = statusError != null && !status.active;
     final List<BisectStep> steps = bisectSteps(status, context.gbmColors);
+    if (status.active &&
+        _selectedOid == null &&
+        status.currentOid.isNotEmpty &&
+        commitMetaLookup(session, status.currentOid) is CommitMetaNotLoaded) {
+      _askForHead(status.currentOid);
+    }
     final List<BisectStep> visible = steps
         .where(
           (BisectStep s) =>
@@ -129,7 +166,15 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
     return GbmPanelTabShell(
       storageId: panelStorageId(GbmPanelKind.bisect),
       detailIsEmpty: !status.active,
-      emptyDetailMessage: 'No bisect in progress',
+      emptyDetailMessage: unreadable
+          ? 'Bisect state could not be read'
+          : 'No bisect in progress',
+      banner: statusError == null
+          ? null
+          : GbmReadFailureBanner(
+              message: '無法讀取 bisect 狀態。${statusError.message}',
+              error: statusError,
+            ),
       toolbar: PanelToolbarSpec(
         // Good/Bad/Skip all act on HEAD -- the commit git checked out for
         // this step -- so they need no selection, only a running bisect.
@@ -164,7 +209,9 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           onChanged: status.active
               ? (String value) => setState(() => _query = value)
               : null,
-          disabledReason: '還沒開始 bisect，沒有已標記的步驟可以篩選',
+          disabledReason: unreadable
+              ? '讀不到 bisect 狀態，沒有已標記的步驟可以篩選'
+              : '還沒開始 bisect，沒有已標記的步驟可以篩選',
         ),
       ),
       listHeader: PanelListHeaderText(text: 'Marked steps · ${visible.length}'),
@@ -175,9 +222,13 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           noun: 'step',
         ),
       ),
-      list: status.active
+      // Blank under a failure with no step in hand, running or not (§2d).
+      list: statusError != null && steps.isEmpty
+          ? const SizedBox.shrink()
+          : status.active
           ? _MarkedSteps(
               steps: visible,
+              total: steps.length,
               selectedOid: _selectedOid,
               onSelect: (String oid) => _select(oid, session.commitMetaCache),
             )
@@ -198,7 +249,12 @@ class _BisectPanelState extends ConsumerState<BisectPanel> {
           : _BisectDetail(
               status: status,
               selected: selected,
-              meta: session.commitMetaCache[selected?.oid ?? status.currentOid],
+              meta: switch (selected?.oid ?? status.currentOid) {
+                // Started with no commit to test yet: no commit, so nothing
+                // to load and nothing to say about one.
+                '' => null,
+                final String oid => commitMetaLookup(session, oid),
+              },
             ),
     );
   }
@@ -244,23 +300,34 @@ List<BisectStep> bisectSteps(BisectStatus status, GbmColors colors) =>
 class _MarkedSteps extends StatelessWidget {
   const _MarkedSteps({
     required this.steps,
+    required this.total,
     required this.selectedOid,
     required this.onSelect,
   });
 
+  /// The steps the filter left visible.
   final List<BisectStep> steps;
+
+  /// Every marked step, filtered or not: with some marked and none visible
+  /// the filter is the reason, not an empty bisect (read-failure-states-spec.html
+  /// §2d; ruling 「是」).
+  final int total;
   final String? selectedOid;
   final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
     if (steps.isEmpty) {
-      return const PanelEmptyList(
-        message: 'Nothing marked yet — test HEAD and mark it good or bad',
+      return PanelEmptyList(
+        message: total == 0
+            ? 'Nothing marked yet — test HEAD and mark it good or bad'
+            : 'No step matches the filter',
       );
     }
 
     return ListView.builder(
+      // Own scroll-memory slot (expectDistinctScrollStorage).
+      key: const PageStorageKey<String>('panel-list'),
       itemCount: steps.length,
       itemBuilder: (context, i) => PanelListRow(
         title: steps[i].oid,
@@ -284,7 +351,9 @@ class _BisectDetail extends StatelessWidget {
 
   final BisectStatus status;
   final BisectStep? selected;
-  final CommitMeta? meta;
+
+  /// Null when there is no commit to describe yet.
+  final CommitMetaLookup? meta;
 
   @override
   Widget build(BuildContext context) {
@@ -306,8 +375,11 @@ class _BisectDetail extends StatelessWidget {
           PanelDetailField(label: 'Commit', value: step.oid, mono: true),
           PanelDetailField(label: 'Marked', value: step.mark),
         ],
-        if (meta != null)
-          PanelDetailField(label: 'Subject', value: meta!.subject),
+        if (meta case CommitMetaAvailable(:final CommitMeta meta))
+          PanelDetailField(label: 'Subject', value: meta.subject),
+        // In Subject's place (§2c).
+        if (meta case final CommitMetaLookup meta)
+          ?commitMetaProblemField(context, meta),
         PanelDetailField(
           label: 'Marked so far',
           value:
@@ -339,6 +411,8 @@ class _StartForm extends StatelessWidget {
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
     return SingleChildScrollView(
+      // Own scroll-memory slot (expectDistinctScrollStorage).
+      key: const PageStorageKey<String>('bisect-detail'),
       padding: const EdgeInsets.all(GbmSpacing.space3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -352,6 +426,8 @@ class _StartForm extends StatelessWidget {
           ),
           const SizedBox(height: GbmSpacing.space3),
           TextField(
+            // Own scroll-memory slot (expectDistinctScrollStorage).
+            key: const PageStorageKey<String>('panel-field:bad'),
             controller: badController,
             decoration: const InputDecoration(
               labelText: 'Known bad (empty = HEAD)',
@@ -361,6 +437,8 @@ class _StartForm extends StatelessWidget {
           ),
           const SizedBox(height: GbmSpacing.space2),
           TextField(
+            // Own scroll-memory slot (expectDistinctScrollStorage).
+            key: const PageStorageKey<String>('panel-field:good'),
             controller: goodController,
             decoration: const InputDecoration(
               labelText: 'Known good',

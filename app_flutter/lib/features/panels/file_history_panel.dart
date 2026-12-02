@@ -5,11 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/models/file_history_entry.dart';
+import '../../data/models/git_error.dart';
+import '../../data/models/keyed_read_reply.dart';
 import '../../data/models/parsed_diff.dart';
+import '../../data/models/read_keys.dart';
 import '../../data/repositories/compare_tabs_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import '../../widgets/gbm_diff_header_bar.dart';
 import '../diff/diff_page.dart';
@@ -66,10 +70,31 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
   String? _selectedOid;
   String _query = '';
 
+  /// The request this panel last sent. The session's
+  /// [RepoSessionState.lastFileHistory] is drawn -- content and failure banner
+  /// alike -- only while its key is this one: a lifecycle send reaches the
+  /// controller a microtask late, and the frame in between must not show the
+  /// previous file (read-failure-states-spec.html, ruling 4).
+  FileHistoryKey? _sentKey;
+
+  /// Every send goes through here, so [_sentKey] is always the request the
+  /// controller was last asked for. From a lifecycle method the controller
+  /// call is deferred: a provider write during build throws.
+  void _send(FileHistoryKey key, {bool fromLifecycle = false}) {
+    _sentKey = key;
+    void request() =>
+        _session.requestFileHistory(key.path, startRevision: key.startRevision);
+    if (fromLifecycle) {
+      Future.microtask(request);
+    } else {
+      request();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => _session.requestFileHistory(widget.path));
+    _send(FileHistoryKey(path: widget.path), fromLifecycle: true);
   }
 
   @override
@@ -80,7 +105,7 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
     // arrive as an update rather than a fresh mount.
     if (widget.path != oldWidget.path) {
       setState(() => _selectedOid = null);
-      _session.requestFileHistory(widget.path);
+      _send(FileHistoryKey(path: widget.path), fromLifecycle: true);
     }
   }
 
@@ -109,9 +134,12 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
     _session.requestCommitFileDiff(
       entry.oid,
       _pathAt(entry),
-      oldPath: entry.status.startsWith('R') ? entry.renamedFrom : '',
+      oldPath: _oldPathAt(entry),
     );
   }
+
+  String _oldPathAt(FileHistoryEntry entry) =>
+      entry.status.startsWith('R') ? entry.renamedFrom : '';
 
   String _pathAt(FileHistoryEntry entry) =>
       entry.path.isEmpty ? widget.path : entry.path;
@@ -121,14 +149,41 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
     final RepoSessionState session = ref.watch(
       repoSessionProvider(widget.identity),
     );
-    final List<FileHistoryEntry> entries = session.lastFileHistory;
+    final KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? reply =
+        session.lastFileHistory;
+    final bool answersThisPanel = reply != null && reply.key == _sentKey;
+    final List<FileHistoryEntry> entries =
+        (answersThisPanel ? reply.value : null) ?? const <FileHistoryEntry>[];
+    final GitError? error = answersThisPanel ? reply.error : null;
     final List<FileHistoryEntry> visible = entries
         .where(_matchesQuery)
         .toList(growable: false);
     final FileHistoryEntry? selected = entries
         .where((FileHistoryEntry e) => e.oid == _selectedOid)
         .firstOrNull;
-    final ParsedDiff? diff = session.selectedCommitFileDiff;
+    // The selected commit's own diff, under its own key: never History's,
+    // which reads the same map for another file or commit.
+    final String? diffKey = selected == null
+        ? null
+        : commitFileFullDiffKey(selected.oid, _pathAt(selected));
+    final ParsedDiff? diff = diffKey == null
+        ? null
+        : session.commitFileDiffs[diffKey];
+    final GitError? diffError = diffKey == null
+        ? null
+        : session.commitFileDiffErrors[diffKey];
+    // Evicted by the bounded cache while selected: read again (ruling
+    // 「oid + path 快取，但因為有上限，所以沒有值需要重讀」).
+    if (selected != null && diff == null && diffError == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _session.ensureCommitFileDiff(
+          selected.oid,
+          _pathAt(selected),
+          oldPath: _oldPathAt(selected),
+        );
+      });
+    }
 
     return GbmPanelTabShell(
       // P19 樣板規則 1's 「各自記憶…splitter」. Suffixed with the subject
@@ -140,6 +195,20 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
       storageId: panelStorageId(GbmPanelKind.fileHistory, subject: widget.path),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a commit to see how it changed this file',
+      // The list's failure and the selected diff's cannot both be live --
+      // with the list failed there is nothing to select -- so one slot
+      // (read-failure-states-spec.html §3 row 21, 「面板 banner」).
+      banner: error != null
+          ? GbmReadFailureBanner(
+              message: '無法載入 ${widget.path} 的 file history。${error.message}',
+              error: error,
+            )
+          : diffError != null && selected != null
+          ? GbmReadFailureBanner(
+              message: '無法載入 ${_pathAt(selected)} 的 diff。${diffError.message}',
+              error: diffError,
+            )
+          : null,
       toolbar: PanelToolbarSpec(
         maintenance: <Widget>[
           const Tooltip(
@@ -188,13 +257,20 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
           noun: 'commit',
         ),
       ),
-      list: visible.isEmpty
+      // A failed read leaves the column blank: 'No commits touched this
+      // file' would be a claim about a history never read (ruling 「這輪一起
+      // 修，失敗時留白」); the banner says what happened.
+      list: error != null
+          ? const SizedBox.shrink()
+          : visible.isEmpty
           ? PanelEmptyList(
               message: entries.isEmpty
                   ? 'No commits touched this file'
                   : 'No commit matches the filter',
             )
           : ListView.builder(
+              // Own scroll-memory slot (expectDistinctScrollStorage).
+              key: const PageStorageKey<String>('panel-list'),
               itemCount: visible.length,
               itemBuilder: (context, i) {
                 final FileHistoryEntry e = visible[i];
@@ -216,7 +292,7 @@ class _FileHistoryPanelState extends ConsumerState<FileHistoryPanel> {
                 );
               },
             ),
-      detail: selected == null
+      detail: selected == null || diffError != null
           ? const SizedBox.shrink()
           : diff == null
           ? const Center(child: CircularProgressIndicator())

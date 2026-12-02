@@ -3,11 +3,13 @@ import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/git_error.dart';
 import '../../data/models/ref_snapshot.dart';
 import '../../data/models/remote_info.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../routing/route_paths.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import 'add_remote_prompt.dart';
 import 'gbm_panel_tab_shell.dart';
@@ -113,6 +115,7 @@ class _RemotesPanelState extends ConsumerState<RemotesPanel> {
       repoSessionProvider(widget.identity),
     );
     final List<RemoteInfo> remotes = session.remotes;
+    final GitError? listError = session.remotesError;
     final RemoteInfo? selected = remotes
         .where((RemoteInfo r) => r.name == _selectedName)
         .firstOrNull;
@@ -122,6 +125,12 @@ class _RemotesPanelState extends ConsumerState<RemotesPanel> {
       storageId: panelStorageId(GbmPanelKind.manageRemotes),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a remote to see its details',
+      banner: listError == null
+          ? null
+          : GbmReadFailureBanner(
+              message: '無法載入 remote 清單。${listError.message}',
+              error: listError,
+            ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[
           GbmButton(
@@ -179,13 +188,20 @@ class _RemotesPanelState extends ConsumerState<RemotesPanel> {
       statusBar: PanelStatusBarText(
         text: _statusLine(total: remotes.length, shown: visible.length),
       ),
-      list: visible.isEmpty
+      // A failure with nothing to list leaves the column blank: an empty-list
+      // sentence would claim what the failed read never established
+      // (read-failure-states-spec.html §2d).
+      list: listError != null && remotes.isEmpty
+          ? const SizedBox.shrink()
+          : visible.isEmpty
           ? PanelEmptyList(
               message: remotes.isEmpty
                   ? 'No remotes configured'
                   : 'No remote matches the filter',
             )
           : ListView.builder(
+              // Own scroll-memory slot (expectDistinctScrollStorage).
+              key: const PageStorageKey<String>('panel-list'),
               itemCount: visible.length,
               itemBuilder: (context, i) => PanelListRow(
                 title: visible[i].name,

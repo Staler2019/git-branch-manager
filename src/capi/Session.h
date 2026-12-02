@@ -390,7 +390,7 @@ public:
     void requestBlame(std::string path, std::string revision, int startLine, int endLine);
 
     /// Async: see gbm_request_commit_meta()'s doc comment.
-    void requestCommitMeta(std::vector<std::string> oids);
+    void requestCommitMeta(const std::vector<std::string>& oids);
 
     /// Async: see gbm_request_commit_files()'s doc comment.
     void requestCommitFileCounts(std::vector<std::string> oids);
@@ -399,6 +399,9 @@ public:
 
     /// Async: see gbm_request_commit_file_diff()'s doc comment.
     void requestCommitFileDiff(std::string oid, std::string path, std::string oldPath);
+
+    /// Async: see gbm_request_commit_file_full_diff()'s doc comment.
+    void requestCommitFileFullDiff(std::string oid, std::string path, std::string oldPath);
 
     /// Async: see gbm_request_compare_refs()'s doc comment. left/right/
     /// threeDot are echoed back in the event payload so a caller with
@@ -412,6 +415,19 @@ public:
                                 bool threeDot,
                                 std::string path,
                                 std::string oldPath);
+
+    /// Async: see gbm_request_compare_file_full_diff()'s doc comment.
+    void requestCompareFileFullDiff(std::string leftRef,
+                                    std::string rightRef,
+                                    bool threeDot,
+                                    std::string path,
+                                    std::string oldPath);
+
+    /// Async: see gbm_request_compare_with_working_copy_file_full_diff()'s
+    /// doc comment.
+    void requestCompareWithWorkingCopyFileFullDiff(std::string ref,
+                                                   std::string path,
+                                                   std::string oldPath);
 
     /// Async: see gbm_request_compare_with_working_copy()'s doc comment.
     void requestCompareWithWorkingCopy(std::string ref);
@@ -578,6 +594,18 @@ private:
                              bool staged,
                              const DiffOptions& options,
                              int32_t eventType);
+
+    /// One commit file's diff under `options`, replied on `eventType`: the
+    /// -U3 read and the full-file read share it, as emitWorkingCopyDiff.
+    void emitCommitFileDiff(const std::string& oid,
+                            const std::string& path,
+                            const std::string& oldPath,
+                            const DiffOptions& options,
+                            int32_t eventType);
+
+    /// `request`'s compare file diff, replied on `eventType`: the -U3 read
+    /// and the full-file read share it, as emitCommitFileDiff.
+    void emitCompareFileDiff(CompareFileDiffRequest request, int32_t eventType);
 
     /// Publishes a chunk of the walk that `generation` dispatched, dropping
     /// it if a newer dispatch has already superseded that one. See

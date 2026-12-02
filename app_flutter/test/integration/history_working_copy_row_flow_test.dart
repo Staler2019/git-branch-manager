@@ -24,6 +24,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
 import 'package:gbm_flutter/data/models/graph_snapshot.dart';
@@ -132,10 +133,13 @@ Future<PumpedWorkspace> _pump(WidgetTester tester) async {
       commitMetaCache: <String, CommitMeta>{
         for (int i = 0; i < _kRowCount; i++) _oidAt(i): _meta(_oidAt(i)),
       },
-      // The previously-selected commit's files. They must survive in the
-      // provider, because the placeholder's whole job is to suppress a list
-      // that is still there rather than one that emptied itself.
-      commitFiles: <ChangedFile>[_file('lib/kept.dart')],
+      // The previously-selected commit's files, still in the session under
+      // that commit's oid: the placeholder must not draw them for a row
+      // that is not that commit.
+      lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+        _oidAt(0),
+        <ChangedFile>[_file('lib/kept.dart')],
+      ),
       workingCopyStatus: WorkingCopyStatus(
         entries: <WorkingCopyEntry>[
           _entry('lib/a.dart'),
@@ -200,9 +204,9 @@ void main() {
       find.text('lib/kept.dart'),
       findsNothing,
       reason:
-          'commitFilesProvider still holds them -- History asks for no '
-          'diff-tree against a row with no oid -- so the flag, not an empty '
-          'list, has to suppress them',
+          'the session still holds them under the previous commit\'s oid '
+          '-- History asks for no diff-tree against a row with no oid -- so '
+          'they must not be drawn for this row',
     );
     expect(
       _inDetail('Subject of 0000'),

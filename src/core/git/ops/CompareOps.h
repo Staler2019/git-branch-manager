@@ -7,33 +7,18 @@
 #include "core/git/RepoPaths.h"
 #include "core/git/UnifiedDiffParser.h"
 
-#include <cstdint>
 #include <string>
 #include <vector>
 
 namespace gbm {
 
-/// One commit unique to a side of a two-ref comparison ("git log
-/// --left-right"), for the M6 Compare tab's commit list -- see spec page 12.
-struct CompareCommitEntry {
-    ObjectId oid;
-    /// true: reachable from the right ref only (git's '>' marker); false:
-    /// reachable from the left ref only ('<'). Two-dot mode (left..right)
-    /// never produces a left-only entry, because the range itself excludes
-    /// everything reachable from left -- see CompareRequest::threeDot.
-    bool onRightOnly = false;
-    std::string authorName;
-    std::int64_t authorDate = 0;
-    std::string subject;
-};
-
 struct CompareRequest {
     std::string leftRef;
     std::string rightRef;
-    /// true: `left...right`, the symmetric difference off the merge base --
-    /// the GitHub-style "compare branches" view, showing commits unique to
-    /// either side. false: `left..right`, only what right has that left
-    /// doesn't -- "what would land if this were merged/rebased onto left".
+    /// The file list's range. true: `left...right`, right's changes since the
+    /// merge base -- the GitHub-style "compare branches" view. false:
+    /// `left..right`, the two tips diffed directly. The commit list ignores it
+    /// (see CompareResult::commits).
     bool threeDot = true;
 };
 
@@ -42,7 +27,11 @@ struct CompareResult {
     /// ancestor -- unrelated histories are a valid state to display, not an
     /// error (see CompareOps.cpp's readMergeBase for how git signals this).
     ObjectId mergeBase;
-    std::vector<CompareCommitEntry> commits;
+    /// `git rev-list left..right`, newest first: only the commits the right
+    /// side has and the left lacks, in either range mode (user ruling, 2026-11:
+    /// 「不會包含我這邊多出來的commit」). Oids only -- the Compare tab reads
+    /// subject/author from the commit-meta cache History shares.
+    std::vector<ObjectId> commits;
     /// File-level summary only (kind, paths, line counts) -- no hunks. Use
     /// compareFileDiff() for one file's full diff.
     std::vector<DiffFile> files;
@@ -57,13 +46,16 @@ struct CompareFileDiffRequest {
     /// compare file list's `oldPath`), or empty. It joins the pathspec so git
     /// can pair the rename instead of reporting a whole-file add.
     std::string oldPath;
+    /// Unlimited context (DiffOptions::fullFile()), so the one hunk is the
+    /// whole file: the full-file view's read. False leaves git's default.
+    bool fullFile = false;
 };
 
 /// Runs the read-only two-ref comparison queries backing the M6 Compare tab
-/// (spec page 12): merge-base, the commit lists unique to each side, the
+/// (spec page 12): merge-base, the commits only the right side has, the
 /// changed-file summary, and a single file's full diff.
 ///
-/// All four are reads via `git diff`/`git log`/`git merge-base` -- there is
+/// All of them are reads via `git diff`/`git rev-list`/`git merge-base` -- there is
 /// no `Operation` subclass here because nothing mutates the repository, the
 /// same reasoning as RefStore/RemoteStore. Unlike RemoteStore::list() (which
 /// publishes one "current" snapshot), a Compare tab's inputs are two
@@ -79,6 +71,12 @@ public:
     /// mergeBase + commits + files together: opening a Compare tab always
     /// wants all three, so this is one call rather than three round trips.
     GitResult<CompareResult> compare(CompareRequest request, CancellationToken token);
+
+    /// `git rev-list base..tip`, newest first: the commits reachable from tip
+    /// but not from base. Also the Working Copy compare's list (`ref..HEAD`).
+    GitResult<std::vector<ObjectId>> commitsOnlyIn(const std::string& base,
+                                                   const std::string& tip,
+                                                   CancellationToken token);
 
     /// A single file's full diff between the two refs, via
     /// UnifiedDiffParser -- see CompareOps.cpp for why this doesn't go

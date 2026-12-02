@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
 import 'package:gbm_flutter/data/models/list_selection.dart';
@@ -109,10 +110,13 @@ Future<void> _pump(WidgetTester tester, {ui.Size? size}) async {
       // Without a selection ChangedFilesPanel renders a centred 'No files
       // changed' and builds no header, so every assertion about the column
       // would be measuring a placeholder.
-      commitFiles: <ChangedFile>[
-        _file('lib/features/history_graph/history_page.dart'),
-        _file('lib/widgets/split_pane.dart'),
-      ],
+      lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+        _oidAt(0),
+        <ChangedFile>[
+          _file('lib/features/history_graph/history_page.dart'),
+          _file('lib/widgets/split_pane.dart'),
+        ],
+      ),
     ),
     surfaceSize: size ?? const ui.Size(1600, 900),
     overrides: <Override>[

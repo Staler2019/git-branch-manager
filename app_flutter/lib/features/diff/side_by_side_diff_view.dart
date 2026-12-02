@@ -7,6 +7,7 @@ import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/code_line_metrics.dart';
 import '../../widgets/gbm_code_hscroll.dart';
+import 'diff_truncation.dart';
 import 'side_by_side_diff.dart';
 import 'widgets/side_by_side_cell.dart';
 
@@ -126,12 +127,24 @@ class _SideBySideDiffViewState extends ConsumerState<SideBySideDiffView> {
             columnGap: 1,
           );
 
+    // As DiffPage: a diff the core refused to parse is empty for a different
+    // reason from an unchanged file, and is checked first.
+    if (widget.diff.truncated) {
+      return Center(
+        child: Text(
+          kDiffTooLargeLabel,
+          style: TextStyle(color: colors.textTertiary),
+        ),
+      );
+    }
+
     if (widget.diff.files.isEmpty) {
       return Center(
         child: Text('No changes', style: TextStyle(color: colors.textTertiary)),
       );
     }
 
+    final List<_SideBySideItem> items = _flatten(widget.diff);
     // Matches DiffPage: one shared selection scope over the whole list, not
     // per-line SelectableText, so a drag can cross rows.
     return SelectionArea(
@@ -140,125 +153,152 @@ class _SideBySideDiffViewState extends ConsumerState<SideBySideDiffView> {
         codeClipWidth: cap?.clipWidth,
         verticalController: _vertical,
         backdrop: colors.surfacePanel,
-        child: ListView(
+        // Built lazily, one item per row, as DiffPage: a 5,000-line full
+        // file built whole cost 1600 ms before the first frame
+        // (side_by_side_diff_view_lazy_test.dart).
+        child: ListView.builder(
           controller: _vertical,
-          children: <Widget>[
-            for (final DiffFile file in widget.diff.files)
-              _SideBySideFileSection(file: file, softWrap: softWrap),
-          ],
+          itemCount: items.length,
+          itemBuilder: (BuildContext context, int i) => switch (items[i]) {
+            _FileNotice(:final String text) => _SideBySideFileNotice(
+              text: text,
+            ),
+            _HunkHeader(:final DiffHunk hunk) => _SideBySideHunkHeader(
+              hunk: hunk,
+            ),
+            _Row(:final SideBySideRow row) => _SideBySideRowView(
+              row: row,
+              softWrap: softWrap,
+            ),
+          },
         ),
       ),
     );
   }
 }
 
-class _SideBySideFileSection extends StatelessWidget {
-  const _SideBySideFileSection({required this.file, required this.softWrap});
+/// One row of the lazily built list: what [_flatten] turns a [ParsedDiff]
+/// into, in paint order.
+sealed class _SideBySideItem {
+  const _SideBySideItem();
+}
 
-  final DiffFile file;
-  final bool softWrap;
+/// A file with no lines to draw: binary, or a pure rename.
+final class _FileNotice extends _SideBySideItem {
+  const _FileNotice(this.text);
+  final String text;
+}
+
+final class _HunkHeader extends _SideBySideItem {
+  const _HunkHeader(this.hunk);
+  final DiffHunk hunk;
+}
+
+final class _Row extends _SideBySideItem {
+  const _Row(this.row);
+  final SideBySideRow row;
+}
+
+/// Files, then each file's hunks, then each hunk's paired rows -- the order
+/// the eager `Column`s painted. Not cached: one pass, as the eager build
+/// paired every hunk on every build too.
+List<_SideBySideItem> _flatten(ParsedDiff diff) => <_SideBySideItem>[
+  for (final DiffFile file in diff.files)
+    if (file.binary)
+      _FileNotice('${file.displayPath} (binary file)')
+    // Drawn like the binary notice. Spec:
+    // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 3.
+    else if (file.isPureRename)
+      const _FileNotice(kPureRenameNote)
+    else
+      for (final DiffHunk hunk in file.hunks) ...<_SideBySideItem>[
+        _HunkHeader(hunk),
+        for (final SideBySideRow row in pairHunkForSideBySide(hunk)) _Row(row),
+      ],
+];
+
+class _SideBySideFileNotice extends StatelessWidget {
+  const _SideBySideFileNotice({required this.text});
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
-
-    if (file.binary) {
-      return Padding(
-        padding: const EdgeInsets.all(GbmSpacing.space3),
-        child: Text(
-          '${file.displayPath} (binary file)',
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: GbmTypography.textSm,
-          ),
+    return Padding(
+      padding: const EdgeInsets.all(GbmSpacing.space3),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: colors.textTertiary,
+          fontSize: GbmTypography.textSm,
         ),
-      );
-    }
-
-    // Drawn like the binary notice above. Spec:
-    // docs/claude-design-demo/rename-diff-display-spec.html, 畫面 3.
-    if (file.isPureRename) {
-      return Padding(
-        padding: const EdgeInsets.all(GbmSpacing.space3),
-        child: Text(
-          kPureRenameNote,
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: GbmTypography.textSm,
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        for (final DiffHunk hunk in file.hunks)
-          _SideBySideHunkSection(hunk: hunk, softWrap: softWrap),
-      ],
+      ),
     );
   }
 }
 
-class _SideBySideHunkSection extends StatelessWidget {
-  const _SideBySideHunkSection({required this.hunk, required this.softWrap});
-
-  final bool softWrap;
+class _SideBySideHunkHeader extends StatelessWidget {
+  const _SideBySideHunkHeader({required this.hunk});
 
   final DiffHunk hunk;
 
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
-    final List<SideBySideRow> rows = pairHunkForSideBySide(hunk);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Container(
-          color: colors.surfaceSunken,
-          padding: const EdgeInsets.symmetric(
-            horizontal: GbmSpacing.space3,
-            vertical: 2,
-          ),
-          child: Text(
-            '@@ -${hunk.oldStart},${hunk.oldCount} '
-            '+${hunk.newStart},${hunk.newCount} @@ ${hunk.heading}',
-            style: TextStyle(
-              fontFamily: GbmTypography.fontMono,
-              fontSize: GbmTypography.textXs,
-              color: colors.textTertiary,
-            ),
-          ),
+    return Container(
+      color: colors.surfaceSunken,
+      padding: const EdgeInsets.symmetric(
+        horizontal: GbmSpacing.space3,
+        vertical: 2,
+      ),
+      child: Text(
+        '@@ -${hunk.oldStart},${hunk.oldCount} '
+        '+${hunk.newStart},${hunk.newCount} @@ ${hunk.heading}',
+        style: TextStyle(
+          fontFamily: GbmTypography.fontMono,
+          fontSize: GbmTypography.textXs,
+          color: colors.textTertiary,
         ),
-        for (final SideBySideRow row in rows)
-          IntrinsicHeight(
-            // `stretch`, so the shorter cell (usually a blank one) takes the
-            // full height of the pair instead of leaving the column unpainted
-            // beside a wrapped line. IntrinsicHeight is what gives the Row a
-            // height to stretch *to* inside an unbounded-height ListView.
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: SideBySideCell(
-                    line: row.left,
-                    side: SideBySideSide.left,
-                    softWrap: softWrap,
-                  ),
-                ),
-                VerticalDivider(width: 1, color: colors.borderSubtle),
-                Expanded(
-                  child: SideBySideCell(
-                    line: row.right,
-                    side: SideBySideSide.right,
-                    softWrap: softWrap,
-                  ),
-                ),
-              ],
+      ),
+    );
+  }
+}
+
+class _SideBySideRowView extends StatelessWidget {
+  const _SideBySideRowView({required this.row, required this.softWrap});
+
+  final SideBySideRow row;
+  final bool softWrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final GbmColors colors = context.gbmColors;
+    return IntrinsicHeight(
+      // `stretch`, so the shorter cell (usually a blank one) takes the full
+      // height of the pair instead of leaving the column unpainted beside a
+      // wrapped line. IntrinsicHeight is what gives the Row a height to
+      // stretch *to* inside an unbounded-height ListView.
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(
+            child: SideBySideCell(
+              line: row.left,
+              side: SideBySideSide.left,
+              softWrap: softWrap,
             ),
           ),
-      ],
+          VerticalDivider(width: 1, color: colors.borderSubtle),
+          Expanded(
+            child: SideBySideCell(
+              line: row.right,
+              side: SideBySideSide.right,
+              softWrap: softWrap,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

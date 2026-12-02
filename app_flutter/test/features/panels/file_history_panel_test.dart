@@ -9,7 +9,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/file_history_entry.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
+import 'package:gbm_flutter/data/models/read_keys.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
 import 'package:gbm_flutter/data/repositories/compare_tabs_repository.dart';
@@ -20,6 +23,9 @@ import 'package:gbm_flutter/features/panels/panel_filter_field.dart';
 import 'package:gbm_flutter/features/panels/panel_widgets.dart';
 import 'package:gbm_flutter/routing/route_paths.dart';
 import 'package:gbm_flutter/widgets/gbm_diff_header_bar.dart';
+import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/fake_repo_session.dart';
@@ -94,13 +100,27 @@ Future<PumpedPanel> _pump(
   WidgetTester tester, {
   List<FileHistoryEntry> entries = const <FileHistoryEntry>[_latest, _renamed],
   ParsedDiff? diff,
+  Map<String, ParsedDiff>? diffs,
+  Map<String, GitError> diffErrors = const <String, GitError>{},
 }) => pumpPanel(
   tester,
   FileHistoryPanel(identity: panelTestIdentity, path: 'lib/main.dart'),
   state: RepoSessionState(
     isOpen: true,
-    lastFileHistory: entries,
-    selectedCommitFileDiff: diff,
+    lastFileHistory:
+        KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>.succeeded(
+          const FileHistoryKey(path: 'lib/main.dart'),
+          entries,
+        ),
+    // [diff] under every entry's own key, as if each had been read.
+    commitFileDiffs:
+        diffs ??
+        <String, ParsedDiff>{
+          if (diff != null)
+            for (final FileHistoryEntry e in entries)
+              commitFileFullDiffKey(e.oid, e.path): diff,
+        },
+    commitFileDiffErrors: diffErrors,
   ),
   extraRoutes: <RouteBase>[
     GoRoute(
@@ -351,6 +371,7 @@ void main() {
         listHeader: 'Commits · 2',
         statusBar: RegExp(r'^2 commits$'),
       );
+      await expectDistinctScrollStorage(tester);
     });
 
     testWidgets('the filter narrows the list, the header and the status line', (
@@ -391,6 +412,94 @@ void main() {
 
       expect(find.text('No commit matches the filter'), findsOneWidget);
       expect(find.text('No commits touched this file'), findsNothing);
+    });
+  });
+
+  // read-failure-states-spec.html §3 row 21: 「面板 banner」.
+  group('the selected commit\'s diff (21)', () {
+    final String latestKey = commitFileFullDiffKey('aaaaaaa', 'lib/main.dart');
+
+    testWidgets('a failure shows in the panel banner and the detail stops '
+        'spinning', (tester) async {
+      await _pump(
+        tester,
+        diffErrors: <String, GitError>{
+          latestKey: const GitError(
+            code: 2,
+            codeName: 'CommandFailed',
+            message: 'fatal: bad object',
+            detail: '',
+            argv: <String>['git', 'diff'],
+            exitCode: 128,
+          ),
+        },
+      );
+      await tester.tap(find.text('tidy the header'));
+      await tester.pump();
+
+      expect(
+        find.text('無法載入 lib/main.dart 的 diff。fatal: bad object'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GbmWarningBanner),
+          matching: find.byType(GbmOpenLogButton),
+        ),
+        findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error
+            .message,
+        'fatal: bad object',
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('another commit\'s diff is never drawn for the selected one', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        diffs: <String, ParsedDiff>{
+          commitFileFullDiffKey('bbbbbbb', 'lib/main.dart'): _diff,
+        },
+      );
+      await tester.tap(find.text('tidy the header'));
+      await tester.pump();
+
+      expect(find.byType(DiffPage), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('a selected diff evicted from the cache is read again', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await _pump(tester, diff: _diff);
+      await tester.tap(find.text('tidy the header'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DiffPage), findsOneWidget);
+
+      pumped.fake.emit(
+        pumped.fake.state.copyWith(
+          commitFileDiffs: <String, ParsedDiff>{
+            ...pumped.fake.state.commitFileDiffs,
+          }..remove(latestKey),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        pumped.fake.commandLog
+            .where((FakeCommand c) => c.name == 'ensureCommitFileDiff')
+            .where((FakeCommand c) => c.args['oid'] == 'aaaaaaa')
+            .length,
+        1,
+      );
     });
   });
 }

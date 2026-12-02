@@ -4,15 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
 import 'package:gbm_flutter/features/history_graph/widgets/commit_row.dart';
 import 'package:gbm_flutter/widgets/gbm_badge.dart';
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
+import 'package:gbm_flutter/widgets/gbm_open_log_button.dart';
+import 'package:gbm_flutter/widgets/gbm_read_failure_banner.dart';
 import 'package:gbm_flutter/widgets/gbm_row.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
+import 'package:gbm_flutter/data/repositories/history_repository.dart';
+import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
+import 'package:gbm_flutter/data/models/list_selection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
 import 'package:gbm_flutter/data/repositories/file_list_view_mode_repository.dart';
 import 'package:gbm_flutter/features/history_graph/widgets/changed_files_panel.dart';
 import 'package:gbm_flutter/widgets/file_list_mode_toggle_button.dart';
 import 'package:gbm_flutter/widgets/file_tree_folder_row.dart';
 
+import '../../../support/fake_repo_session.dart';
 import '../../../support/pump_app.dart';
+import '../../panels/panel_test_support.dart';
 
 ChangedFile _file(String path, {int addedLines = 0, int removedLines = 0}) =>
     ChangedFile(
@@ -603,5 +614,130 @@ void main() {
           'nothing-selected and uncommitted-row-selected are two different '
           'empty states and must not share a face',
     );
+  });
+
+  // read-failure-states-spec.html, H1: read 20 for the selected commit.
+  group('the selected commit\'s read (20)', () {
+    final String oid = 'a' * 40;
+
+    Future<FakeRepoSessionController> pump(
+      WidgetTester tester, {
+      KeyedReadReply<String, List<ChangedFile>>? reply,
+      String? anchor,
+    }) async {
+      final PumpedPanel pumped = await pumpPanel(
+        tester,
+        ChangedFilesPanel(identity: panelTestIdentity),
+        state: RepoSessionState(isOpen: true, lastCommitFiles: reply),
+        overrides: <Override>[
+          commitSelectionProvider(panelTestIdentity).overrideWith(
+            (Ref ref) => ListSelection<String>(
+              items: <String>[anchor ?? oid],
+              anchor: anchor ?? oid,
+            ),
+          ),
+        ],
+      );
+      return pumped.controller as FakeRepoSessionController;
+    }
+
+    int ensures(FakeRepoSessionController c, String o) => c.commandLog
+        .where((FakeCommand x) => x.name == 'ensureCommitFiles')
+        .where((FakeCommand x) => x.args['oid'] == o)
+        .length;
+
+    testWidgets('a commit selected with no read behind it asks for its files '
+        'once', (tester) async {
+      // What Blame's and Line history's "Go to commit" leave behind: the
+      // selection, and nothing read for it.
+      final FakeRepoSessionController c = await pump(tester);
+      await tester.pump();
+
+      expect(ensures(c, oid), 1);
+    });
+
+    testWidgets('another commit\'s files are never drawn for this one', (
+      tester,
+    ) async {
+      final FakeRepoSessionController c = await pump(
+        tester,
+        reply: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+          'b' * 40,
+          <ChangedFile>[_file('stale.dart')],
+        ),
+      );
+
+      expect(find.text('stale.dart'), findsNothing);
+      expect(ensures(c, oid), 1);
+    });
+
+    testWidgets('while pending the heading stands over nothing: no "No files '
+        'changed", no spinner', (tester) async {
+      await pump(
+        tester,
+        reply: KeyedReadReply<String, List<ChangedFile>>.pending(oid),
+      );
+
+      expect(find.text('CHANGED FILES'), findsOneWidget);
+      expect(find.text('No files changed'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a failure shows one banner under the heading and no list', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        reply: KeyedReadReply<String, List<ChangedFile>>.failed(
+          oid,
+          const GitError(
+            code: 2,
+            codeName: 'CommandFailed',
+            message: 'fatal: bad object',
+            detail: '',
+            argv: <String>['git', 'diff-tree'],
+            exitCode: 128,
+          ),
+        ),
+      );
+
+      final Finder banner = find.text('無法載入 aaaaaaa 的檔案清單。fatal: bad object');
+      expect(banner, findsOneWidget);
+      // Outside the workspace there is no log to open, so the button draws
+      // nothing; its presence in the banner is what this pane owns.
+      expect(
+        find.descendant(
+          of: find.byType(GbmWarningBanner),
+          matching: find.byType(GbmOpenLogButton),
+        ),
+        findsOneWidget,
+      );
+      // Open log finds its line by this object (§2d).
+      expect(
+        tester
+            .widget<GbmReadFailureBanner>(find.byType(GbmReadFailureBanner))
+            .error
+            .message,
+        'fatal: bad object',
+      );
+      expect(find.text('No files changed'), findsNothing);
+      expect(
+        tester.getRect(banner).top,
+        greaterThan(tester.getRect(find.text('CHANGED FILES')).bottom),
+      );
+    });
+
+    testWidgets('the uncommitted row asks for nothing', (tester) async {
+      final FakeRepoSessionController c = await pump(
+        tester,
+        anchor: kWorkingCopySelectionId,
+      );
+      await tester.pump();
+
+      expect(
+        c.commandLog.where((FakeCommand x) => x.name == 'ensureCommitFiles'),
+        isEmpty,
+      );
+    });
   });
 }

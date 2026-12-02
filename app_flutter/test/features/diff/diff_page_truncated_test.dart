@@ -7,11 +7,16 @@
 //
 // The negative test next to it is the load-bearing half: without it, an arm
 // drawn for every empty diff would pass the positive one just as well.
+//
+// SideBySideDiffView runs the same tests: it never read the flag, so History's
+// `2 file` mode -- and Compare's, once both adopted ReadOnlyFileDiffPane --
+// said "No changes" about a refused diff (found by the S3-dv wiring audit).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/parsed_diff.dart';
 import 'package:gbm_flutter/data/models/working_copy_status.dart';
 import 'package:gbm_flutter/features/diff/diff_page.dart';
+import 'package:gbm_flutter/features/diff/side_by_side_diff_view.dart';
 
 import '../../support/pump_app.dart';
 
@@ -48,10 +53,20 @@ DiffFile _file() => const DiffFile(
 );
 
 void main() {
+  for (final (String name, Widget Function(ParsedDiff) view)
+      in <(String, Widget Function(ParsedDiff))>[
+        ('DiffPage', (ParsedDiff d) => DiffPage(diff: d)),
+        ('SideBySideDiffView', (ParsedDiff d) => SideBySideDiffView(diff: d)),
+      ]) {
+    group(name, () => _tests(view));
+  }
+}
+
+void _tests(Widget Function(ParsedDiff) view) {
   Future<void> pump(WidgetTester tester, ParsedDiff diff) async {
     await pumpGbmWidget(
       tester,
-      child: SizedBox(width: 600, height: 400, child: DiffPage(diff: diff)),
+      child: SizedBox(width: 600, height: 400, child: view(diff)),
     );
   }
 

@@ -97,13 +97,27 @@ std::string toJson(const CommitMeta& meta) {
     return out;
 }
 
-std::string toJson(const std::vector<CommitMeta>& metas) {
-    std::string out = "[";
-    for (std::size_t i = 0; i < metas.size(); ++i) {
+std::string toJson(const CommitMetaReadResult& result) {
+    std::string out = "{\"commits\":[";
+    for (std::size_t i = 0; i < result.found.size(); ++i) {
         if (i != 0) out += ',';
-        out += toJson(metas[i]);
+        out += toJson(result.found[i]);
     }
-    out += ']';
+    out += "],\"notFound\":[";
+    for (std::size_t i = 0; i < result.notFound.size(); ++i) {
+        if (i != 0) out += ',';
+        jsonAppendEscaped(out, result.notFound[i].hex());
+    }
+    out += "],\"failed\":[";
+    for (std::size_t i = 0; i < result.failed.size(); ++i) {
+        if (i != 0) out += ',';
+        out += "{\"oid\":";
+        jsonAppendEscaped(out, result.failed[i].oid.hex());
+        out += ",\"error\":";
+        out += toJson(result.failed[i].error);
+        out += '}';
+    }
+    out += "]}";
     return out;
 }
 
@@ -676,26 +690,11 @@ std::string toJson(const std::vector<RemotePrunePreviewEntry>& entries) {
     return out;
 }
 
-std::string toJson(const CompareCommitEntry& entry) {
-    std::string out = "{\"oid\":";
-    jsonAppendEscaped(out, entry.oid.hex());
-    out += ",\"onRightOnly\":";
-    jsonAppendBool(out, entry.onRightOnly);
-    out += ",\"authorName\":";
-    jsonAppendEscaped(out, entry.authorName);
-    out += ",\"authorDate\":";
-    jsonAppendInt(out, entry.authorDate);
-    out += ",\"subject\":";
-    jsonAppendEscaped(out, entry.subject);
-    out += '}';
-    return out;
-}
-
-std::string toJson(const std::vector<CompareCommitEntry>& entries) {
+std::string toJson(const std::vector<ObjectId>& oids) {
     std::string out = "[";
-    for (std::size_t i = 0; i < entries.size(); ++i) {
+    for (std::size_t i = 0; i < oids.size(); ++i) {
         if (i != 0) out += ',';
-        out += toJson(entries[i]);
+        jsonAppendEscaped(out, oids[i].hex());
     }
     out += ']';
     return out;

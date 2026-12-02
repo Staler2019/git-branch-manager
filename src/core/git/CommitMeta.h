@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/base/Error.h"
 #include "core/base/ObjectId.h"
 
 #include <cstdint>
@@ -37,6 +38,21 @@ struct CommitMeta {
     /// Tolerant by design: unknown headers are skipped rather than rejected, so
     /// mergetag, gpgsig and future header types do not break history browsing.
     static CommitMeta parseRawCommit(const ObjectId& oid, std::string_view raw);
+};
+
+/// One batch read of commit metadata, one outcome per requested oid: every oid
+/// the read reached lands in exactly one of the three lists, in request order.
+/// An oid the read never reached (the token was cancelled first, which only
+/// happens when the session closes) is in none of them.
+struct CommitMetaReadResult {
+    struct Failure {
+        ObjectId oid;
+        GitError error;
+    };
+
+    std::vector<CommitMeta> found;
+    std::vector<ObjectId> notFound;  ///< git has no such object (`cat-file`'s " missing").
+    std::vector<Failure> failed;     ///< Any other error: the object could not be read.
 };
 
 /// Parses "Name <email> 1699999999 +0200" as it appears in commit headers.

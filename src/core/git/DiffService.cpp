@@ -686,9 +686,11 @@ GitResult<DiffService::ParsedDiffPtr> DiffService::untrackedFileDiff(const std::
     return ParsedDiffPtr(std::make_shared<ParsedDiff>(parser.parse(out)));
 }
 
-GitResult<DiffService::ParsedDiffPtr> DiffService::commitVsWorkingTree(const ObjectId& commit,
-                                                                       const DiffOptions& options,
-                                                                       CancellationToken token) {
+GitResult<DiffService::ParsedDiffPtr> DiffService::commitVsWorkingTree(
+    const ObjectId& commit,
+    const DiffOptions& options,
+    CancellationToken token,
+    const std::vector<std::string>& paths) {
     GBM_ASSERT_NOT_UI_THREAD();
 
     // Deliberately uncached, like workingTreeDiff above: the work tree changes
@@ -713,6 +715,10 @@ GitResult<DiffService::ParsedDiffPtr> DiffService::commitVsWorkingTree(const Obj
         args.push_back(std::move(flag));
     }
     args.push_back(commit.hex());
+    if (!paths.empty()) {
+        args.emplace_back("--");
+        args.insert(args.end(), paths.begin(), paths.end());
+    }
 
     GitCommand command(paths_.commandDir(), std::move(args));
     command.timeout = std::chrono::seconds(180);

@@ -23,6 +23,7 @@ import 'package:gbm_flutter/routing/route_paths.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
+import 'package:gbm_flutter/widgets/gbm_button.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,20 +34,20 @@ final String _repoId = repoIdFor('/test/repo');
 
 /// The text each [CompareRefPicker] is actually showing, left to right.
 ///
-/// Read off the controllers rather than with `find.text`, because the claim
-/// is about *which* field carries which ref -- `find.text('develop')` is
-/// satisfied by either side ([FLU-finder-proves-existence-not-position]).
+/// Read per picker rather than with `find.text`, because the claim is about
+/// *which* picker carries which ref -- `find.text('develop')` is satisfied by
+/// either side ([FLU-finder-proves-existence-not-position]). At rest a picker
+/// is a chip whose one [Text] is its label.
 List<String> _pickerTexts(WidgetTester tester) => <String>[
   for (final Element element in find.byType(CompareRefPicker).evaluate())
     tester
-        .widget<TextField>(
+        .widget<Text>(
           find.descendant(
             of: find.byWidget(element.widget),
-            matching: find.byType(TextField),
+            matching: find.byType(Text),
           ),
         )
-        .controller!
-        .text,
+        .data!,
 ];
 
 void main() {
@@ -94,7 +95,8 @@ void main() {
 
     expect(_pickerTexts(tester), <String>['main', 'develop']);
 
-    await tester.tap(find.byTooltip('Swap'));
+    // P12's toolbar: a text Swap after a one-way `→`, not a two-way icon.
+    await tester.tap(find.widgetWithText(GbmButton, 'Swap'));
     await tester.pump();
     await tester.pump();
 
@@ -104,12 +106,11 @@ void main() {
     ], reason: 'the fields must follow the swap, not keep their mount value');
 
     expect(
-      tester
-          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.swap_horiz))
-          .tooltip,
-      'Swap',
-      reason: 'the enabled state keeps the plain label',
+      find.byTooltip(kSwapBlockedTooltip),
+      findsNothing,
+      reason: 'the enabled button carries no blocked explanation',
     );
+    expect(find.byIcon(Icons.swap_horiz), findsNothing);
   });
 
   // The other half of the same report. Working Copy can only ever be the
@@ -167,12 +168,18 @@ void main() {
     );
     await tester.pump();
 
-    final IconButton swap = tester.widget<IconButton>(
-      find.widgetWithIcon(IconButton, Icons.swap_horiz),
+    final GbmButton swap = tester.widget<GbmButton>(
+      find.widgetWithText(GbmButton, 'Swap'),
     );
     expect(swap.onPressed, isNull, reason: 'there is no reverse direction');
-    expect(swap.tooltip, isNot('Swap'));
-    expect(swap.tooltip, kSwapBlockedTooltip);
+    // The tooltip wraps the disabled button itself, so hovering it explains.
+    expect(
+      find.ancestor(
+        of: find.widgetWithText(GbmButton, 'Swap'),
+        matching: find.byTooltip(kSwapBlockedTooltip),
+      ),
+      findsOneWidget,
+    );
     expect(
       kSwapBlockedTooltip,
       contains('Working Copy'),

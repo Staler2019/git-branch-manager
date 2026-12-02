@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/changed_file.dart';
 import '../models/commit_meta.dart';
 import '../models/graph_snapshot.dart';
+import '../models/keyed_read_reply.dart';
 import '../models/list_selection.dart';
-import '../models/parsed_diff.dart';
 import 'repo_identity.dart';
 import 'repo_session_repository.dart';
 
@@ -35,7 +35,9 @@ final ProviderFamily<Map<String, CommitMeta>, RepoIdentity> commitMetaProvider =
     });
 
 /// Requests metadata for whichever of `oids` are not already in
-/// [commitMetaProvider] -- e.g. a commit list's newly-visible viewport rows.
+/// [commitMetaProvider], answered as not found or failed, or in flight --
+/// e.g. a commit list's newly-visible viewport rows. A failed or missing oid
+/// is asked again only after the F5/focus sweep clears it.
 /// Skipping already-cached oids here, not just relying on the cache to be
 /// merged rather than replaced on the way back, is what keeps a fast scroll
 /// from re-requesting the same handful of rows on every frame the viewport
@@ -45,12 +47,23 @@ void requestCommitMeta(
   RepoIdentity identity,
   List<String> oids,
 ) {
-  final Map<String, CommitMeta> cached = ref.read(commitMetaProvider(identity));
+  final RepoSessionState state = ref.read(repoSessionProvider(identity));
+  final RepoSessionController session = ref.read(
+    repoSessionProvider(identity).notifier,
+  );
+  // Answered, failed (「不自動重讀」) or already on the way: not asked again.
+  final Set<String> inFlight = session.commitMetaInFlight;
   final List<String> missing = oids
-      .where((oid) => !cached.containsKey(oid))
+      .where(
+        (oid) =>
+            !state.commitMetaCache.containsKey(oid) &&
+            !state.commitMetaNotFound.contains(oid) &&
+            !state.commitMetaErrors.containsKey(oid) &&
+            !inFlight.contains(oid),
+      )
       .toList(growable: false);
   if (missing.isEmpty) return;
-  ref.read(repoSessionProvider(identity).notifier).requestCommitMeta(missing);
+  session.requestCommitMeta(missing);
 }
 
 /// How many files each commit changed, keyed by oid -- see
@@ -77,30 +90,42 @@ void requestCommitFileCounts(
   List<String> oids,
 ) {
   final Map<String, int> cached = ref.read(commitFileCountProvider(identity));
+  final RepoSessionController session = ref.read(
+    repoSessionProvider(identity).notifier,
+  );
+  // A failed batch is not re-asked until the sweep -- see
+  // [RepoSessionController.commitFileCountsFailed].
+  final Set<String> failed = session.commitFileCountsFailed;
   final List<String> missing = oids
-      .where((oid) => !cached.containsKey(oid))
+      .where((oid) => !cached.containsKey(oid) && !failed.contains(oid))
       .toList(growable: false);
   if (missing.isEmpty) return;
-  ref
-      .read(repoSessionProvider(identity).notifier)
-      .requestCommitFileCounts(missing);
+  session.requestCommitFileCounts(missing);
 }
 
-/// Changed files in a commit, selected out of [repoSessionProvider].
-final ProviderFamily<List<ChangedFile>, RepoIdentity> commitFilesProvider =
-    Provider.family<List<ChangedFile>, RepoIdentity>((ref, identity) {
-      return ref.watch(
-        repoSessionProvider(identity).select((state) => state.commitFiles),
+/// [RepoSessionState.lastCommitFiles] while it is for the selected commit;
+/// null while no read for that commit has been sent (another commit's
+/// reply, or none), which [ChangedFilesPanel] answers with
+/// [RepoSessionController.ensureCommitFiles].
+final ProviderFamily<KeyedReadReply<String, List<ChangedFile>>?, RepoIdentity>
+commitFilesReplyProvider =
+    Provider.family<KeyedReadReply<String, List<ChangedFile>>?, RepoIdentity>((
+      ref,
+      identity,
+    ) {
+      final String? oid = ref.watch(selectedCommitProvider(identity));
+      final KeyedReadReply<String, List<ChangedFile>>? reply = ref.watch(
+        repoSessionProvider(identity).select((state) => state.lastCommitFiles),
       );
+      return oid != null && reply?.key == oid ? reply : null;
     });
 
-/// The selected commit's file diff, selected out of [repoSessionProvider].
-final ProviderFamily<ParsedDiff?, RepoIdentity> commitFileDiffProvider =
-    Provider.family<ParsedDiff?, RepoIdentity>((ref, identity) {
-      return ref.watch(
-        repoSessionProvider(identity)
-            .select((state) => state.selectedCommitFileDiff),
-      );
+/// The selected commit's changed files; empty until they arrive, and after a
+/// failed read (read-failure-states-spec.html, H1).
+final ProviderFamily<List<ChangedFile>, RepoIdentity> commitFilesProvider =
+    Provider.family<List<ChangedFile>, RepoIdentity>((ref, identity) {
+      return ref.watch(commitFilesReplyProvider(identity))?.value ??
+          const <ChangedFile>[];
     });
 
 void requestCommitFiles(WidgetRef ref, RepoIdentity identity, String oid) {
@@ -117,6 +142,34 @@ void requestCommitFileDiff(
   ref
       .read(repoSessionProvider(identity).notifier)
       .requestCommitFileDiff(oid, path, oldPath: oldPath);
+}
+
+/// [requestCommitFileDiff] unless the key is cached, failed or in flight; see
+/// [RepoSessionController.ensureCommitFileDiff].
+void ensureCommitFileDiff(
+  WidgetRef ref,
+  RepoIdentity identity,
+  String oid,
+  String path, {
+  required String oldPath,
+}) {
+  ref
+      .read(repoSessionProvider(identity).notifier)
+      .ensureCommitFileDiff(oid, path, oldPath: oldPath);
+}
+
+/// [requestCommitFileDiff] with unlimited context, for the commit detail's
+/// Full file view.
+void requestCommitFileFullDiff(
+  WidgetRef ref,
+  RepoIdentity identity,
+  String oid,
+  String path, {
+  required String oldPath,
+}) {
+  ref
+      .read(repoSessionProvider(identity).notifier)
+      .requestCommitFileFullDiff(oid, path, oldPath: oldPath);
 }
 
 /// The History commit list's multi-selection, per repository -- family-scoped

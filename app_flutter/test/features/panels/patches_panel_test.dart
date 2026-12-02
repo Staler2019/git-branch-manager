@@ -13,6 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
+import 'package:gbm_flutter/widgets/gbm_banner.dart';
+import 'package:gbm_flutter/theme/tokens.dart';
+import 'package:gbm_flutter/theme/gbm_theme.dart';
+import 'package:gbm_flutter/data/models/git_error.dart';
 import 'package:gbm_flutter/data/models/list_selection.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/repositories/history_repository.dart';
@@ -85,13 +89,14 @@ Future<PumpedPanel> _pump(
   List<String> selectedCommits = const <String>[],
   String patchText = _patchText,
   Object? loadError,
-}) => pumpPanel(
-  tester,
-  PatchesPanel(identity: panelTestIdentity),
-  state: const RepoSessionState(
+  RepoSessionState state = const RepoSessionState(
     isOpen: true,
     commitMetaCache: <String, CommitMeta>{'aaaaaaa': _meta},
   ),
+}) => pumpPanel(
+  tester,
+  PatchesPanel(identity: panelTestIdentity),
+  state: state,
   overrides: <Override>[
     fileSavePickerProvider.overrideWithValue(picker ?? _FakePicker()),
     patchTextLoaderProvider.overrideWithValue((String path) async {
@@ -269,6 +274,8 @@ void main() {
       expect(find.byType(PanelDiffText), findsOneWidget);
       expect(find.text('+new line'), findsOneWidget);
       expect(find.text('-old line'), findsOneWidget);
+      // The list only has rows once a patch is picked.
+      await expectDistinctScrollStorage(tester);
     });
 
     // A patch can be deleted between being picked and being previewed.
@@ -299,6 +306,7 @@ void main() {
         listHeader: 'Patches · 0',
         statusBar: RegExp(r'^0 patches$'),
       );
+      await expectDistinctScrollStorage(tester);
     });
 
     testWidgets('the filter narrows the list, the header and the status line', (
@@ -360,6 +368,165 @@ void main() {
         (FakeCommand c) => c.name == 'importPatches',
       );
       expect(cmd.args['patchFiles'], <String>['/tmp/series.mbox']);
+    });
+  });
+
+  // read-failure-states-spec.html §2e E2 (ruling 「照設計稿（建議）」): the
+  // pending row reads its commit's meta live, so a late or retried answer
+  // updates it; a failure is one more line in the detail, never a banner.
+  group('E2: a queued commit\'s meta', () {
+    const String oid = 'bbbbbbb';
+    const GitError error = GitError(
+      code: 3,
+      codeName: 'Io',
+      message: 'git cat-file 已結束：broken pipe',
+      detail: '',
+      argv: <String>['git', 'cat-file', '--batch'],
+      exitCode: -1,
+    );
+
+    Future<PumpedPanel> queue(
+      WidgetTester tester, {
+      RepoSessionState state = const RepoSessionState(isOpen: true),
+    }) async {
+      final PumpedPanel pumped = await _pump(
+        tester,
+        selectedCommits: const <String>[oid],
+        state: state,
+      );
+      await tester.tap(find.text('Create from commits'));
+      await tester.pumpAndSettle();
+      return pumped;
+    }
+
+    int asked(PumpedPanel p) => p.fake.commandLog
+        .where(
+          (FakeCommand x) =>
+              x.name == 'requestCommitMeta' &&
+              (x.args['oids']! as List<String>).contains(oid),
+        )
+        .length;
+
+    Color? colorOf(WidgetTester tester, String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+
+    testWidgets('queuing an unanswered commit asks for it once', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await queue(tester);
+      expect(asked(pumped), 1);
+      // The full oid until the subject arrives (PatchRow.title).
+      expect(find.text(oid), findsOneWidget);
+    });
+
+    testWidgets('a cached commit is not asked for', (tester) async {
+      final PumpedPanel pumped = await _pump(
+        tester,
+        selectedCommits: const <String>['aaaaaaa'],
+      );
+      await tester.tap(find.text('Create from commits'));
+      await tester.pumpAndSettle();
+      expect(
+        pumped.fake.commandLog.where(
+          (FakeCommand x) => x.name == 'requestCommitMeta',
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets('the title follows a subject that arrives later', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await queue(tester);
+      pumped.fake.emit(
+        pumped.fake.state.copyWith(
+          commitMetaCache: const <String, CommitMeta>{
+            oid: CommitMeta(
+              oid: oid,
+              tree: 't',
+              parents: <String>[],
+              author: _who,
+              committer: _who,
+              subject: 'late subject',
+              body: '',
+              signedCommit: false,
+            ),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('late subject'), findsOneWidget);
+    });
+
+    testWidgets('a failed read is a line under Not written yet', (
+      tester,
+    ) async {
+      await queue(
+        tester,
+        state: const RepoSessionState(
+          isOpen: true,
+          commitMetaErrors: <String, GitError>{oid: error},
+        ),
+      );
+      await tester.tap(find.text(oid));
+      await tester.pumpAndSettle();
+
+      const String sentence = '無法載入 commit 資訊。git cat-file 已結束：broken pipe';
+      expect(find.textContaining('Not written yet'), findsOneWidget);
+      expect(find.text(sentence), findsOneWidget);
+      final GbmColors colors = tester.element(find.text(sentence)).gbmColors;
+      expect(colorOf(tester, sentence), colors.diffDelText);
+      expect(find.byType(GbmWarningBanner), findsNothing);
+      // Under it, 8 apart (spec §5 Inferred: 「兩行間距 8」).
+      expect(
+        tester.getRect(find.text(sentence)).top -
+            tester.getRect(find.textContaining('Not written yet')).bottom,
+        GbmSpacing.space2,
+      );
+    });
+
+    testWidgets('a commit git does not have says so in the tertiary colour', (
+      tester,
+    ) async {
+      await queue(
+        tester,
+        state: const RepoSessionState(
+          isOpen: true,
+          commitMetaNotFound: <String>{oid},
+        ),
+      );
+      await tester.tap(find.text(oid));
+      await tester.pumpAndSettle();
+
+      const String sentence = 'This commit is no longer in the object database';
+      final GbmColors colors = tester.element(find.text(sentence)).gbmColors;
+      expect(colorOf(tester, sentence), colors.textTertiary);
+    });
+
+    // 「照事實說，所以加錯誤顯示」(§2c, 2026-12-01), as the four P19 panels:
+    // in flight draws no line; no answer and nothing on the way says so, and
+    // selecting the row again asks again, as the sentence promises.
+    testWidgets('not loaded says so, and selecting the row asks again', (
+      tester,
+    ) async {
+      final PumpedPanel pumped = await queue(tester);
+      await tester.tap(find.text(oid));
+      await tester.pumpAndSettle();
+      const String sentence = 'Not loaded — select the entry again to reload';
+      expect(find.text(sentence), findsNothing);
+
+      pumped.fake.emit(
+        pumped.fake.state.copyWith(commitMetaInFlight: const <String>{}),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sentence), findsOneWidget);
+      final GbmColors colors = tester.element(find.text(sentence)).gbmColors;
+      expect(colorOf(tester, sentence), colors.diffDelText);
+
+      await tester.tap(find.text(oid));
+      await tester.pumpAndSettle();
+      expect(asked(pumped), 2);
+      expect(find.text(sentence), findsNothing);
     });
   });
 }

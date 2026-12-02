@@ -150,6 +150,9 @@ void main() {
       );
 
       expect(find.text('No bisect in progress'), findsWidgets);
+      // The form's fields only exist in this state; the toolbar test's fixture
+      // never reaches it.
+      await expectDistinctScrollStorage(tester);
       // Scoped by label. These were `.first`/`.last`, which is the
       // *dangerous* form of this round's recurring finder trap: the
       // toolbar's filter is a TextField too and sits before both of these
@@ -208,6 +211,7 @@ void main() {
         listHeader: 'Marked steps · 3',
         statusBar: RegExp(r'^3 steps$'),
       );
+      await expectDistinctScrollStorage(tester);
     });
 
     // Undisputed gap 1: these rows were a bare Padding + Row, so they had
@@ -295,6 +299,20 @@ void main() {
       );
 
       expect(find.textContaining('Nothing marked yet'), findsOneWidget);
+    });
+
+    // Steps exist, the filter hides them all: 「Nothing marked yet」 would be
+    // false, so the panel says what the other filtered lists say
+    // (read-failure-states-spec.html §2d; ruling 「是」).
+    testWidgets('a filter that hides every step says no step matches', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await _filter(tester, 'zzz');
+
+      expect(find.text('No step matches the filter'), findsOneWidget);
+      expect(find.textContaining('Nothing marked yet'), findsNothing);
     });
   });
 

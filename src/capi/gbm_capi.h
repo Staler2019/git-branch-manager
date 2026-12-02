@@ -105,14 +105,22 @@ enum GbmEventType {
     /// caller that issued several diff requests match replies back up.
     GBM_EVENT_WORKING_COPY_DIFF_READY = 6,
 
-    /// no payload; read the new list with gbm_stashes_json().
+    /// no payload: read the new list with gbm_stashes_json(). payload
+    /// {"error": GitError}: the refresh failed and the published list is
+    /// unchanged.
     GBM_EVENT_STASHES_UPDATED = 7,
-    /// payload: {"index": int, "diff": ParsedDiff JSON}. Reply to
-    /// gbm_stash_request_diff().
+    /// payload: {"index": int, "diff": ParsedDiff JSON | null, "error":
+    /// GitError | null}, exactly one of the last two non-null. Reply to
+    /// gbm_stash_request_diff(), on success and on failure, under the index
+    /// as requested.
     GBM_EVENT_STASH_DIFF_READY = 8,
-    /// no payload; read the new list with gbm_worktrees_json().
+    /// no payload: read the new list with gbm_worktrees_json(). payload
+    /// {"error": GitError}: the list (or the pending-count pass's own list)
+    /// failed and the published list is unchanged.
     GBM_EVENT_WORKTREES_UPDATED = 9,
-    /// no payload; read the new list with gbm_remotes_json().
+    /// no payload: read the new list with gbm_remotes_json(). payload
+    /// {"error": GitError}: the refresh failed and the published list is
+    /// unchanged.
     GBM_EVENT_REMOTES_UPDATED = 10,
     /// payload: {"prompt": string}. A `git` subprocess spawned by a
     /// fetch/pull/push/remote-tag-delete is blocked waiting for a username
@@ -130,27 +138,41 @@ enum GbmEventType {
     /// operation belongs to another session open on the same directories.
     GBM_EVENT_OPERATION_LOG_RECORD = 12,
 
-    /// payload: BlameResult JSON. Reply to gbm_request_blame().
+    /// payload: `{path, revision, startLine, endLine, result, error}` -- the
+    /// request's key, then a BlameResult JSON or a GitError JSON, the other
+    /// null. Reply to gbm_request_blame(), on success and on failure.
     GBM_EVENT_BLAME_READY = 13,
-    /// payload: FileHistoryEntry JSON array. Reply to
-    /// gbm_request_file_history().
+    /// payload: `{path, startRevision, entries, error}` -- the request's key,
+    /// then a FileHistoryEntry JSON array or a GitError JSON, the other null.
+    /// Reply to gbm_request_file_history(), on success and on failure.
     GBM_EVENT_FILE_HISTORY_READY = 14,
-    /// payload: LineHistoryChunk JSON array. Reply to
-    /// gbm_request_line_history().
+    /// payload: `{path, startLine, endLine, startRevision, entries, error}` --
+    /// the request's key, then a LineHistoryChunk JSON array or a GitError
+    /// JSON, the other null. Reply to gbm_request_line_history(), on success
+    /// and on failure.
     GBM_EVENT_LINE_HISTORY_READY = 15,
-    /// payload: ReflogEntry JSON array. Reply to gbm_request_reflog().
+    /// payload: `{ref, entries, error}` -- the ref as requested, then a
+    /// ReflogEntry JSON array or a GitError JSON, the other null. Reply to
+    /// gbm_request_reflog(), on success and on failure.
     GBM_EVENT_REFLOG_READY = 16,
 
-    /// payload: RebaseTodoEntry JSON array. Reply to
-    /// gbm_request_rebase_plan().
+    /// payload: `{upstream, entries, error}` -- the upstream as requested, then
+    /// a RebaseTodoEntry JSON array or a GitError JSON, the other null. Reply
+    /// to gbm_request_rebase_plan(), on success and on failure.
     GBM_EVENT_REBASE_PLAN_READY = 17,
-    /// no payload; read the new list with gbm_submodules_json().
+    /// no payload: read the new list with gbm_submodules_json(). payload
+    /// {"error": GitError}: the refresh failed and the published list is
+    /// unchanged.
     GBM_EVENT_SUBMODULES_UPDATED = 18,
-    /// no payload; read the new status with gbm_bisect_status_json().
+    /// no payload: read the new status with gbm_bisect_status_json().
+    /// payload {"error": GitError}: the refresh failed and the published
+    /// status is unchanged.
     GBM_EVENT_BISECT_STATUS_UPDATED = 19,
-    /// no payload; read installation/patterns/files with
+    /// no payload: read installation/patterns/files with
     /// gbm_lfs_installation_json()/gbm_lfs_patterns_json()/
-    /// gbm_lfs_files_json().
+    /// gbm_lfs_files_json(). payload {"error": GitError}: patterns or files
+    /// (or both) failed; the first failure is sent, and whichever succeeded
+    /// was still published.
     GBM_EVENT_LFS_UPDATED = 20,
     /// payload: CleanEntry JSON array. Reply to gbm_clean_preview().
     GBM_EVENT_CLEAN_PREVIEW_READY = 21,
@@ -169,21 +191,32 @@ enum GbmEventType {
     /// `editable` is false when the file is binary, contains an embedded
     /// NUL, is not well-formed UTF-8, or exceeds the display size cap.
     GBM_EVENT_WORKING_TREE_CONTENT_READY = 25,
-    /// payload: CommitMeta JSON array, in the same order as the requested
-    /// oids. Reply to gbm_request_commit_meta(). An oid git could not read
-    /// is simply absent from the array rather than failing the whole batch
-    /// -- see CommitMetaStore::read()'s doc comment.
+    /// payload: {"commits": CommitMeta JSON array, "notFound": [oid...],
+    /// "failed": [{"oid": string, "error": GitError JSON}...]}, each list in
+    /// the order the oids were requested. Reply to gbm_request_commit_meta().
+    /// Every oid the read reached is in exactly one list: "notFound" when git
+    /// has no such object, "failed" for any other error -- one bad oid never
+    /// fails the batch (see CommitMetaStore::read()'s doc comment). A read
+    /// that throws replies with every requested oid in "failed" under that
+    /// one error. Only a session closing mid-batch leaves oids in no list.
     GBM_EVENT_COMMIT_META_READY = 26,
-    /// payload: {"oid": string, "files": ChangedFile JSON array}. Reply to
-    /// gbm_request_commit_files().
+    /// payload: {"oid": string, "files": ChangedFile JSON array, "error": null}.
+    /// Reply to gbm_request_commit_files(). On failure, "files" is null and
+    /// "error" carries the GitError JSON under the same oid.
     GBM_EVENT_COMMIT_FILES_READY = 27,
-    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON}.
-    /// Reply to gbm_request_commit_file_diff().
+    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON,
+    /// "error": null}. Reply to gbm_request_commit_file_diff(). On failure,
+    /// "diff" is null and "error" carries the GitError JSON under the same
+    /// oid and path.
     GBM_EVENT_COMMIT_FILE_DIFF_READY = 28,
 
     /// payload: {"left": string, "right": string, "threeDot": bool,
-    /// "mergeBase": string, "commits": CompareCommitEntry JSON array,
-    /// "files": DiffFile JSON array}. Reply to gbm_request_compare_refs().
+    /// "mergeBase": string, "commits": [oid hex string], "files": DiffFile
+    /// JSON array, "error": null}, or on failure {"left", "right",
+    /// "threeDot", "error": GitError JSON} with no result fields. Reply to
+    /// gbm_request_compare_refs(). "commits" is
+    /// `git rev-list left..right`, newest first, whatever "threeDot" says --
+    /// only what right has that left lacks.
     /// "mergeBase" is "" when the two refs share no common ancestor -- that
     /// is a valid result to display (unrelated histories), not an error.
     /// left/right/threeDot are echoed back from the request so a caller
@@ -192,9 +225,10 @@ enum GbmEventType {
     /// Session::requestCompareRefs()'s doc comment.
     GBM_EVENT_COMPARE_READY = 29,
     /// payload: {"left": string, "right": string, "threeDot": bool, "path":
-    /// string, "diff": ParsedDiff JSON}. Reply to
-    /// gbm_request_compare_file_diff(), same echo-the-request reasoning as
-    /// GBM_EVENT_COMPARE_READY above.
+    /// string, "diff": ParsedDiff JSON or null, "error": GitError JSON or
+    /// null} -- exactly one of the last two is non-null. Reply to
+    /// gbm_request_compare_file_diff(), on success and on failure, same
+    /// echo-the-request reasoning as GBM_EVENT_COMPARE_READY above.
     GBM_EVENT_COMPARE_FILE_DIFF_READY = 30,
     /// payload: {"remote": string, "refs": RemotePrunePreviewEntry JSON
     /// array}. Reply to gbm_request_remote_prune_preview(). The real
@@ -203,7 +237,9 @@ enum GbmEventType {
     /// an Operation like fetch/pull/push/branch-delete, not a new kind of
     /// reply.
     GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY = 31,
-    /// payload: {"ref": string, "diff": ParsedDiff JSON}. Reply to
+    /// payload: {"ref": string, "commits": [oid hex string], "diff":
+    /// ParsedDiff JSON, "error": null}, or on failure {"ref", "error":
+    /// GitError JSON} with no result fields. Reply to
     /// gbm_request_compare_with_working_copy() -- the "compare a ref with
     /// Working Copy" side of the Compare tab, backed by
     /// DiffService::commitVsWorkingTree(). "ref" is echoed back from the
@@ -211,7 +247,8 @@ enum GbmEventType {
     /// GBM_EVENT_COMPARE_READY. Unlike that event, there is no
     /// "threeDot"/"mergeBase" to echo -- a working-tree diff has only one
     /// commit on either side, so two-dot/three-dot and merge-base have no
-    /// meaning here.
+    /// meaning here. "commits" is `git rev-list ref..HEAD`, newest first, and
+    /// [] when HEAD is unborn.
     GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY = 32,
     /// payload: {"message": string}. Reply to
     /// gbm_request_original_operation_message(). "message" is git's own
@@ -232,11 +269,13 @@ enum GbmEventType {
     /// OS or tell the user their file was saved, and neither is safe to do
     /// on a guess.
     GBM_EVENT_FILE_AT_REVISION_EXPORTED = 34,
-    /// payload: [{"oid": string, "fileCount": int}]. Reply to
-    /// gbm_request_commit_file_counts(). Best-effort like
-    /// GBM_EVENT_COMMIT_META_READY: an oid git could not answer for is simply
-    /// absent from the array rather than present with zero, so a caller can
-    /// tell "changed nothing" from "not answered" and cache only the former.
+    /// payload: [{"oid": string, "fileCount": int}], or on failure
+    /// {"error": GitError JSON, "oids": [every requested oid]}. Reply to
+    /// gbm_request_commit_file_counts(). One `git log --no-walk` answers the
+    /// whole batch, so an oid git cannot answer for fails all of them; the
+    /// failure names the oids so the caller can stop asking for them. A count
+    /// is never sent as zero for an unanswered oid, so a caller can tell
+    /// "changed nothing" from "not answered" and cache only the former.
     /// The array is **not** in the order requested.
     GBM_EVENT_COMMIT_FILE_COUNTS_READY = 35,
     /// payload: {"source": string, "headOid": string, "sourceOid": string,
@@ -282,6 +321,26 @@ enum GbmEventType {
     /// the same shape as GBM_EVENT_WORKING_COPY_DIFF_READY. Reply to
     /// gbm_working_copy_full_diff(); its diff is one hunk of the whole file.
     GBM_EVENT_WORKING_COPY_FULL_DIFF_READY = 41,
+    /// payload: {"oid": string, "path": string, "diff": ParsedDiff JSON,
+    /// "error": null}, the same shape as GBM_EVENT_COMMIT_FILE_DIFF_READY,
+    /// failure included. Reply to
+    /// gbm_request_commit_file_full_diff(); its diff is one hunk of the whole
+    /// file.
+    GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY = 42,
+    /// payload: {"left": string, "right": string, "threeDot": bool, "path":
+    /// string, "diff": ParsedDiff JSON or null, "error": GitError JSON or
+    /// null} -- exactly one of the last two is non-null; the same shape as
+    /// GBM_EVENT_COMPARE_FILE_DIFF_READY. Reply to
+    /// gbm_request_compare_file_full_diff(), on success and on failure; its
+    /// diff is one hunk of the whole file.
+    GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY = 43,
+    /// payload: {"ref": string, "path": string, "diff": ParsedDiff JSON or
+    /// null, "error": GitError JSON or null} -- exactly one of the last two
+    /// is non-null. Reply to
+    /// gbm_request_compare_with_working_copy_file_full_diff(), on success and
+    /// on failure; its diff holds the one requested file as one hunk of the
+    /// whole file.
+    GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY = 44,
 };
 
 typedef void (*GbmEventCallback)(GbmSessionHandle session,
@@ -483,22 +542,37 @@ GBM_API const uint8_t* gbm_graph_snapshot_edges(GbmSessionHandle session,
                                                 int32_t* edgeStride);
 
 /// Requests the changed-files list for a commit. Async: fires
-/// GBM_EVENT_COMMIT_FILES_READY with a ChangedFile JSON array, or
-/// GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_request_commit_files(GbmSessionHandle session, const char* oid);
+/// GBM_EVENT_COMMIT_FILES_READY with a ChangedFile JSON array, or with
+/// "files": null and "error" on failure -- never GBM_EVENT_ERROR_OCCURRED.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_commit_files(GbmSessionHandle session, const char* oid);
 
 /// Requests the full diff for a specific file in a commit. Async: fires
-/// GBM_EVENT_COMMIT_FILE_DIFF_READY with a ParsedDiff JSON payload, or
-/// GBM_EVENT_ERROR_OCCURRED on failure.
+/// GBM_EVENT_COMMIT_FILE_DIFF_READY with a ParsedDiff JSON payload, or with
+/// "diff": null and "error" on failure -- never GBM_EVENT_ERROR_OCCURRED.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
 ///
 /// `oldPath` (NULL or empty for none) is the file's name before the commit
 /// when the commit renamed it -- the changed-files list's `oldPath`. It joins
 /// the pathspec so git can pair the rename; the reply still holds only the
 /// file whose new path is `path`.
-GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,
-                                          const char* oid,
-                                          const char* path,
-                                          const char* oldPath);
+GBM_API int32_t gbm_request_commit_file_diff(GbmSessionHandle session,
+                                             const char* oid,
+                                             const char* path,
+                                             const char* oldPath);
+
+/// The same diff as gbm_request_commit_file_diff() with unlimited context, so
+/// its one hunk holds every line of the file (DiffOptions::fullFile()), for
+/// History's full-file view. Queued behind other reads rather than in front of
+/// them, as gbm_working_copy_full_diff(). Async: fires
+/// GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY on success and on failure. `oldPath`
+/// and the return value as for gbm_request_commit_file_diff().
+GBM_API int32_t gbm_request_commit_file_full_diff(GbmSessionHandle session,
+                                                  const char* oid,
+                                                  const char* path,
+                                                  const char* oldPath);
 
 // --- Compare (M6) ----------------------------------------------------------
 // Two-ref comparison queries backing the Compare tab (spec page 12): unlike
@@ -512,35 +586,71 @@ GBM_API void gbm_request_commit_file_diff(GbmSessionHandle session,
 /// changed-file summary for two refs, in one round trip (opening a Compare
 /// tab always wants all three). `threeDot` non-zero: `left...right`
 /// (symmetric difference off the merge base). Zero: `left..right` (only
-/// what right has that left doesn't). Async: fires GBM_EVENT_COMPARE_READY,
-/// or GBM_EVENT_ERROR_OCCURRED on failure (e.g. either ref empty).
-GBM_API void gbm_request_compare_refs(GbmSessionHandle session,
-                                      const char* leftRef,
-                                      const char* rightRef,
-                                      int32_t threeDot);
+/// what right has that left doesn't). Async: fires GBM_EVENT_COMPARE_READY
+/// on success and on failure, e.g. either ref empty (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_compare_refs(GbmSessionHandle session,
+                                         const char* leftRef,
+                                         const char* rightRef,
+                                         int32_t threeDot);
 
 /// Requests one file's full diff between two refs. Async: fires
-/// GBM_EVENT_COMPARE_FILE_DIFF_READY, or GBM_EVENT_ERROR_OCCURRED on
-/// failure.
+/// GBM_EVENT_COMPARE_FILE_DIFF_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
 ///
 /// `oldPath` (NULL or empty for none) is the file's left-side name when the
 /// range renamed it -- the compare file list's `oldPath`. It joins the
 /// pathspec so git can pair the rename; the reply holds only the file whose
 /// new path is `path`.
-GBM_API void gbm_request_compare_file_diff(GbmSessionHandle session,
-                                           const char* leftRef,
-                                           const char* rightRef,
-                                           int32_t threeDot,
-                                           const char* path,
-                                           const char* oldPath);
+GBM_API int32_t gbm_request_compare_file_diff(GbmSessionHandle session,
+                                              const char* leftRef,
+                                              const char* rightRef,
+                                              int32_t threeDot,
+                                              const char* path,
+                                              const char* oldPath);
+
+/// The same diff as gbm_request_compare_file_diff() with unlimited context, so
+/// its one hunk holds every line of the file, for Compare's full-file view.
+/// Queued behind other reads rather than in front of them, as
+/// gbm_working_copy_full_diff(). Async: fires
+/// GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Arguments and return value as for
+/// gbm_request_compare_file_diff().
+GBM_API int32_t gbm_request_compare_file_full_diff(GbmSessionHandle session,
+                                                   const char* leftRef,
+                                                   const char* rightRef,
+                                                   int32_t threeDot,
+                                                   const char* path,
+                                                   const char* oldPath);
 
 /// Requests the diff between `ref` and the live working tree (uncommitted
 /// changes included) -- the "compare a ref with Working Copy" side of the
 /// Compare tab. `ref` may be any revision expression git accepts (branch,
 /// tag, oid, HEAD~N, ...); it is resolved to a commit internally. Async:
-/// fires GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY, or
-/// GBM_EVENT_ERROR_OCCURRED on failure (e.g. `ref` does not resolve).
-GBM_API void gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref);
+/// fires GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY on success and on
+/// failure, e.g. `ref` does not resolve (never GBM_EVENT_ERROR_OCCURRED).
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_compare_with_working_copy(GbmSessionHandle session, const char* ref);
+
+/// One file of gbm_request_compare_with_working_copy()'s diff, with unlimited
+/// context, so its one hunk holds every line of the file, for Compare's
+/// full-file view. `oldPath` (NULL or empty for none) is the file's name in
+/// `ref` when it was renamed; it joins the pathspec so git can pair the
+/// rename, and the reply still holds only the file whose new path is `path`.
+/// Queued behind other reads rather than in front of them. Async: fires
+/// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY on success and on
+/// failure (e.g. `ref` does not resolve), the failure with `"diff": null` and
+/// its `error`. Returns 1 when the read was queued (its reply will come), 0
+/// when it could not be and no reply will come (a native error is reported).
+GBM_API int32_t gbm_request_compare_with_working_copy_file_full_diff(GbmSessionHandle session,
+                                                                     const char* ref,
+                                                                     const char* path,
+                                                                     const char* oldPath);
 
 GBM_API int32_t gbm_graph_snapshot_lane_count(GbmSessionHandle session);
 GBM_API int32_t gbm_graph_snapshot_complete(GbmSessionHandle session);
@@ -917,9 +1027,11 @@ GBM_API void gbm_commit_changes(GbmSessionHandle session,
 // Mirrors RepositorySession's "M3: stashes" section -- see
 // src/core/git/ops/StashOps.h.
 
-/// Re-reads `git stash list`. Async: fires GBM_EVENT_STASHES_UPDATED on
-/// success or GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_stash_refresh(GbmSessionHandle session);
+/// Re-reads `git stash list`. Async: fires GBM_EVENT_STASHES_UPDATED, with
+/// no payload on success and {"error": GitError} on failure. Returns 1 when
+/// queued; 0 when it could not be, with the native error staged and no event
+/// to follow.
+GBM_API int32_t gbm_stash_refresh(GbmSessionHandle session);
 
 /// Populates the staging buffer with the most recently published stash list
 /// as a JSON array. Returns 0 on success, or a negative GbmErrorCode if
@@ -955,8 +1067,10 @@ GBM_API void gbm_stash_drop(GbmSessionHandle session, int32_t index);
 GBM_API void gbm_stash_branch(GbmSessionHandle session, int32_t index, const char* branchName);
 
 /// `git stash show -p --include-untracked stash@{index}`. Async: fires
-/// GBM_EVENT_STASH_DIFF_READY.
-GBM_API void gbm_stash_request_diff(GbmSessionHandle session, int32_t index);
+/// GBM_EVENT_STASH_DIFF_READY, on success and on failure. Returns 1 when
+/// queued; 0 when it could not be, with the native error staged and no event
+/// to follow.
+GBM_API int32_t gbm_stash_request_diff(GbmSessionHandle session, int32_t index);
 
 // --- Tags ----------------------------------------------------------------
 // Tags themselves are read through gbm_refs_json() (RefKind::Tag); only the
@@ -990,9 +1104,10 @@ GBM_API void gbm_tag_push(GbmSessionHandle session, const char* remoteName, cons
 // src/core/git/ops/WorktreeOps.h.
 
 /// Re-reads `git worktree list --porcelain`. Async: fires
-/// GBM_EVENT_WORKTREES_UPDATED on success or GBM_EVENT_ERROR_OCCURRED on
-/// failure.
-GBM_API void gbm_worktree_refresh(GbmSessionHandle session);
+/// GBM_EVENT_WORKTREES_UPDATED, with no payload on success and
+/// {"error": GitError} on failure. Returns 1 when queued; 0 when it could not
+/// be, with the native error staged and no event to follow.
+GBM_API int32_t gbm_worktree_refresh(GbmSessionHandle session);
 
 /// Re-lists the worktrees *and* measures each one's uncommitted change count,
 /// then republishes. Async: fires the same GBM_EVENT_WORKTREES_UPDATED, so a
@@ -1007,8 +1122,11 @@ GBM_API void gbm_worktree_refresh(GbmSessionHandle session);
 ///
 /// A count that could not be taken is reported as `failed`, never left as
 /// `unmeasured` -- a caller that re-requests "whatever has no count" would
-/// otherwise spin on it forever.
-GBM_API void gbm_worktree_request_pending_counts(GbmSessionHandle session);
+/// otherwise spin on it forever. When the list itself fails, the event
+/// carries {"error": GitError} as gbm_worktree_refresh()'s does. Returns 1
+/// when queued; 0 when it could not be, with the native error staged and no
+/// event to follow.
+GBM_API int32_t gbm_worktree_request_pending_counts(GbmSessionHandle session);
 
 /// Populates the staging buffer with the most recently published worktree
 /// list as a JSON array. Returns 0 on success, or a negative GbmErrorCode if
@@ -1042,9 +1160,11 @@ GBM_API void gbm_worktree_unlock(GbmSessionHandle session, const char* path);
 // gbm_provide_credential()/gbm_cancel_credential() rather than failing
 // outright the moment auth is needed (GIT_TERMINAL_PROMPT is always 0).
 
-/// Re-reads `git remote -v`. Async: fires GBM_EVENT_REMOTES_UPDATED on
-/// success or GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_remote_refresh(GbmSessionHandle session);
+/// Re-reads `git remote -v`. Async: fires GBM_EVENT_REMOTES_UPDATED, with no
+/// payload on success and {"error": GitError} on failure. Returns 1 when
+/// queued; 0 when it could not be, with the native error staged and no event
+/// to follow.
+GBM_API int32_t gbm_remote_refresh(GbmSessionHandle session);
 
 /// Populates the staging buffer with the most recently published remote
 /// list as a JSON array. Returns 0 on success, or a negative GbmErrorCode if
@@ -1191,28 +1311,33 @@ GBM_API int32_t gbm_askpass_main(int32_t argc, const char* const* argv);
 
 /// Blames `path` as of `revision` (empty means the working tree).
 /// `startLine`/`endLine` are 1-based and inclusive; either 0 blames the
-/// whole file. Async: fires GBM_EVENT_BLAME_READY, or
-/// GBM_EVENT_ERROR_OCCURRED on failure. A newer request for the same
+/// whole file. Async: fires GBM_EVENT_BLAME_READY on success and on failure
+/// (never GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()). A newer request for the same
 /// session jumps ahead of any older, still-queued one (interactive
 /// priority, like requesting a different file's diff while a slow one is
 /// still loading).
-GBM_API void gbm_request_blame(GbmSessionHandle session,
-                               const char* path,
-                               const char* revision,
-                               int32_t startLine,
-                               int32_t endLine);
+GBM_API int32_t gbm_request_blame(GbmSessionHandle session,
+                                  const char* path,
+                                  const char* revision,
+                                  int32_t startLine,
+                                  int32_t endLine);
 
 /// Batch commit metadata (author/subject/body) for `oids`, e.g. the rows
 /// currently visible in a scrolling commit list. Backed by a single
 /// long-lived `git cat-file --batch` process rather than one `git show` per
 /// oid -- see core/git/CommitMetaStore.h's doc comment. Async: always fires
-/// GBM_EVENT_COMMIT_META_READY, never GBM_EVENT_ERROR_OCCURRED -- an
-/// individual unreadable oid is simply missing from the reply array rather
-/// than failing the whole batch (see CommitMetaStore::read()). Like
-/// gbm_request_blame(), a newer request is not queued behind an older one.
-GBM_API void gbm_request_commit_meta(GbmSessionHandle session,
-                                     const char* const* oids,
-                                     int32_t oidCount);
+/// GBM_EVENT_COMMIT_META_READY once queued, never GBM_EVENT_ERROR_OCCURRED --
+/// an individual unreadable oid is reported in the reply's "notFound" or
+/// "failed" list rather than failing the whole batch (see
+/// CommitMetaStore::read()). Returns 1 when queued, 0 when nothing was
+/// queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()). Like gbm_request_blame(), a newer request is
+/// not queued behind an older one.
+GBM_API int32_t gbm_request_commit_meta(GbmSessionHandle session,
+                                        const char* const* oids,
+                                        int32_t oidCount);
 
 /// Batch changed-file *counts* for `oids`, e.g. the rows currently visible in
 /// a scrolling commit list -- the History Changed files column's whole data
@@ -1225,32 +1350,41 @@ GBM_API void gbm_request_commit_meta(GbmSessionHandle session,
 /// gbm_request_commit_files() returns for the same commit -- see
 /// DiffService::commitFileCounts()'s doc comment for the two things that
 /// guarantee rests on. Async: always fires
-/// GBM_EVENT_COMMIT_FILE_COUNTS_READY, never GBM_EVENT_ERROR_OCCURRED, since
-/// an unanswerable oid is dropped rather than failing the batch. Like
+/// GBM_EVENT_COMMIT_FILE_COUNTS_READY once queued, never
+/// GBM_EVENT_ERROR_OCCURRED: a failed batch replies with its error instead.
+/// Returns 1 when queued, 0 when nothing was queued and no reply will come
+/// (the error is staged; see gbm_last_result_json_len()). Like
 /// gbm_request_commit_meta(), a newer request is not queued behind an older
 /// one.
-GBM_API void gbm_request_commit_file_counts(GbmSessionHandle session,
-                                            const char* const* oids,
-                                            int32_t oidCount);
+GBM_API int32_t gbm_request_commit_file_counts(GbmSessionHandle session,
+                                               const char* const* oids,
+                                               int32_t oidCount);
 
 /// Commits that touched `path`, newest first, following renames the way
 /// `git log --follow` does. `startRevision` empty means HEAD. Async: fires
-/// GBM_EVENT_FILE_HISTORY_READY.
-GBM_API void gbm_request_file_history(GbmSessionHandle session,
-                                      const char* path,
-                                      const char* startRevision);
+/// GBM_EVENT_FILE_HISTORY_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was queued
+/// and no reply will come (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_file_history(GbmSessionHandle session,
+                                         const char* path,
+                                         const char* startRevision);
 
 /// Commits that touched lines `startLine..endLine` (1-based, inclusive) of
-/// `path`, newest first. Async: fires GBM_EVENT_LINE_HISTORY_READY.
-GBM_API void gbm_request_line_history(GbmSessionHandle session,
-                                      const char* path,
-                                      int32_t startLine,
-                                      int32_t endLine,
-                                      const char* startRevision);
+/// `path`, newest first. Async: fires GBM_EVENT_LINE_HISTORY_READY on success
+/// and on failure (never GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0
+/// when nothing was queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_line_history(GbmSessionHandle session,
+                                         const char* path,
+                                         int32_t startLine,
+                                         int32_t endLine,
+                                         const char* startRevision);
 
 /// `git reflog show <ref>`. `ref` empty means HEAD. Async: fires
-/// GBM_EVENT_REFLOG_READY.
-GBM_API void gbm_request_reflog(GbmSessionHandle session, const char* ref);
+/// GBM_EVENT_REFLOG_READY on success and on failure (never
+/// GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0 when nothing was queued
+/// and no reply will come (the error is staged; see gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_reflog(GbmSessionHandle session, const char* ref);
 
 /// Populates the staging buffer with the current undo journal (most recent
 /// last) as a JSON array -- one entry per operation submitted this
@@ -1306,9 +1440,11 @@ GBM_API void gbm_clean_untracked(GbmSessionHandle session,
 
 /// Builds the todo list a plain `git rebase -i <upstream>` would start
 /// from -- read-only, so the caller can show and let the user edit it
-/// before anything runs. Async: fires GBM_EVENT_REBASE_PLAN_READY, or
-/// GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_request_rebase_plan(GbmSessionHandle session, const char* upstream);
+/// before anything runs. Async: fires GBM_EVENT_REBASE_PLAN_READY on success
+/// and on failure (never GBM_EVENT_ERROR_OCCURRED). Returns 1 when queued, 0
+/// when nothing was queued and no reply will come (the error is staged; see
+/// gbm_last_result_json_len()).
+GBM_API int32_t gbm_request_rebase_plan(GbmSessionHandle session, const char* upstream);
 
 /// `git rebase -i`, with the todo list supplied by the caller instead of
 /// through an interactive editor. `actions[i]` is a RebaseTodoEntry::Action
@@ -1363,9 +1499,10 @@ GBM_API void gbm_rebase_continue_with_message(GbmSessionHandle session, const ch
 // gbm_remote_fetch(), since both can clone/fetch over the network.
 
 /// Re-reads `.gitmodules` + `git submodule status`. Async: fires
-/// GBM_EVENT_SUBMODULES_UPDATED on success or GBM_EVENT_ERROR_OCCURRED on
-/// failure.
-GBM_API void gbm_submodule_refresh(GbmSessionHandle session);
+/// GBM_EVENT_SUBMODULES_UPDATED, with no payload on success and
+/// {"error": GitError} on failure. Returns 1 when queued; 0 when it could not
+/// be, with the native error staged and no event to follow.
+GBM_API int32_t gbm_submodule_refresh(GbmSessionHandle session);
 
 /// Populates the staging buffer with the most recently published submodule
 /// list as a JSON array. Returns 0 on success, or a negative GbmErrorCode
@@ -1415,9 +1552,11 @@ GBM_API void gbm_submodule_deinit(GbmSessionHandle session,
 // Mirrors RepositorySession's "M5: bisect" section -- see
 // src/core/git/ops/BisectOps.h.
 
-/// Re-reads BISECT_LOG. Async: fires GBM_EVENT_BISECT_STATUS_UPDATED on
-/// success or GBM_EVENT_ERROR_OCCURRED on failure.
-GBM_API void gbm_bisect_refresh(GbmSessionHandle session);
+/// Re-reads BISECT_LOG. Async: fires GBM_EVENT_BISECT_STATUS_UPDATED, with
+/// no payload on success and {"error": GitError} on failure. Returns 1 when
+/// queued; 0 when it could not be, with the native error staged and no event
+/// to follow.
+GBM_API int32_t gbm_bisect_refresh(GbmSessionHandle session);
 
 /// Populates the staging buffer with the most recently published
 /// BisectStatus as JSON. Returns 0 on success, or a negative GbmErrorCode
@@ -1458,9 +1597,12 @@ GBM_API void gbm_bisect_reset(GbmSessionHandle session, const char* target);
 
 /// Detects `git-lfs` (once per session, cached) and re-reads tracked
 /// patterns and file status. Async: always fires GBM_EVENT_LFS_UPDATED,
-/// never GBM_EVENT_ERROR_OCCURRED -- a read that fails leaves its part of the
-/// snapshot as it was.
-GBM_API void gbm_lfs_refresh(GbmSessionHandle session);
+/// never GBM_EVENT_ERROR_OCCURRED -- with no payload on success, and with
+/// {"error": GitError} when a read failed; a read that fails leaves its part
+/// of the snapshot as it was. Without `git-lfs` nothing is listed and the
+/// event has no payload. Returns 1 when queued; 0 when it could not be, with
+/// the native error staged and no event to follow.
+GBM_API int32_t gbm_lfs_refresh(GbmSessionHandle session);
 
 /// Populates the staging buffer with `{"available": bool, "version":
 /// string}`. Returns 0 on success, or a negative GbmErrorCode if

@@ -164,6 +164,242 @@ std::string fileAtRevisionPayload(const std::string& revision,
     return payload;
 }
 
+/// BLAME_READY's one shape, for a blame and for its failure: the request's key, then exactly one
+/// of `result` and `error` non-null (read-failure-states-spec.html).
+std::string blamePayload(const std::string& path,
+                         const std::string& revision,
+                         int startLine,
+                         int endLine,
+                         const BlameResult* result,
+                         const GitError* error) {
+    std::string payload = "{\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"revision\":";
+    jsonAppendEscaped(payload, revision);
+    payload += ",\"startLine\":";
+    jsonAppendInt(payload, startLine);
+    payload += ",\"endLine\":";
+    jsonAppendInt(payload, endLine);
+    payload += ",\"result\":";
+    payload += result != nullptr ? toJson(*result) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// FILE_HISTORY_READY's one shape, for a history and for its failure: the request's key, then
+/// exactly one of `entries` and `error` non-null (read-failure-states-spec.html).
+std::string fileHistoryPayload(const std::string& path,
+                               const std::string& startRevision,
+                               const std::vector<FileHistoryEntry>* entries,
+                               const GitError* error) {
+    std::string payload = "{\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"startRevision\":";
+    jsonAppendEscaped(payload, startRevision);
+    payload += ",\"entries\":";
+    payload += entries != nullptr ? toJson(*entries) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// LINE_HISTORY_READY's one shape, for a history and for its failure: the request's key, then
+/// exactly one of `entries` and `error` non-null (read-failure-states-spec.html).
+std::string lineHistoryPayload(const std::string& path,
+                               int startLine,
+                               int endLine,
+                               const std::string& startRevision,
+                               const std::vector<LineHistoryChunk>* entries,
+                               const GitError* error) {
+    std::string payload = "{\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"startLine\":";
+    jsonAppendInt(payload, startLine);
+    payload += ",\"endLine\":";
+    jsonAppendInt(payload, endLine);
+    payload += ",\"startRevision\":";
+    jsonAppendEscaped(payload, startRevision);
+    payload += ",\"entries\":";
+    payload += entries != nullptr ? toJson(*entries) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// REFLOG_READY's one shape, for a reflog and for its failure: the ref as requested, then exactly
+/// one of `entries` and `error` non-null (read-failure-states-spec.html).
+std::string reflogPayload(const std::string& ref,
+                          const std::vector<ReflogEntry>* entries,
+                          const GitError* error) {
+    std::string payload = "{\"ref\":";
+    jsonAppendEscaped(payload, ref);
+    payload += ",\"entries\":";
+    payload += entries != nullptr ? toJson(*entries) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// REBASE_PLAN_READY's one shape, for a plan and for its failure: the upstream as requested, then
+/// exactly one of `entries` and `error` non-null (read-failure-states-spec.html).
+std::string rebasePlanPayload(const std::string& upstream,
+                              const std::vector<RebaseTodoEntry>* entries,
+                              const GitError* error) {
+    std::string payload = "{\"upstream\":";
+    jsonAppendEscaped(payload, upstream);
+    payload += ",\"entries\":";
+    payload += entries != nullptr ? toJson(*entries) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// A refreshed list's failure, sent on that list's own *_UPDATED event: `{"error": GitError}`.
+/// Success keeps the empty payload that means "re-read" (read-failure-states-spec.html, R class).
+std::string refreshFailurePayload(const GitError& error) {
+    return "{\"error\":" + toJson(error) + '}';
+}
+
+/// STASH_DIFF_READY's one shape, for a diff and for its failure: the index as requested, then
+/// exactly one of `diff` and `error` non-null (read-failure-states-spec.html).
+std::string stashDiffPayload(int index, const ParsedDiff* diff, const GitError* error) {
+    std::string payload = "{\"index\":";
+    jsonAppendInt(payload, index);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMMIT_FILES_READY's one shape, for a file list and for its failure: the oid as requested, then
+/// exactly one of `files` and `error` non-null (read-failure-states-spec.html, H1).
+std::string commitFilesPayload(const std::string& oid,
+                               const std::vector<ChangedFile>* files,
+                               const GitError* error) {
+    std::string payload = "{\"oid\":";
+    jsonAppendEscaped(payload, oid);
+    payload += ",\"files\":";
+    payload += files != nullptr ? toJson(*files) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMMIT_FILE_DIFF_READY's and COMMIT_FILE_FULL_DIFF_READY's one shape, for a diff and for its
+/// failure: the oid and path as requested, then exactly one of `diff` and `error` non-null
+/// (read-failure-states-spec.html, H2).
+std::string commitFileDiffPayload(const std::string& oid,
+                                  const std::string& path,
+                                  const ParsedDiff* diff,
+                                  const GitError* error) {
+    std::string payload = "{\"oid\":";
+    jsonAppendEscaped(payload, oid);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMPARE_READY's one shape, for a result and for its failure: the refs as requested, then
+/// either the result's fields with `"error":null`, or `error` alone (read-failure-states-spec.html,
+/// C1).
+std::string comparePayload(const std::string& left,
+                           const std::string& right,
+                           bool threeDot,
+                           const CompareResult* result,
+                           const GitError* error) {
+    std::string payload = "{\"left\":";
+    jsonAppendEscaped(payload, left);
+    payload += ",\"right\":";
+    jsonAppendEscaped(payload, right);
+    payload += ",\"threeDot\":";
+    jsonAppendBool(payload, threeDot);
+    if (result != nullptr) {
+        payload += ",\"mergeBase\":";
+        jsonAppendEscaped(payload, result->mergeBase.hex());
+        payload += ",\"commits\":";
+        payload += toJson(result->commits);
+        payload += ",\"files\":";
+        payload += toJson(result->files);
+    }
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMPARE_WITH_WORKING_COPY_READY's one shape: the ref as requested, then either `commits` and
+/// `diff` with `"error":null`, or `error` alone (read-failure-states-spec.html, C1).
+std::string compareWithWorkingCopyPayload(const std::string& ref,
+                                          const std::vector<ObjectId>* commits,
+                                          const ParsedDiff* diff,
+                                          const GitError* error) {
+    std::string payload = "{\"ref\":";
+    jsonAppendEscaped(payload, ref);
+    if (commits != nullptr && diff != nullptr) {
+        payload += ",\"commits\":";
+        payload += toJson(*commits);
+        payload += ",\"diff\":";
+        payload += toJson(*diff);
+    }
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMPARE_FILE_DIFF_READY's and COMPARE_FILE_FULL_DIFF_READY's one shape: the refs and path as
+/// requested, then exactly one of `diff` and `error` non-null (read-failure-states-spec.html, C2).
+std::string compareFileDiffPayload(const CompareFileDiffRequest& request,
+                                   const ParsedDiff* diff,
+                                   const GitError* error) {
+    std::string payload = "{\"left\":";
+    jsonAppendEscaped(payload, request.leftRef);
+    payload += ",\"right\":";
+    jsonAppendEscaped(payload, request.rightRef);
+    payload += ",\"threeDot\":";
+    jsonAppendBool(payload, request.threeDot);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, request.path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
+/// COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY's one shape: the ref and path as requested, then
+/// exactly one of `diff` and `error` non-null (read-failure-states-spec.html, C2).
+std::string compareWorkingCopyFileFullDiffPayload(const std::string& ref,
+                                                  const std::string& path,
+                                                  const ParsedDiff* diff,
+                                                  const GitError* error) {
+    std::string payload = "{\"ref\":";
+    jsonAppendEscaped(payload, ref);
+    payload += ",\"path\":";
+    jsonAppendEscaped(payload, path);
+    payload += ",\"diff\":";
+    payload += diff != nullptr ? toJson(*diff) : std::string("null");
+    payload += ",\"error\":";
+    payload += error != nullptr ? toJson(*error) : std::string("null");
+    payload += '}';
+    return payload;
+}
+
 std::string branchDeletionProbePayload(std::uint64_t requestId,
                                        const std::vector<BranchDeletionProbe>& probes,
                                        const GitError* error) {
@@ -358,6 +594,11 @@ void postRead(ReadLane lane,
               std::function<void()> task,
               std::function<void(const GitError&)> onFailure,
               std::function<void()> onAlways) {
+#if defined(GBM_CAPI_TEST_EXPORTS)
+    // Stands in for the two make_shared below throwing: outside the try, so it
+    // propagates to the export, which answers with 0 instead of a reply.
+    throwIfArmedForTest("pre:" + where);
+#endif
     // Shared with `run`, so a hand-off that throws after `run` has been moved
     // away can still answer from here.
     const auto failure =
@@ -1432,7 +1673,7 @@ void Session::refreshStashes() {
             const GitResult<std::vector<StashEntry>> result =
                 stashStore_->list(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_STASHES_UPDATED, refreshFailurePayload(result.error()));
                 return;
             }
             {
@@ -1441,7 +1682,9 @@ void Session::refreshStashes() {
             }
             callbacks_.emitEmpty(GBM_EVENT_STASHES_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_STASHES_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 StashListPtr Session::currentStashes() const {
@@ -1488,18 +1731,13 @@ void Session::requestStashDiff(int index) {
         [this, index]() {
             const GitResult<DiffService::ParsedDiffPtr> result = diffs_->stashDiff(
                 index, /*includeUntracked=*/true, DiffOptions{}, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            std::string payload = "{\"index\":";
-            jsonAppendInt(payload, index);
-            payload += ",\"diff\":";
-            payload += toJson(*result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_STASH_DIFF_READY, payload);
+            callbacks_.emit(GBM_EVENT_STASH_DIFF_READY,
+                            result ? stashDiffPayload(index, result.value().get(), nullptr)
+                                   : stashDiffPayload(index, nullptr, &result.error()));
         },
-        errorReply());
+        [this, index](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_STASH_DIFF_READY, stashDiffPayload(index, nullptr, &error));
+        });
 }
 
 // --- Tags ------------------------------------------------------------------
@@ -1536,7 +1774,7 @@ void Session::refreshWorktrees() {
             const GitResult<std::vector<WorktreeInfo>> result =
                 worktreeStore_->list(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_WORKTREES_UPDATED, refreshFailurePayload(result.error()));
                 return;
             }
             {
@@ -1545,7 +1783,9 @@ void Session::refreshWorktrees() {
             }
             callbacks_.emitEmpty(GBM_EVENT_WORKTREES_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_WORKTREES_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 void Session::requestWorktreePendingCounts() {
@@ -1555,7 +1795,9 @@ void Session::requestWorktreePendingCounts() {
         [this]() {
             GitResult<std::vector<WorktreeInfo>> result = worktreeStore_->list(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                // The list failed, so no count was taken: the same failure as
+                // a plain refresh's, on the same event.
+                callbacks_.emit(GBM_EVENT_WORKTREES_UPDATED, refreshFailurePayload(result.error()));
                 return;
             }
             // Re-listed rather than counted onto the published snapshot: that
@@ -1569,7 +1811,9 @@ void Session::requestWorktreePendingCounts() {
             }
             callbacks_.emitEmpty(GBM_EVENT_WORKTREES_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_WORKTREES_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 WorktreeListPtr Session::currentWorktrees() const {
@@ -1624,7 +1868,7 @@ void Session::refreshRemotes() {
             const GitResult<std::vector<RemoteInfo>> result =
                 remoteStore_->list(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_REMOTES_UPDATED, refreshFailurePayload(result.error()));
                 return;
             }
             {
@@ -1633,7 +1877,9 @@ void Session::refreshRemotes() {
             }
             callbacks_.emitEmpty(GBM_EVENT_REMOTES_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_REMOTES_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 RemoteListPtr Session::currentRemotes() const {
@@ -1837,38 +2083,65 @@ void Session::requestBlame(std::string path, std::string revision, int startLine
     postRead(
         ReadLane::Front,
         "Session::requestBlame",
-        [this, path = std::move(path), revision = std::move(revision), startLine, endLine]() {
+        [this, path, revision, startLine, endLine]() {
             const GitResult<BlameResultPtr> result =
                 blameStore_->blame(path, revision, startLine, endLine, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            callbacks_.emit(GBM_EVENT_BLAME_READY, toJson(*result.value()));
+            callbacks_.emit(
+                GBM_EVENT_BLAME_READY,
+                result
+                    ? blamePayload(
+                          path, revision, startLine, endLine, result.value().get(), nullptr)
+                    : blamePayload(path, revision, startLine, endLine, nullptr, &result.error()));
         },
-        errorReply());
+        [this, path, revision, startLine, endLine](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_BLAME_READY,
+                            blamePayload(path, revision, startLine, endLine, nullptr, &error));
+        });
 }
 
-void Session::requestCommitMeta(std::vector<std::string> oids) {
+void Session::requestCommitMeta(const std::vector<std::string>& oids) {
+    std::vector<ObjectId> parsed;
+    parsed.reserve(oids.size());
+    for (const std::string& oid : oids) {
+        parsed.push_back(ObjectId::fromHex(oid));
+    }
     // postFront, like requestBlame(): a newer viewport (fast scroll) should
     // not wait behind a stale one still being answered.
     postRead(
         ReadLane::Front,
         "Session::requestCommitMeta",
-        [this, oids = std::move(oids)]() {
-            std::vector<ObjectId> parsed;
-            parsed.reserve(oids.size());
-            for (const std::string& oid : oids) {
-                parsed.push_back(ObjectId::fromHex(oid));
-            }
-            const std::vector<CommitMeta> result =
-                commitMetaStore_->read(parsed, readCancel_.token());
-            callbacks_.emit(GBM_EVENT_COMMIT_META_READY, toJson(result));
+        [this, parsed]() {
+            callbacks_.emit(GBM_EVENT_COMMIT_META_READY,
+                            toJson(commitMetaStore_->read(parsed, readCancel_.token())));
         },
         // gbm_capi.h promises this always replies and never raises the error
-        // event: an unanswered oid is simply missing from the batch.
-        [this](const GitError&) { callbacks_.emit(GBM_EVENT_COMMIT_META_READY, "[]"); });
+        // event: a read that threw failed every oid it was asked for, under
+        // the one error, so the reader can say so on each of them.
+        [this, parsed](const GitError& error) {
+            CommitMetaReadResult result;
+            for (const ObjectId& oid : parsed) {
+                result.failed.push_back({oid, error});
+            }
+            callbacks_.emit(GBM_EVENT_COMMIT_META_READY, toJson(result));
+        });
 }
+
+namespace {
+
+// A failed file-count batch: the error and every oid it was for. One
+// `git log --no-walk` answers the whole batch, so one bad oid fails all of
+// them, and the reader needs the oids to stop asking for them again.
+std::string commitFileCountsFailure(const std::vector<std::string>& oids, const GitError& error) {
+    std::string payload = "{\"error\":" + toJson(error) + ",\"oids\":[";
+    for (std::size_t i = 0; i < oids.size(); ++i) {
+        if (i != 0) payload += ',';
+        jsonAppendEscaped(payload, oids[i]);
+    }
+    payload += "]}";
+    return payload;
+}
+
+}  // namespace
 
 void Session::requestCommitFileCounts(std::vector<std::string> oids) {
     // postFront, like requestCommitMeta(): both answer the same viewport, and
@@ -1876,7 +2149,7 @@ void Session::requestCommitFileCounts(std::vector<std::string> oids) {
     postRead(
         ReadLane::Front,
         "Session::requestCommitFileCounts",
-        [this, oids = std::move(oids)]() {
+        [this, oids]() {
             std::vector<ObjectId> parsed;
             parsed.reserve(oids.size());
             for (const std::string& oid : oids) {
@@ -1888,10 +2161,10 @@ void Session::requestCommitFileCounts(std::vector<std::string> oids) {
                 // Deliberately not an error event. This backs a column that is off
                 // by default and shows a number; failing the whole session's error
                 // channel because one viewport could not be counted would be
-                // louder than the feature is important. The caller sees the
-                // absence instead, which is the same thing it must already handle
-                // for an individual unanswerable oid.
-                callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, "[]");
+                // louder than the feature is important. The reply carries the
+                // error for the log instead (read-failure-states-spec.html §2c).
+                callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY,
+                                commitFileCountsFailure(oids, result.error()));
                 return;
             }
             std::string payload = "[";
@@ -1910,95 +2183,107 @@ void Session::requestCommitFileCounts(std::vector<std::string> oids) {
             payload += ']';
             callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, payload);
         },
-        // The same deliberate no-error shape as a failed count above.
-        [this](const GitError&) { callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY, "[]"); });
+        // The same deliberate no-error-event shape as a failed count above.
+        [this, oids](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_COUNTS_READY,
+                            commitFileCountsFailure(oids, error));
+        });
 }
 
 void Session::requestCommitFiles(std::string oid) {
     postRead(
         ReadLane::Front,
         "Session::requestCommitFiles",
-        [this, oid = std::move(oid)]() {
+        [this, oid]() {
             const ObjectId commitOid = ObjectId::fromHex(oid);
             const GitResult<DiffService::ChangedFilesPtr> result =
                 diffs_->changedFiles(commitOid, DiffOptions{}, readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY,
+                                commitFilesPayload(oid, nullptr, &result.error()));
                 return;
             }
-            std::string payload = "{\"oid\":";
-            jsonAppendEscaped(payload, oid);
-            payload += ",\"files\":";
-            payload += toJson(*result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY, payload);
+            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY,
+                            commitFilesPayload(oid, result.value().get(), nullptr));
         },
-        errorReply());
+        [this, oid](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILES_READY, commitFilesPayload(oid, nullptr, &error));
+        });
 }
 
 void Session::requestCommitFileDiff(std::string oid, std::string path, std::string oldPath) {
     postRead(
         ReadLane::Front,
         "Session::requestCommitFileDiff",
-        [this, oid = std::move(oid), path = std::move(path), oldPath = std::move(oldPath)]() {
-            const ObjectId commitOid = ObjectId::fromHex(oid);
-            const GitResult<DiffService::ParsedDiffPtr> result = diffs_->commitFileDiff(
-                commitOid, path, oldPath, DiffOptions{}, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            // Same as emitWorkingCopyDiff: two pathspecs can answer with two
-            // files (the commit also added a new file at the old name), and the
-            // reply describes only the one it names.
-            ParsedDiff onlyRequested = *result.value();
-            if (!oldPath.empty() && oldPath != path) {
-                std::erase_if(onlyRequested.files,
-                              [&path](const DiffFile& file) { return file.newPath != path; });
-            }
-            std::string payload = "{\"oid\":";
-            jsonAppendEscaped(payload, oid);
-            payload += ",\"path\":";
-            jsonAppendEscaped(payload, path);
-            payload += ",\"diff\":";
-            payload += toJson(onlyRequested);
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMMIT_FILE_DIFF_READY, payload);
+        [this, oid, path, oldPath = std::move(oldPath)]() {
+            emitCommitFileDiff(oid, path, oldPath, DiffOptions{}, GBM_EVENT_COMMIT_FILE_DIFF_READY);
         },
-        errorReply());
+        [this, oid, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_DIFF_READY,
+                            commitFileDiffPayload(oid, path, nullptr, &error));
+        });
+}
+
+void Session::requestCommitFileFullDiff(std::string oid, std::string path, std::string oldPath) {
+    // post, not postFront, as requestWorkingCopyFullDiff: the -U3 diff is what
+    // History draws first; this only swaps in the whole file once it lands
+    // ([CPP-interactive-reads-go-to-the-front]).
+    postRead(
+        ReadLane::Back,
+        "Session::requestCommitFileFullDiff",
+        [this, oid, path, oldPath = std::move(oldPath)]() {
+            emitCommitFileDiff(
+                oid, path, oldPath, DiffOptions::fullFile(), GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY);
+        },
+        [this, oid, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY,
+                            commitFileDiffPayload(oid, path, nullptr, &error));
+        });
+}
+
+void Session::emitCommitFileDiff(const std::string& oid,
+                                 const std::string& path,
+                                 const std::string& oldPath,
+                                 const DiffOptions& options,
+                                 int32_t eventType) {
+    const ObjectId commitOid = ObjectId::fromHex(oid);
+    const GitResult<DiffService::ParsedDiffPtr> result =
+        diffs_->commitFileDiff(commitOid, path, oldPath, options, readCancel_.token());
+    if (!result) {
+        callbacks_.emit(eventType, commitFileDiffPayload(oid, path, nullptr, &result.error()));
+        return;
+    }
+    // Same as emitWorkingCopyDiff: two pathspecs can answer with two files
+    // (the commit also added a new file at the old name), and the reply
+    // describes only the one it names.
+    ParsedDiff onlyRequested = *result.value();
+    if (!oldPath.empty() && oldPath != path) {
+        std::erase_if(onlyRequested.files,
+                      [&path](const DiffFile& file) { return file.newPath != path; });
+    }
+    callbacks_.emit(eventType, commitFileDiffPayload(oid, path, &onlyRequested, nullptr));
 }
 
 void Session::requestCompareRefs(std::string leftRef, std::string rightRef, bool threeDot) {
     postRead(
         ReadLane::Front,
         "Session::requestCompareRefs",
-        [this, leftRef = std::move(leftRef), rightRef = std::move(rightRef), threeDot]() {
+        [this, leftRef, rightRef, threeDot]() {
             CompareRequest request;
             request.leftRef = leftRef;
             request.rightRef = rightRef;
             request.threeDot = threeDot;
             const GitResult<CompareResult> result =
                 compareStore_->compare(std::move(request), readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            std::string payload = "{\"left\":";
-            jsonAppendEscaped(payload, leftRef);
-            payload += ",\"right\":";
-            jsonAppendEscaped(payload, rightRef);
-            payload += ",\"threeDot\":";
-            jsonAppendBool(payload, threeDot);
-            payload += ",\"mergeBase\":";
-            jsonAppendEscaped(payload, result->mergeBase.hex());
-            payload += ",\"commits\":";
-            payload += toJson(result->commits);
-            payload += ",\"files\":";
-            payload += toJson(result->files);
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_READY, payload);
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_READY,
+                result ? comparePayload(leftRef, rightRef, threeDot, &result.value(), nullptr)
+                       : comparePayload(leftRef, rightRef, threeDot, nullptr, &result.error()));
         },
-        errorReply());
+        [this, leftRef, rightRef, threeDot](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_READY,
+                            comparePayload(leftRef, rightRef, threeDot, nullptr, &error));
+        });
 }
 
 void Session::requestCompareFileDiff(std::string leftRef,
@@ -2006,90 +2291,175 @@ void Session::requestCompareFileDiff(std::string leftRef,
                                      bool threeDot,
                                      std::string path,
                                      std::string oldPath) {
+    CompareFileDiffRequest request;
+    request.leftRef = std::move(leftRef);
+    request.rightRef = std::move(rightRef);
+    request.threeDot = threeDot;
+    request.path = std::move(path);
+    request.oldPath = std::move(oldPath);
+
     postRead(
         ReadLane::Front,
         "Session::requestCompareFileDiff",
-        [this,
-         leftRef = std::move(leftRef),
-         rightRef = std::move(rightRef),
-         threeDot,
-         path = std::move(path),
-         oldPath = std::move(oldPath)]() {
-            CompareFileDiffRequest request;
-            request.leftRef = leftRef;
-            request.rightRef = rightRef;
-            request.threeDot = threeDot;
-            request.path = path;
-            request.oldPath = oldPath;
-            GitResult<ParsedDiff> result =
-                compareStore_->compareFileDiff(std::move(request), readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            // Same as emitWorkingCopyDiff: two pathspecs can answer with two
-            // files, and the reply describes only the one it names.
-            if (!oldPath.empty() && oldPath != path) {
-                std::erase_if(result->files,
-                              [&path](const DiffFile& file) { return file.newPath != path; });
-            }
-            std::string payload = "{\"left\":";
-            jsonAppendEscaped(payload, leftRef);
-            payload += ",\"right\":";
-            jsonAppendEscaped(payload, rightRef);
-            payload += ",\"threeDot\":";
-            jsonAppendBool(payload, threeDot);
-            payload += ",\"path\":";
-            jsonAppendEscaped(payload, path);
-            payload += ",\"diff\":";
-            payload += toJson(result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_FILE_DIFF_READY, payload);
+        [this, request]() mutable {
+            emitCompareFileDiff(std::move(request), GBM_EVENT_COMPARE_FILE_DIFF_READY);
         },
-        errorReply());
+        [this, request](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_FILE_DIFF_READY,
+                            compareFileDiffPayload(request, nullptr, &error));
+        });
+}
+
+void Session::requestCompareFileFullDiff(std::string leftRef,
+                                         std::string rightRef,
+                                         bool threeDot,
+                                         std::string path,
+                                         std::string oldPath) {
+    CompareFileDiffRequest request;
+    request.leftRef = std::move(leftRef);
+    request.rightRef = std::move(rightRef);
+    request.threeDot = threeDot;
+    request.path = std::move(path);
+    request.oldPath = std::move(oldPath);
+    request.fullFile = true;
+
+    // post, not postFront, as requestCommitFileFullDiff
+    // ([CPP-interactive-reads-go-to-the-front]).
+    postRead(
+        ReadLane::Back,
+        "Session::requestCompareFileFullDiff",
+        [this, request]() mutable {
+            emitCompareFileDiff(std::move(request), GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY);
+        },
+        [this, request](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY,
+                            compareFileDiffPayload(request, nullptr, &error));
+        });
+}
+
+void Session::emitCompareFileDiff(CompareFileDiffRequest request, int32_t eventType) {
+    GitResult<ParsedDiff> result = compareStore_->compareFileDiff(request, readCancel_.token());
+    if (!result) {
+        callbacks_.emit(eventType, compareFileDiffPayload(request, nullptr, &result.error()));
+        return;
+    }
+    // Same as emitWorkingCopyDiff: two pathspecs can answer with two files,
+    // and the reply describes only the one it names.
+    if (!request.oldPath.empty() && request.oldPath != request.path) {
+        std::erase_if(result->files,
+                      [&request](const DiffFile& file) { return file.newPath != request.path; });
+    }
+    callbacks_.emit(eventType, compareFileDiffPayload(request, &result.value(), nullptr));
 }
 
 void Session::requestCompareWithWorkingCopy(std::string ref) {
     postRead(
         ReadLane::Front,
         "Session::requestCompareWithWorkingCopy",
-        [this, ref = std::move(ref)]() {
+        [this, ref]() {
+            const auto fail = [this, &ref](const GitError& error) {
+                callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                                compareWithWorkingCopyPayload(ref, nullptr, nullptr, &error));
+            };
             const GitResult<ObjectId> resolved =
                 refStore_->resolveRevision(ref, readCancel_.token());
             if (!resolved) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(resolved.error()));
+                fail(resolved.error());
                 return;
             }
             const GitResult<DiffService::ParsedDiffPtr> result =
                 diffs_->commitVsWorkingTree(*resolved, DiffOptions{}, readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                fail(result.error());
                 return;
             }
-            std::string payload = "{\"ref\":";
-            jsonAppendEscaped(payload, ref);
-            payload += ",\"diff\":";
-            payload += toJson(*result.value());
-            payload += '}';
-            callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY, payload);
+            // `ref..HEAD`: what the checked-out branch has that ref lacks. An
+            // unborn HEAD has no commits, which is an answer, not a failure --
+            // decided by HEAD not resolving rather than by reading rev-list's
+            // error text.
+            std::vector<ObjectId> commits;
+            if (refStore_->resolveRevision("HEAD", readCancel_.token())) {
+                GitResult<std::vector<ObjectId>> range =
+                    compareStore_->commitsOnlyIn(ref, "HEAD", readCancel_.token());
+                if (!range) {
+                    fail(range.error());
+                    return;
+                }
+                commits = std::move(*range);
+            }
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                compareWithWorkingCopyPayload(ref, &commits, result.value().get(), nullptr));
         },
-        errorReply());
+        [this, ref](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY,
+                            compareWithWorkingCopyPayload(ref, nullptr, nullptr, &error));
+        });
+}
+
+void Session::requestCompareWithWorkingCopyFileFullDiff(std::string ref,
+                                                        std::string path,
+                                                        std::string oldPath) {
+    // post, not postFront, as requestCommitFileFullDiff
+    // ([CPP-interactive-reads-go-to-the-front]).
+    postRead(
+        ReadLane::Back,
+        "Session::requestCompareWithWorkingCopyFileFullDiff",
+        [this, ref, path, oldPath = std::move(oldPath)]() {
+            const auto fail = [this, &ref, &path](const GitError& error) {
+                callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                                compareWorkingCopyFileFullDiffPayload(ref, path, nullptr, &error));
+            };
+            const GitResult<ObjectId> resolved =
+                refStore_->resolveRevision(ref, readCancel_.token());
+            if (!resolved) {
+                fail(resolved.error());
+                return;
+            }
+            std::vector<std::string> paths;
+            if (!oldPath.empty() && oldPath != path) {
+                paths.push_back(oldPath);
+            }
+            paths.push_back(path);
+            const GitResult<DiffService::ParsedDiffPtr> result = diffs_->commitVsWorkingTree(
+                *resolved, DiffOptions::fullFile(), readCancel_.token(), paths);
+            if (!result) {
+                fail(result.error());
+                return;
+            }
+            // Same as emitWorkingCopyDiff: two pathspecs can answer with two
+            // files, and the reply describes only the one it names.
+            ParsedDiff onlyRequested = *result.value();
+            if (!oldPath.empty() && oldPath != path) {
+                std::erase_if(onlyRequested.files,
+                              [&path](const DiffFile& file) { return file.newPath != path; });
+            }
+            callbacks_.emit(
+                GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                compareWorkingCopyFileFullDiffPayload(ref, path, &onlyRequested, nullptr));
+        },
+        [this, ref, path](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY,
+                            compareWorkingCopyFileFullDiffPayload(ref, path, nullptr, &error));
+        });
 }
 
 void Session::requestFileHistory(std::string path, std::string startRevision) {
     postRead(
         ReadLane::Front,
         "Session::requestFileHistory",
-        [this, path = std::move(path), startRevision = std::move(startRevision)]() {
+        [this, path, startRevision]() {
             const GitResult<std::vector<FileHistoryEntry>> result =
                 fileHistoryStore_->fileHistory(path, startRevision, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            callbacks_.emit(GBM_EVENT_FILE_HISTORY_READY, toJson(result.value()));
+            callbacks_.emit(
+                GBM_EVENT_FILE_HISTORY_READY,
+                result ? fileHistoryPayload(path, startRevision, &result.value(), nullptr)
+                       : fileHistoryPayload(path, startRevision, nullptr, &result.error()));
         },
-        errorReply());
+        [this, path, startRevision](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_FILE_HISTORY_READY,
+                            fileHistoryPayload(path, startRevision, nullptr, &error));
+        });
 }
 
 void Session::requestLineHistory(std::string path,
@@ -2099,20 +2469,21 @@ void Session::requestLineHistory(std::string path,
     postRead(
         ReadLane::Front,
         "Session::requestLineHistory",
-        [this,
-         path = std::move(path),
-         startLine,
-         endLine,
-         startRevision = std::move(startRevision)]() {
+        [this, path, startLine, endLine, startRevision]() {
             const GitResult<std::vector<LineHistoryChunk>> result = fileHistoryStore_->lineHistory(
                 path, startLine, endLine, startRevision, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            callbacks_.emit(GBM_EVENT_LINE_HISTORY_READY, toJson(result.value()));
+            callbacks_.emit(
+                GBM_EVENT_LINE_HISTORY_READY,
+                result ? lineHistoryPayload(
+                             path, startLine, endLine, startRevision, &result.value(), nullptr)
+                       : lineHistoryPayload(
+                             path, startLine, endLine, startRevision, nullptr, &result.error()));
         },
-        errorReply());
+        [this, path, startLine, endLine, startRevision](const GitError& error) {
+            callbacks_.emit(
+                GBM_EVENT_LINE_HISTORY_READY,
+                lineHistoryPayload(path, startLine, endLine, startRevision, nullptr, &error));
+        });
 }
 
 void Session::requestReflog(std::string ref) {
@@ -2123,16 +2494,16 @@ void Session::requestReflog(std::string ref) {
     postRead(
         ReadLane::Back,
         "Session::requestReflog",
-        [this, ref = std::move(ref)]() {
+        [this, ref]() {
             const GitResult<std::vector<ReflogEntry>> result =
                 reflogStore_->list(ref, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            callbacks_.emit(GBM_EVENT_REFLOG_READY, toJson(result.value()));
+            callbacks_.emit(GBM_EVENT_REFLOG_READY,
+                            result ? reflogPayload(ref, &result.value(), nullptr)
+                                   : reflogPayload(ref, nullptr, &result.error()));
         },
-        errorReply());
+        [this, ref](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_REFLOG_READY, reflogPayload(ref, nullptr, &error));
+        });
 }
 
 void Session::refreshUndoJournalCache() {
@@ -2200,17 +2571,18 @@ void Session::requestRebasePlan(std::string upstream) {
     postRead(
         ReadLane::Back,
         "Session::requestRebasePlan",
-        [this, upstream = std::move(upstream)]() {
+        [this, upstream]() {
             RebasePlanner planner(*runner_, paths_);
             const GitResult<std::vector<RebaseTodoEntry>> result =
                 planner.plan(upstream, readCancel_.token());
-            if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
-                return;
-            }
-            callbacks_.emit(GBM_EVENT_REBASE_PLAN_READY, toJson(result.value()));
+            callbacks_.emit(GBM_EVENT_REBASE_PLAN_READY,
+                            result ? rebasePlanPayload(upstream, &result.value(), nullptr)
+                                   : rebasePlanPayload(upstream, nullptr, &result.error()));
         },
-        errorReply());
+        [this, upstream](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_REBASE_PLAN_READY,
+                            rebasePlanPayload(upstream, nullptr, &error));
+        });
 }
 
 void Session::startInteractiveRebase(RebaseInteractiveRequest request) {
@@ -2249,7 +2621,8 @@ void Session::refreshSubmodules() {
             const GitResult<std::vector<SubmoduleInfo>> result =
                 submoduleStore_->list(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_SUBMODULES_UPDATED,
+                                refreshFailurePayload(result.error()));
                 return;
             }
             {
@@ -2258,7 +2631,9 @@ void Session::refreshSubmodules() {
             }
             callbacks_.emitEmpty(GBM_EVENT_SUBMODULES_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_SUBMODULES_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 SubmoduleListPtr Session::currentSubmodules() const {
@@ -2312,7 +2687,8 @@ void Session::refreshBisectStatus() {
         [this]() {
             const GitResult<BisectStatus> result = bisectStore_->status(readCancel_.token());
             if (!result) {
-                callbacks_.emit(GBM_EVENT_ERROR_OCCURRED, toJson(result.error()));
+                callbacks_.emit(GBM_EVENT_BISECT_STATUS_UPDATED,
+                                refreshFailurePayload(result.error()));
                 return;
             }
             {
@@ -2321,7 +2697,9 @@ void Session::refreshBisectStatus() {
             }
             callbacks_.emitEmpty(GBM_EVENT_BISECT_STATUS_UPDATED);
         },
-        errorReply());
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_BISECT_STATUS_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 BisectStatusPtr Session::currentBisectStatus() const {
@@ -2390,7 +2768,9 @@ void Session::refreshLfs() {
 
             // Matches RepositorySession::refreshLfs(): an individual read
             // failing here is not fatal to the refresh as a whole -- whichever
-            // of patterns/files succeeded is still published.
+            // of patterns/files succeeded is still published. The reply still
+            // says one failed, with the first failure, so the panel does not
+            // read a failed listing as "no LFS" (read-failure-states-spec.html).
             const GitResult<std::vector<std::string>> patterns =
                 lfsStore_->trackedPatterns(readCancel_.token());
             const GitResult<std::vector<LfsFileInfo>> files =
@@ -2405,10 +2785,17 @@ void Session::refreshLfs() {
                     lfsFiles_ = std::make_shared<const std::vector<LfsFileInfo>>(files.value());
                 }
             }
-            callbacks_.emitEmpty(GBM_EVENT_LFS_UPDATED);
+            if (!patterns) {
+                callbacks_.emit(GBM_EVENT_LFS_UPDATED, refreshFailurePayload(patterns.error()));
+            } else if (!files) {
+                callbacks_.emit(GBM_EVENT_LFS_UPDATED, refreshFailurePayload(files.error()));
+            } else {
+                callbacks_.emitEmpty(GBM_EVENT_LFS_UPDATED);
+            }
         },
-        // A failed read is not an error here either: answer with whatever was last published.
-        [this](const GitError&) { callbacks_.emitEmpty(GBM_EVENT_LFS_UPDATED); });
+        [this](const GitError& error) {
+            callbacks_.emit(GBM_EVENT_LFS_UPDATED, refreshFailurePayload(error));
+        });
 }
 
 std::optional<LfsInstallation> Session::currentLfsInstallation() const {

@@ -60,6 +60,9 @@ abstract final class GbmEventType {
   static const int cloneFinished = 39;
   static const int branchDeletionProbeReady = 40;
   static const int workingCopyFullDiffReady = 41;
+  static const int commitFileFullDiffReady = 42;
+  static const int compareFileFullDiffReady = 43;
+  static const int compareWorkingCopyFileFullDiffReady = 44;
 }
 
 /// `void (*)(GbmSessionHandle, int32_t, const uint8_t*, int32_t, void*)`.
@@ -556,8 +559,8 @@ typedef UnstageLinesDart = void Function(
   int lineIndexCount,
 );
 
-typedef _StashRefreshNative = Void Function(Pointer<Void> session);
-typedef StashRefreshDart = void Function(Pointer<Void> session);
+typedef _StashRefreshNative = Int32 Function(Pointer<Void> session);
+typedef StashRefreshDart = int Function(Pointer<Void> session);
 
 typedef _StashesJsonNative = Int32 Function(Pointer<Void> session);
 typedef StashesJsonDart = int Function(Pointer<Void> session);
@@ -604,11 +607,11 @@ typedef StashBranchDart = void Function(
   Pointer<Utf8> branchName,
 );
 
-typedef _StashRequestDiffNative = Void Function(
+typedef _StashRequestDiffNative = Int32 Function(
   Pointer<Void> session,
   Int32 index,
 );
-typedef StashRequestDiffDart = void Function(Pointer<Void> session, int index);
+typedef StashRequestDiffDart = int Function(Pointer<Void> session, int index);
 
 typedef _TagCreateNative = Void Function(
   Pointer<Void> session,
@@ -649,12 +652,12 @@ typedef TagPushDart = void Function(
   Pointer<Utf8> name,
 );
 
-typedef _WorktreeRefreshNative = Void Function(Pointer<Void> session);
-typedef WorktreeRefreshDart = void Function(Pointer<Void> session);
-typedef _WorktreeRequestPendingCountsNative = Void Function(
+typedef _WorktreeRefreshNative = Int32 Function(Pointer<Void> session);
+typedef WorktreeRefreshDart = int Function(Pointer<Void> session);
+typedef _WorktreeRequestPendingCountsNative = Int32 Function(
   Pointer<Void> session,
 );
-typedef WorktreeRequestPendingCountsDart = void Function(Pointer<Void> session);
+typedef WorktreeRequestPendingCountsDart = int Function(Pointer<Void> session);
 
 typedef _WorktreesJsonNative = Int32 Function(Pointer<Void> session);
 typedef WorktreesJsonDart = int Function(Pointer<Void> session);
@@ -714,8 +717,8 @@ typedef WorktreeUnlockDart = void Function(
   Pointer<Utf8> path,
 );
 
-typedef _RemoteRefreshNative = Void Function(Pointer<Void> session);
-typedef RemoteRefreshDart = void Function(Pointer<Void> session);
+typedef _RemoteRefreshNative = Int32 Function(Pointer<Void> session);
+typedef RemoteRefreshDart = int Function(Pointer<Void> session);
 
 typedef _RemotesJsonNative = Int32 Function(Pointer<Void> session);
 typedef RemotesJsonDart = int Function(Pointer<Void> session);
@@ -785,14 +788,16 @@ typedef ProvideCredentialDart = void Function(
 typedef _CancelCredentialNative = Void Function(Pointer<Void> session);
 typedef CancelCredentialDart = void Function(Pointer<Void> session);
 
-typedef _RequestBlameNative = Void Function(
+typedef _RequestBlameNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   Pointer<Utf8> revision,
   Int32 startLine,
   Int32 endLine,
 );
-typedef RequestBlameDart = void Function(
+
+/// 1 = queued, 0 = nothing queued and no reply will come (gbm_capi.h).
+typedef RequestBlameDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   Pointer<Utf8> revision,
@@ -800,64 +805,80 @@ typedef RequestBlameDart = void Function(
   int endLine,
 );
 
-typedef _RequestCommitMetaNative = Void Function(
+typedef _RequestCommitMetaNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   Int32 oidCount,
 );
-typedef RequestCommitMetaDart = void Function(
+typedef RequestCommitMetaDart = int Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   int oidCount,
 );
 
-typedef _RequestCommitFileCountsNative = Void Function(
+typedef _RequestCommitFileCountsNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   Int32 oidCount,
 );
-typedef RequestCommitFileCountsDart = void Function(
+typedef RequestCommitFileCountsDart = int Function(
   Pointer<Void> session,
   Pointer<Pointer<Utf8>> oids,
   int oidCount,
 );
 
-typedef _RequestCommitFilesNative = Void Function(
+typedef _RequestCommitFilesNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
 );
-typedef RequestCommitFilesDart = void Function(
+typedef RequestCommitFilesDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
 );
 
-typedef _RequestCommitFileDiffNative = Void Function(
+typedef _RequestCommitFileDiffNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
   Pointer<Utf8> path,
   Pointer<Utf8> oldPath,
 );
-typedef RequestCommitFileDiffDart = void Function(
+typedef RequestCommitFileDiffDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> oid,
   Pointer<Utf8> path,
   Pointer<Utf8> oldPath,
 );
 
-typedef _RequestCompareRefsNative = Void Function(
+// gbm_request_compare_with_working_copy_file_full_diff's own pair: it
+// returns whether the read was queued, which the commit file reads do not
+// yet.
+typedef _RequestCompareWithWorkingCopyFileFullDiffNative = Int32 Function(
+  Pointer<Void> session,
+  Pointer<Utf8> ref,
+  Pointer<Utf8> path,
+  Pointer<Utf8> oldPath,
+);
+typedef RequestCompareWithWorkingCopyFileFullDiffDart = int Function(
+  Pointer<Void> session,
+  Pointer<Utf8> ref,
+  Pointer<Utf8> path,
+  Pointer<Utf8> oldPath,
+);
+
+typedef _RequestCompareRefsNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
   Int32 threeDot,
 );
-typedef RequestCompareRefsDart = void Function(
+typedef RequestCompareRefsDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
   int threeDot,
 );
 
-typedef _RequestCompareFileDiffNative = Void Function(
+typedef _RequestCompareFileDiffNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
@@ -865,7 +886,7 @@ typedef _RequestCompareFileDiffNative = Void Function(
   Pointer<Utf8> path,
   Pointer<Utf8> oldPath,
 );
-typedef RequestCompareFileDiffDart = void Function(
+typedef RequestCompareFileDiffDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> leftRef,
   Pointer<Utf8> rightRef,
@@ -883,11 +904,11 @@ typedef RequestRemotePrunePreviewDart = void Function(
   Pointer<Utf8> remoteName,
 );
 
-typedef _RequestCompareWithWorkingCopyNative = Void Function(
+typedef _RequestCompareWithWorkingCopyNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );
-typedef RequestCompareWithWorkingCopyDart = void Function(
+typedef RequestCompareWithWorkingCopyDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );
@@ -925,25 +946,25 @@ typedef RemoteRemoveDart = void Function(
   Pointer<Utf8> name,
 );
 
-typedef _RequestFileHistoryNative = Void Function(
+typedef _RequestFileHistoryNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   Pointer<Utf8> startRevision,
 );
-typedef RequestFileHistoryDart = void Function(
+typedef RequestFileHistoryDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   Pointer<Utf8> startRevision,
 );
 
-typedef _RequestLineHistoryNative = Void Function(
+typedef _RequestLineHistoryNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   Int32 startLine,
   Int32 endLine,
   Pointer<Utf8> startRevision,
 );
-typedef RequestLineHistoryDart = void Function(
+typedef RequestLineHistoryDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> path,
   int startLine,
@@ -951,11 +972,11 @@ typedef RequestLineHistoryDart = void Function(
   Pointer<Utf8> startRevision,
 );
 
-typedef _RequestReflogNative = Void Function(
+typedef _RequestReflogNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );
-typedef RequestReflogDart = void Function(
+typedef RequestReflogDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> ref,
 );
@@ -1003,11 +1024,11 @@ typedef CleanUntrackedDart = void Function(
   int includeIgnored,
 );
 
-typedef _RequestRebasePlanNative = Void Function(
+typedef _RequestRebasePlanNative = Int32 Function(
   Pointer<Void> session,
   Pointer<Utf8> upstream,
 );
-typedef RequestRebasePlanDart = void Function(
+typedef RequestRebasePlanDart = int Function(
   Pointer<Void> session,
   Pointer<Utf8> upstream,
 );
@@ -1068,8 +1089,8 @@ typedef RebaseSkipDart = void Function(Pointer<Void> session);
 typedef _RebaseAbortNative = Void Function(Pointer<Void> session);
 typedef RebaseAbortDart = void Function(Pointer<Void> session);
 
-typedef _SubmoduleRefreshNative = Void Function(Pointer<Void> session);
-typedef SubmoduleRefreshDart = void Function(Pointer<Void> session);
+typedef _SubmoduleRefreshNative = Int32 Function(Pointer<Void> session);
+typedef SubmoduleRefreshDart = int Function(Pointer<Void> session);
 
 typedef _SubmodulesJsonNative = Int32 Function(Pointer<Void> session);
 typedef SubmodulesJsonDart = int Function(Pointer<Void> session);
@@ -1143,8 +1164,8 @@ typedef SubmoduleDeinitDart = void Function(
   int force,
 );
 
-typedef _BisectRefreshNative = Void Function(Pointer<Void> session);
-typedef BisectRefreshDart = void Function(Pointer<Void> session);
+typedef _BisectRefreshNative = Int32 Function(Pointer<Void> session);
+typedef BisectRefreshDart = int Function(Pointer<Void> session);
 
 typedef _BisectStatusJsonNative = Int32 Function(Pointer<Void> session);
 typedef BisectStatusJsonDart = int Function(Pointer<Void> session);
@@ -1199,8 +1220,8 @@ typedef BisectResetDart = void Function(
   Pointer<Utf8> target,
 );
 
-typedef _LfsRefreshNative = Void Function(Pointer<Void> session);
-typedef LfsRefreshDart = void Function(Pointer<Void> session);
+typedef _LfsRefreshNative = Int32 Function(Pointer<Void> session);
+typedef LfsRefreshDart = int Function(Pointer<Void> session);
 
 typedef _LfsInstallationJsonNative = Int32 Function(Pointer<Void> session);
 typedef LfsInstallationJsonDart = int Function(Pointer<Void> session);
@@ -1785,6 +1806,11 @@ class GbmBindings {
             _RequestCommitFileDiffNative,
             RequestCommitFileDiffDart
           >('gbm_request_commit_file_diff'),
+      requestCommitFileFullDiff = library
+          .lookupFunction<
+            _RequestCommitFileDiffNative,
+            RequestCommitFileDiffDart
+          >('gbm_request_commit_file_full_diff'),
       requestCompareRefs = library
           .lookupFunction<_RequestCompareRefsNative, RequestCompareRefsDart>(
             'gbm_request_compare_refs',
@@ -1794,6 +1820,11 @@ class GbmBindings {
             _RequestCompareFileDiffNative,
             RequestCompareFileDiffDart
           >('gbm_request_compare_file_diff'),
+      requestCompareFileFullDiff = library
+          .lookupFunction<
+            _RequestCompareFileDiffNative,
+            RequestCompareFileDiffDart
+          >('gbm_request_compare_file_full_diff'),
       requestRemotePrunePreview = library
           .lookupFunction<
             _RequestRemotePrunePreviewNative,
@@ -1814,6 +1845,11 @@ class GbmBindings {
             _RequestCompareWithWorkingCopyNative,
             RequestCompareWithWorkingCopyDart
           >('gbm_request_compare_with_working_copy'),
+      requestCompareWithWorkingCopyFileFullDiff = library
+          .lookupFunction<
+            _RequestCompareWithWorkingCopyFileFullDiffNative,
+            RequestCompareWithWorkingCopyFileFullDiffDart
+          >('gbm_request_compare_with_working_copy_file_full_diff'),
       requestFileHistory = library
           .lookupFunction<_RequestFileHistoryNative, RequestFileHistoryDart>(
             'gbm_request_file_history',
@@ -2181,13 +2217,17 @@ class GbmBindings {
   final RequestCommitFileCountsDart requestCommitFileCounts;
   final RequestCommitFilesDart requestCommitFiles;
   final RequestCommitFileDiffDart requestCommitFileDiff;
+  final RequestCommitFileDiffDart requestCommitFileFullDiff;
   final RequestCompareRefsDart requestCompareRefs;
   final RequestCompareFileDiffDart requestCompareFileDiff;
+  final RequestCompareFileDiffDart requestCompareFileFullDiff;
   final RequestRemotePrunePreviewDart requestRemotePrunePreview;
   final RemotePruneDart remotePrune;
   final RemoteAddDart remoteAdd;
   final RemoteRemoveDart remoteRemove;
   final RequestCompareWithWorkingCopyDart requestCompareWithWorkingCopy;
+  final RequestCompareWithWorkingCopyFileFullDiffDart
+  requestCompareWithWorkingCopyFileFullDiff;
   final RequestFileHistoryDart requestFileHistory;
   final RequestLineHistoryDart requestLineHistory;
   final RequestReflogDart requestReflog;

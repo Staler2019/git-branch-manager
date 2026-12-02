@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
+
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_row.dart';
@@ -186,10 +188,14 @@ class PanelDetailField extends StatelessWidget {
     required this.label,
     required this.value,
     this.mono = false,
+    this.valueColor,
   });
 
   final String label;
   final String value;
+
+  /// [GbmColors.textPrimary] when null.
+  final Color? valueColor;
 
   /// Monospace for values whose characters line up or are compared by eye:
   /// paths, oids, URLs.
@@ -220,10 +226,15 @@ class PanelDetailField extends StatelessWidget {
           // before any flex could rescue it.
           Expanded(
             child: SelectableText(
+              // Its own scroll-memory slot, named by its label: a
+              // SelectableText scrolls, and an unkeyed one stores under the
+              // panel tab's slot with every other unkeyed Scrollable there
+              // (expectDistinctScrollStorage).
+              key: PageStorageKey<String>('panel-detail-field:$label'),
               value,
               style: TextStyle(
                 fontSize: GbmTypography.textSm,
-                color: colors.textPrimary,
+                color: valueColor ?? colors.textPrimary,
                 fontFamily: mono ? 'monospace' : null,
               ),
             ),
@@ -233,6 +244,41 @@ class PanelDetailField extends StatelessWidget {
     );
   }
 }
+
+/// The ruled sentence (§2c, 2026-12-01).
+const String kCommitMetaNotLoadedSentence =
+    'Not loaded — select the entry again to reload';
+
+/// The `Commit details` field the four P19 panels that show a commit (reflog,
+/// bisect, worktrees, blame) draw when its meta read failed or git no longer
+/// has it -- a field, not the panel's banner slot, which belongs to the
+/// panel's own read (read-failure-states-spec.html §2c). Also when there is
+/// no answer and nothing on the way, which an answer evicted by the cache cap
+/// leaves (§2c, 2026-12-01: 「照事實說，所以加錯誤顯示」); selecting the row
+/// asks again. Null while the meta is available or on the way: each panel
+/// says what it draws then. Failure and not-loaded text in the banner's
+/// --diff-del-text, not found in --text-tertiary.
+Widget? commitMetaProblemField(BuildContext context, CommitMetaLookup meta) =>
+    switch (meta) {
+      CommitMetaReadFailed(:final error) => PanelDetailField(
+        label: 'Commit details',
+        value: commitMetaFailureSentence(error),
+        valueColor: context.gbmColors.diffDelText,
+      ),
+      // Tertiary, as H4, E1 and E2 draw the same sentence: not a failure
+      // (ruling 「三級字色（建議）」, 2026-12-01).
+      CommitMetaNotInOdb() => PanelDetailField(
+        label: 'Commit details',
+        value: kCommitNotInOdbSentence,
+        valueColor: context.gbmColors.textTertiary,
+      ),
+      CommitMetaNotLoaded() => PanelDetailField(
+        label: 'Commit details',
+        value: kCommitMetaNotLoadedSentence,
+        valueColor: context.gbmColors.diffDelText,
+      ),
+      CommitMetaAvailable() || CommitMetaPending() => null,
+    };
 
 /// The scrolling container a P19 detail column's [PanelDetailField]s sit in.
 class PanelDetailColumn extends StatelessWidget {
@@ -250,6 +296,10 @@ class PanelDetailColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
     return SingleChildScrollView(
+      // Its own scroll-memory slot: unkeyed, it shared the panel tab's slot
+      // with the list and restored, clamped and overwrote the list's offset
+      // (expectDistinctScrollStorage).
+      key: const PageStorageKey<String>('panel-detail'),
       padding: const EdgeInsets.all(GbmSpacing.space4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

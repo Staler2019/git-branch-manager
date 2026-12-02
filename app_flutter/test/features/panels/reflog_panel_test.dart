@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
+import 'package:gbm_flutter/data/models/read_keys.dart';
 import 'package:gbm_flutter/data/models/reflog_entry.dart';
 import 'package:gbm_flutter/data/models/signature.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
@@ -60,7 +62,10 @@ Future<PumpedPanel> _pump(
   ReflogPanel(identity: panelTestIdentity),
   state: RepoSessionState(
     isOpen: true,
-    lastReflog: entries,
+    lastReflog: KeyedReadReply<ReflogKey, List<ReflogEntry>>.succeeded(
+      const ReflogKey(''),
+      entries,
+    ),
     commitMetaCache: meta,
   ),
   extraRoutes: <RouteBase>[
@@ -171,15 +176,17 @@ void main() {
 
     // A reflog entry can outlive its commit -- saying which of the two
     // causes it is beats a blank pane.
-    testWidgets('a missing commit meta says loading-or-gone', (tester) async {
+    // While its meta is on the way the detail says nothing about it: 「在讀」
+    // draws no field (§2c, 2026-12-01). Failure, not-found and not-loaded
+    // are panel_commit_meta_field_test.dart's.
+    testWidgets('a commit meta on the way draws no Commit details field', (
+      tester,
+    ) async {
       await _pump(tester);
       await tester.tap(find.text('commit: add tab row'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Loading, or no longer in the object database'),
-        findsOneWidget,
-      );
+      expect(find.text('Commit details'), findsNothing);
     });
 
     testWidgets('all three actions are disabled with no selection', (
@@ -271,6 +278,7 @@ void main() {
         listHeader: 'Reflog · 2',
         statusBar: RegExp(r'^2 entries$'),
       );
+      await expectDistinctScrollStorage(tester);
     });
 
     testWidgets('the filter narrows the list, the header and the status line', (

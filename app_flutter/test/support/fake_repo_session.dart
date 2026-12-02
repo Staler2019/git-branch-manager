@@ -17,7 +17,9 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:gbm_flutter/data/models/branch_deletion_probe.dart';
 import 'package:gbm_flutter/data/ffi/gbm_bindings.dart';
+import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/git_error.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/operation_choice.dart';
 import 'package:gbm_flutter/data/models/parsed_conflict_file.dart';
 import 'package:gbm_flutter/data/repositories/recents_repository.dart';
@@ -1039,7 +1041,10 @@ class FakeRepoSessionController extends RepoSessionController {
     commandLog.add(
       FakeCommand('requestCommitMeta', <String, Object?>{'oids': oids}),
     );
-    if (oids.isNotEmpty) _fakeCommitMetaRequests++;
+    if (oids.isEmpty) return;
+    _fakeCommitMetaRequests++;
+    // As the real one does, so a reader over the fake can tell 「在讀」.
+    noteCommitMetaAsked(oids);
   }
 
   /// Recorded, not no-opped: without this override the real method hits its
@@ -1120,6 +1125,20 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void requestCompareWithWorkingCopyFileFullDiff(
+    String ref,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand(
+        'requestCompareWithWorkingCopyFileFullDiff',
+        <String, Object?>{'ref': ref, 'path': path, 'oldPath': oldPath},
+      ),
+    );
+  }
+
+  @override
   void requestBlame(
     String path, {
     String revision = '',
@@ -1183,6 +1202,54 @@ class FakeRepoSessionController extends RepoSessionController {
   }
 
   @override
+  void requestCompareFileFullDiff(
+    String leftRef,
+    String rightRef,
+    String path, {
+    required String oldPath,
+    bool threeDot = true,
+  }) {
+    commandLog.add(
+      FakeCommand('requestCompareFileFullDiff', <String, Object?>{
+        'left': leftRef,
+        'right': rightRef,
+        'path': path,
+        'oldPath': oldPath,
+        'threeDot': threeDot,
+      }),
+    );
+  }
+
+  @override
+  void ensureCommitFiles(String oid) {
+    commandLog.add(
+      FakeCommand('ensureCommitFiles', <String, Object?>{'oid': oid}),
+    );
+    // What the real one leaves behind once it has sent: the oid pending, so
+    // the panel stops asking.
+    if (state.lastCommitFiles?.key != oid) {
+      state = state.copyWith(
+        lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.pending(oid),
+      );
+    }
+  }
+
+  @override
+  void ensureCommitFileDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand('ensureCommitFileDiff', <String, Object?>{
+        'oid': oid,
+        'path': path,
+        'oldPath': oldPath,
+      }),
+    );
+  }
+
+  @override
   void requestCommitFileDiff(
     String oid,
     String path, {
@@ -1190,6 +1257,21 @@ class FakeRepoSessionController extends RepoSessionController {
   }) {
     commandLog.add(
       FakeCommand('requestCommitFileDiff', <String, Object?>{
+        'oid': oid,
+        'path': path,
+        'oldPath': oldPath,
+      }),
+    );
+  }
+
+  @override
+  void requestCommitFileFullDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    commandLog.add(
+      FakeCommand('requestCommitFileFullDiff', <String, Object?>{
         'oid': oid,
         'path': path,
         'oldPath': oldPath,

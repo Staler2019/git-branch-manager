@@ -13,10 +13,11 @@ import '../ffi/json_codec.dart';
 import '../models/bisect_status.dart';
 import '../models/branch_deletion_probe.dart';
 import '../models/blame_result.dart';
+import '../models/keyed_read_reply.dart';
+import '../models/read_keys.dart';
 import '../models/changed_file.dart';
 import '../models/clean_entry.dart';
 import '../models/commit_meta.dart';
-import '../models/compare_commit_entry.dart';
 import '../models/file_history_entry.dart';
 import '../models/git_error.dart';
 import '../models/git_identity.dart';
@@ -105,6 +106,32 @@ String workingCopyDiffKey(String path, {required bool staged}) =>
 /// currently selected (its unstaged and staged side); four lets the user
 /// click back to the file they were just looking at without a re-fetch.
 const int kMaxCachedWorkingCopyDiffs = 4;
+
+/// Upper bound on each read-only full-file map History and Compare keep
+/// ([RepoSessionState.commitFileDiffs], whose entries are -U3 rather than
+/// whole files, [RepoSessionState.commitFileFullDiffs],
+/// [RepoSessionState.compareFileFullDiffs],
+/// [RepoSessionState.compareWorkingCopyFileFullDiffs]): a whole file per
+/// entry, so
+/// small. Keys are request-shaped (see [commitFileFullDiffKey]) and every
+/// distinct request is a distinct entry. Invalidated by nothing but this
+/// bound and by a newer reply for the same key replacing the entry -- a
+/// commit's content never changes. A miss only costs a re-read: the pane
+/// draws the -U3 diff until the full one lands.
+const int kMaxCachedFullDiffs = 4;
+
+/// [RepoSessionState.commitFileDiffs]' and
+/// [RepoSessionState.commitFileFullDiffs]' key: the commit and the path the
+/// request named (a NUL cannot occur in either). Compare's map reuses
+/// [CompareFileDiffResult.key].
+String commitFileFullDiffKey(String oid, String path) => '$oid\u0000$path';
+
+/// [RepoSessionState.compareWorkingCopyFileFullDiffs]' key: the ref and the
+/// path the request named. Unlike History's and ref↔ref Compare's, this
+/// entry's content moves with the work tree; Compare re-reads it on every
+/// refresh sweep (plan S3-dv r1), and the newer reply replaces it.
+String compareWorkingCopyFileFullDiffKey(String ref, String path) =>
+    '$ref\u0000$path';
 
 /// One fingerprint string per (path, side) key reachable from [status],
 /// built from exactly the fields a diff *reply*'s content depends on.
@@ -228,22 +255,6 @@ class FileAtRevisionExport {
   final GitError? error;
 }
 
-/// Reply to [RepoSessionController.requestStashDiff]: mirrors
-/// GBM_EVENT_STASH_DIFF_READY's payload shape.
-class StashDiffReply {
-  const StashDiffReply({required this.index, required this.diff});
-
-  factory StashDiffReply.fromJson(Map<String, dynamic> json) {
-    return StashDiffReply(
-      index: json['index'] as int,
-      diff: ParsedDiff.fromJson(json['diff'] as Map<String, dynamic>),
-    );
-  }
-
-  final int index;
-  final ParsedDiff diff;
-}
-
 /// A [RepoSessionController.requestPreparedMessage] reply: the commit
 /// message git prepared for the merge or squash in progress, comment lines
 /// already stripped by core (`PreparedMessageStore`).
@@ -340,8 +351,8 @@ class CompareResult {
       right: json['right'] as String,
       threeDot: json['threeDot'] as bool,
       mergeBase: json['mergeBase'] as String,
-      commits: CompareCommitEntry.listFromJson(
-        json['commits'] as List<dynamic>,
+      commits: (json['commits'] as List<dynamic>).cast<String>().toList(
+        growable: false,
       ),
       files: (json['files'] as List<dynamic>)
           .map((e) => DiffFile.fromJson(e as Map<String, dynamic>))
@@ -361,7 +372,12 @@ class CompareResult {
   /// Empty when the two refs share no common ancestor -- a valid result
   /// (unrelated histories) to display, not an error.
   final String mergeBase;
-  final List<CompareCommitEntry> commits;
+
+  /// `git rev-list left..right`, newest first -- only what [right] has that
+  /// [left] lacks, whatever [threeDot] says. Oids only: a row reads subject
+  /// and author from [RepoSessionState.commitMetaCache], the cache History
+  /// fills, so a refresh re-reads one source.
+  final List<String> commits;
   final List<DiffFile> files;
 }
 
@@ -454,11 +470,18 @@ class RemotePrunePreview {
 /// [CompareResult] because a working-tree diff has no second ref, no
 /// threeDot toggle and no merge base.
 class CompareWithWorkingCopyResult {
-  const CompareWithWorkingCopyResult({required this.ref, required this.diff});
+  const CompareWithWorkingCopyResult({
+    required this.ref,
+    required this.commits,
+    required this.diff,
+  });
 
   factory CompareWithWorkingCopyResult.fromJson(Map<String, dynamic> json) {
     return CompareWithWorkingCopyResult(
       ref: json['ref'] as String,
+      commits: (json['commits'] as List<dynamic>).cast<String>().toList(
+        growable: false,
+      ),
       diff: ParsedDiff.fromJson(json['diff'] as Map<String, dynamic>),
     );
   }
@@ -470,6 +493,9 @@ class CompareWithWorkingCopyResult {
   static String key(String ref) => ref;
 
   final String ref;
+
+  /// `git rev-list ref..HEAD`, newest first; empty when HEAD is unborn.
+  final List<String> commits;
   final ParsedDiff diff;
 }
 
@@ -532,33 +558,45 @@ class RepoSessionState {
     this.lastWorkingTreeContent,
     this.lastFileAtRevisionExport,
     this.stashes = const <StashEntry>[],
+    this.stashesError,
     this.lastStashDiff,
     this.worktrees = const <WorktreeInfo>[],
+    this.worktreesError,
     this.remotes = const <RemoteInfo>[],
+    this.remotesError,
     this.credentialPrompt,
     this.operationLog = const <GbmLogEntry>[],
     this.operationLogRevision = 0,
     this.lastBlame,
     this.commitMetaCache = const <String, CommitMeta>{},
+    this.commitMetaNotFound = const <String>{},
+    this.commitMetaErrors = const <String, GitError>{},
+    this.commitMetaInFlight = const <String>{},
     this.commitMetaReplySeq = 0,
     this.commitOutcomeSeq = 0,
     this.lastCommitSucceeded = false,
     this.refsEpoch = 0,
     this.refsCoverRequest = 0,
     this.commitFileCountCache = const <String, int>{},
-    this.lastFileHistory = const <FileHistoryEntry>[],
-    this.commitFiles = const <ChangedFile>[],
-    this.selectedCommitFileDiff,
-    this.lastLineHistory = const <LineHistoryChunk>[],
-    this.lastReflog = const <ReflogEntry>[],
+    this.lastFileHistory,
+    this.lastCommitFiles,
+    this.commitFileDiffs = const <String, ParsedDiff>{},
+    this.commitFileDiffErrors = const <String, GitError>{},
+    this.commitFileFullDiffs = const <String, ParsedDiff>{},
+    this.commitFileFullDiffErrors = const <String, GitError>{},
+    this.lastLineHistory,
+    this.lastReflog,
     this.undoJournal = const <UndoEntry>[],
     this.lastCleanPreview = const <CleanEntry>[],
-    this.lastRebasePlan = const <RebaseTodoEntry>[],
+    this.lastRebasePlan,
     this.submodules = const <SubmoduleInfo>[],
+    this.submodulesError,
     this.bisectStatus = BisectStatus.empty,
+    this.bisectError,
     this.lfsInstallation,
     this.lfsPatterns = const <String>[],
     this.lfsFiles = const <LfsFileInfo>[],
+    this.lfsError,
     this.localIdentity = LocalIdentity.empty,
     this.effectiveIdentity = EffectiveIdentity.empty,
     this.hasCommitGraph = false,
@@ -567,12 +605,19 @@ class RepoSessionState {
     this.deleteBranchChoices = const <OperationChoice>[],
     this.deleteBranchRecoveryProbe,
     this.compareResults = const <String, CompareResult>{},
+    this.compareErrors = const <String, GitError>{},
     this.compareFileDiffResults = const <String, CompareFileDiffResult>{},
+    this.compareFileFullDiffs = const <String, ParsedDiff>{},
+    this.compareFileDiffErrors = const <String, GitError>{},
+    this.compareFileFullDiffErrors = const <String, GitError>{},
+    this.compareWorkingCopyFileFullDiffs = const <String, ParsedDiff>{},
+    this.compareWorkingCopyFileFullDiffErrors = const <String, GitError>{},
     this.lastRemotePrunePreview,
     this.gonePendingByRemote = const <String, List<String>>{},
     this.goneRefsDeferredByClaim = const <String, List<String>>{},
     this.compareWithWorkingCopyResults =
         const <String, CompareWithWorkingCopyResult>{},
+    this.compareWithWorkingCopyErrors = const <String, GitError>{},
     this.originalOperationMessage,
     this.squashMessagePreview,
     this.preparedMessage,
@@ -606,9 +651,23 @@ class RepoSessionState {
   final WorkingTreeContentReply? lastWorkingTreeContent;
   final FileAtRevisionExport? lastFileAtRevisionExport;
   final List<StashEntry> stashes;
-  final StashDiffReply? lastStashDiff;
+
+  /// Why the last stash-list refresh failed, until one succeeds. [stashes]
+  /// keeps the list it had (read-failure-states-spec.html, R class).
+  final GitError? stashesError;
+  final KeyedReadReply<StashDiffKey, ParsedDiff>? lastStashDiff;
   final List<WorktreeInfo> worktrees;
+
+  /// Why the last worktree-list read failed -- a refresh's, or the
+  /// pending-count pass's own `git worktree list` -- until one succeeds.
+  /// [worktrees] keeps the list it had (read-failure-states-spec.html,
+  /// R class).
+  final GitError? worktreesError;
   final List<RemoteInfo> remotes;
+
+  /// Why the last remote-list refresh failed, until one succeeds. [remotes]
+  /// keeps the list it had (read-failure-states-spec.html, R class).
+  final GitError? remotesError;
 
   /// The prompt text of a credential request currently awaiting
   /// [RepoSessionController.provideCredential]/[RepoSessionController.cancelCredential],
@@ -626,7 +685,10 @@ class RepoSessionState {
   /// compares this, not the log's length: a replacement leaves the length
   /// alone, and so does an append once the log is at its cap.
   final int operationLogRevision;
-  final BlameResult? lastBlame;
+
+  /// The blame the panel last asked for, under its key: pending, its lines, or
+  /// its failure (read-failure-states-spec.html).
+  final KeyedReadReply<BlameKey, BlameResult>? lastBlame;
 
   /// Batch-fetched commit metadata (author/subject/body), keyed by oid and
   /// accumulated across every GBM_EVENT_COMMIT_META_READY reply rather than
@@ -635,6 +697,38 @@ class RepoSessionState {
   /// to this cache, not overwrite the rows fetched by an earlier one. See
   /// history_repository.dart's `commitMetaProvider`/`requestCommitMeta`.
   final Map<String, CommitMeta> commitMetaCache;
+
+  /// Oids a GBM_EVENT_COMMIT_META_READY reply named as not in the object
+  /// database, and oids it failed to read with the error it failed with --
+  /// the two answers [commitMetaCache] has no room for
+  /// (read-failure-states-spec.html §2c). A cache of answers like
+  /// [commitMetaCache]: keyed by oid; a later reply that finds the oid
+  /// removes it from both, and so does the F5/focus sweep
+  /// (`refreshRepoStatus()`), which then asks again; a missed removal leaves
+  /// a recovered commit saying it failed until the next sweep. Within one
+  /// reply, failures with the same code and message share one [GitError]
+  /// object, the one whose log line `Open log` opens. Both are capped at
+  /// [_kMaxCommitMetaCacheEntries], oldest first, like the cache.
+  final Set<String> commitMetaNotFound;
+
+  /// See [commitMetaNotFound].
+  final Map<String, GitError> commitMetaErrors;
+
+  /// Oids a meta request was sent for and no reply has named yet -- every
+  /// request, whoever sent it ([RepoSessionController.requestCommitMeta]
+  /// records it). What lets a reader tell 「在讀」 from 「沒在讀」: an
+  /// answer evicted from [commitMetaCache] leaves an oid with no answer and
+  /// nothing on the way (read-failure-states-spec.html §2c, 2026-12-01).
+  /// history_repository.dart's `requestCommitMeta` skips these oids, which
+  /// is what stops a row rebuilt by scrolling back from being asked twice
+  /// (S3a P3). Keyed by oid; emptied by [withCommitMetaOutcome] for every
+  /// oid a reply names, and by an export that queued nothing, which answers
+  /// through the same method. In state, not a controller field, so a reader
+  /// rebuilds when it changes. Never stranded while the session lives: a
+  /// queued read always replies, and the native side cancels reads only when
+  /// the session closes; a missed removal would hold an oid at 「在讀」 and
+  /// stop the viewport path from asking for it again.
+  final Set<String> commitMetaInFlight;
 
   /// One per GBM_EVENT_COMMIT_META_READY, an empty reply included -- the
   /// commit box's parent check (prepared-commit-message Slice D) reads "a
@@ -678,13 +772,45 @@ class RepoSessionState {
   /// see GBM_EVENT_COMMIT_FILE_COUNTS_READY. Caching a 0 for an unanswerable
   /// oid would show "0 files" for the rest of the session.
   final Map<String, int> commitFileCountCache;
-  final List<FileHistoryEntry> lastFileHistory;
-  final List<ChangedFile> commitFiles;
-  final ParsedDiff? selectedCommitFileDiff;
-  final List<LineHistoryChunk> lastLineHistory;
+
+  /// The file history the panel last asked for, under its key: pending, its
+  /// entries, or its failure (read-failure-states-spec.html).
+  final KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory;
+
+  /// The changed files History last asked for, under the commit's oid:
+  /// pending, its files, or its failure (read-failure-states-spec.html, H1).
+  final KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles;
+
+  /// One file's -U3 diff in a commit (GBM_EVENT_COMMIT_FILE_DIFF_READY),
+  /// under [commitFileFullDiffKey], bounded by [kMaxCachedFullDiffs]. History's
+  /// Commit detail and the File history panel each read their own key, so
+  /// neither draws the other's file; a surface whose key is missing reads it
+  /// again (ruling 「oid + path 快取，但因為有上限，所以沒有值需要重讀」).
+  final Map<String, ParsedDiff> commitFileDiffs;
+
+  /// [commitFileDiffs]' failures under the same key and bound: set by a
+  /// failure reply or an export that queued nothing, cleared by a request
+  /// for the key and by its success (read-failure-states-spec.html, H2).
+  final Map<String, GitError> commitFileDiffErrors;
+
+  /// History's full-file reads (GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY),
+  /// under [commitFileFullDiffKey], bounded by [kMaxCachedFullDiffs]. Apart
+  /// from [commitFileDiffs] so a full reply never replaces a -U3 diff.
+  final Map<String, ParsedDiff> commitFileFullDiffs;
+
+  /// [commitFileFullDiffs]' failures, as [compareFileFullDiffErrors] is to
+  /// [compareFileFullDiffs]: a failure also drops the key's full diff, so the
+  /// banner never stands over a stale whole file.
+  final Map<String, GitError> commitFileFullDiffErrors;
+
+  /// The line history the panel last asked for, under its key: pending, its
+  /// steps, or its failure (read-failure-states-spec.html).
+  final KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>? lastLineHistory;
 
   /// Newest-first -- see gbm_request_reflog()'s doc comment in gbm_capi.h.
-  final List<ReflogEntry> lastReflog;
+  /// The reflog the panel last asked for, under the ref as sent: pending, its
+  /// entries (newest first), or its failure (read-failure-states-spec.html).
+  final KeyedReadReply<ReflogKey, List<ReflogEntry>>? lastReflog;
 
   /// Oldest-first, refreshed after every operation that can be undone --
   /// see Session::refreshUndoJournalCache()'s doc comment in Session.cpp for
@@ -695,15 +821,32 @@ class RepoSessionState {
 
   /// Oldest-first -- the order gbm_rebase_interactive_start()'s `todo`
   /// array is applied in, see RebasePlanner::plan()'s doc comment.
-  final List<RebaseTodoEntry> lastRebasePlan;
+  /// The rebase plan the panel last asked for, under the upstream as sent:
+  /// pending, its todo, or its failure (read-failure-states-spec.html).
+  final KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>>? lastRebasePlan;
   final List<SubmoduleInfo> submodules;
+
+  /// Why the last submodule-list refresh failed, until one succeeds.
+  /// [submodules] keeps the list it had (read-failure-states-spec.html,
+  /// R class).
+  final GitError? submodulesError;
   final BisectStatus bisectStatus;
+
+  /// Why the last bisect-status refresh failed, until one succeeds.
+  /// [bisectStatus] keeps the status it had (read-failure-states-spec.html,
+  /// R class).
+  final GitError? bisectError;
 
   /// Null until [RepoSessionController.refreshLfs] has run once -- see
   /// gbm_lfs_installation_json()'s doc comment in gbm_capi.h.
   final LfsInstallation? lfsInstallation;
   final List<String> lfsPatterns;
   final List<LfsFileInfo> lfsFiles;
+
+  /// Why the last LFS refresh failed, until one succeeds. [lfsInstallation],
+  /// [lfsPatterns] and [lfsFiles] keep what they had, so a failed listing
+  /// does not read as "no LFS" (read-failure-states-spec.html, R class).
+  final GitError? lfsError;
   final LocalIdentity localIdentity;
   final EffectiveIdentity effectiveIdentity;
 
@@ -742,10 +885,48 @@ class RepoSessionState {
   /// on-screen result.
   final Map<String, CompareResult> compareResults;
 
+  /// The failed GBM_EVENT_COMPARE_READY replies, under the same
+  /// [CompareResult.key] as [compareResults]; a key is in at most one of the
+  /// two. A request clears its key, a success clears it, and a failure
+  /// removes the key from [compareResults] too, so a refresh that fails
+  /// does not leave the last result under the banner
+  /// (read-failure-states-spec.html, C1).
+  final Map<String, GitError> compareErrors;
+
   /// Every GBM_EVENT_COMPARE_FILE_DIFF_READY reply received this session,
   /// keyed by [CompareFileDiffResult.key]. Same accumulate-not-replace
   /// reasoning as [compareResults].
   final Map<String, CompareFileDiffResult> compareFileDiffResults;
+
+  /// Compare's full-file reads (GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY),
+  /// under [CompareFileDiffResult.key], bounded by [kMaxCachedFullDiffs].
+  /// Apart from [compareFileDiffResults] so a full reply never stands in for
+  /// the -U3 diff.
+  final Map<String, ParsedDiff> compareFileFullDiffs;
+
+  /// The failed GBM_EVENT_COMPARE_FILE_DIFF_READY replies, under
+  /// [CompareFileDiffResult.key]. A request and a success clear the key; the
+  /// page reads this before [compareFileDiffResults], so an older diff left
+  /// there is never drawn under the failure (read-failure-states-spec.html,
+  /// C2).
+  final Map<String, GitError> compareFileDiffErrors;
+
+  /// The failed GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY replies, bounded as
+  /// [compareFileFullDiffs]. A failure also drops that key's full diff: the
+  /// pane draws any full diff it is given, so a re-read that fails after an
+  /// earlier success would otherwise leave the old full file under the
+  /// banner instead of the -U3 excerpt (ruling 「C2 banner，片段照留」).
+  final Map<String, GitError> compareFileFullDiffErrors;
+
+  /// Compare-with-Working-Copy's per-file full reads
+  /// (GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY), under
+  /// [compareWorkingCopyFileFullDiffKey], bounded by [kMaxCachedFullDiffs].
+  final Map<String, ParsedDiff> compareWorkingCopyFileFullDiffs;
+
+  /// The failed GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY replies,
+  /// as [compareFileFullDiffErrors] is to [compareFileFullDiffs]: a failure
+  /// also drops that key's full diff.
+  final Map<String, GitError> compareWorkingCopyFileFullDiffErrors;
 
   /// The most recent GBM_EVENT_REMOTE_PRUNE_PREVIEW_READY reply -- a single
   /// "latest" field is enough here, unlike [compareResults]: only one Prune
@@ -803,6 +984,11 @@ class RepoSessionState {
   /// a different ref.
   final Map<String, CompareWithWorkingCopyResult> compareWithWorkingCopyResults;
 
+  /// The failed GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY replies, under
+  /// [CompareWithWorkingCopyResult.key]; kept as [compareErrors] keeps the
+  /// ref-vs-ref ones (read-failure-states-spec.html, C1).
+  final Map<String, GitError> compareWithWorkingCopyErrors;
+
   /// Git's own proposed commit message (MERGE_MSG / rebase-merge/message)
   /// for the commit currently stopped on in a conflicted cherry-pick or
   /// rebase -- the MSGS-table default the conflict resolve window's message
@@ -859,34 +1045,52 @@ class RepoSessionState {
     WorkingTreeContentReply? lastWorkingTreeContent,
     FileAtRevisionExport? lastFileAtRevisionExport,
     List<StashEntry>? stashes,
-    StashDiffReply? lastStashDiff,
+    GitError? stashesError,
+    bool clearStashesError = false,
+    KeyedReadReply<StashDiffKey, ParsedDiff>? lastStashDiff,
     List<WorktreeInfo>? worktrees,
+    GitError? worktreesError,
+    bool clearWorktreesError = false,
     List<RemoteInfo>? remotes,
+    GitError? remotesError,
+    bool clearRemotesError = false,
     String? credentialPrompt,
     bool clearCredentialPrompt = false,
     List<GbmLogEntry>? operationLog,
     int? operationLogRevision,
-    BlameResult? lastBlame,
+    KeyedReadReply<BlameKey, BlameResult>? lastBlame,
     Map<String, CommitMeta>? commitMetaCache,
+    Set<String>? commitMetaNotFound,
+    Map<String, GitError>? commitMetaErrors,
+    Set<String>? commitMetaInFlight,
     int? commitMetaReplySeq,
     int? commitOutcomeSeq,
     bool? lastCommitSucceeded,
     int? refsEpoch,
     int? refsCoverRequest,
     Map<String, int>? commitFileCountCache,
-    List<FileHistoryEntry>? lastFileHistory,
-    List<ChangedFile>? commitFiles,
-    ParsedDiff? selectedCommitFileDiff,
-    List<LineHistoryChunk>? lastLineHistory,
-    List<ReflogEntry>? lastReflog,
+    KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>? lastFileHistory,
+    KeyedReadReply<String, List<ChangedFile>>? lastCommitFiles,
+    Map<String, ParsedDiff>? commitFileDiffs,
+    Map<String, GitError>? commitFileDiffErrors,
+    Map<String, ParsedDiff>? commitFileFullDiffs,
+    Map<String, GitError>? commitFileFullDiffErrors,
+    KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>? lastLineHistory,
+    KeyedReadReply<ReflogKey, List<ReflogEntry>>? lastReflog,
     List<UndoEntry>? undoJournal,
     List<CleanEntry>? lastCleanPreview,
-    List<RebaseTodoEntry>? lastRebasePlan,
+    KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>>? lastRebasePlan,
     List<SubmoduleInfo>? submodules,
+    GitError? submodulesError,
+    bool clearSubmodulesError = false,
     BisectStatus? bisectStatus,
+    GitError? bisectError,
+    bool clearBisectError = false,
     LfsInstallation? lfsInstallation,
     List<String>? lfsPatterns,
     List<LfsFileInfo>? lfsFiles,
+    GitError? lfsError,
+    bool clearLfsError = false,
     LocalIdentity? localIdentity,
     EffectiveIdentity? effectiveIdentity,
     bool? hasCommitGraph,
@@ -896,11 +1100,18 @@ class RepoSessionState {
     BranchDeletionProbeReply? deleteBranchRecoveryProbe,
     bool clearDeleteBranchRecoveryProbe = false,
     Map<String, CompareResult>? compareResults,
+    Map<String, GitError>? compareErrors,
     Map<String, CompareFileDiffResult>? compareFileDiffResults,
+    Map<String, ParsedDiff>? compareFileFullDiffs,
+    Map<String, GitError>? compareFileDiffErrors,
+    Map<String, GitError>? compareFileFullDiffErrors,
+    Map<String, ParsedDiff>? compareWorkingCopyFileFullDiffs,
+    Map<String, GitError>? compareWorkingCopyFileFullDiffErrors,
     RemotePrunePreview? lastRemotePrunePreview,
     Map<String, List<String>>? gonePendingByRemote,
     Map<String, List<String>>? goneRefsDeferredByClaim,
     Map<String, CompareWithWorkingCopyResult>? compareWithWorkingCopyResults,
+    Map<String, GitError>? compareWithWorkingCopyErrors,
     String? originalOperationMessage,
     bool clearOriginalOperationMessage = false,
     SquashMessagePreview? squashMessagePreview,
@@ -924,9 +1135,18 @@ class RepoSessionState {
       lastFileAtRevisionExport:
           lastFileAtRevisionExport ?? this.lastFileAtRevisionExport,
       stashes: stashes ?? this.stashes,
+      stashesError: clearStashesError
+          ? null
+          : (stashesError ?? this.stashesError),
       lastStashDiff: lastStashDiff ?? this.lastStashDiff,
       worktrees: worktrees ?? this.worktrees,
+      worktreesError: clearWorktreesError
+          ? null
+          : (worktreesError ?? this.worktreesError),
       remotes: remotes ?? this.remotes,
+      remotesError: clearRemotesError
+          ? null
+          : (remotesError ?? this.remotesError),
       credentialPrompt: clearCredentialPrompt
           ? null
           : (credentialPrompt ?? this.credentialPrompt),
@@ -934,6 +1154,9 @@ class RepoSessionState {
       operationLogRevision: operationLogRevision ?? this.operationLogRevision,
       lastBlame: lastBlame ?? this.lastBlame,
       commitMetaCache: commitMetaCache ?? this.commitMetaCache,
+      commitMetaNotFound: commitMetaNotFound ?? this.commitMetaNotFound,
+      commitMetaErrors: commitMetaErrors ?? this.commitMetaErrors,
+      commitMetaInFlight: commitMetaInFlight ?? this.commitMetaInFlight,
       commitMetaReplySeq: commitMetaReplySeq ?? this.commitMetaReplySeq,
       commitOutcomeSeq: commitOutcomeSeq ?? this.commitOutcomeSeq,
       lastCommitSucceeded: lastCommitSucceeded ?? this.lastCommitSucceeded,
@@ -941,19 +1164,27 @@ class RepoSessionState {
       refsCoverRequest: refsCoverRequest ?? this.refsCoverRequest,
       commitFileCountCache: commitFileCountCache ?? this.commitFileCountCache,
       lastFileHistory: lastFileHistory ?? this.lastFileHistory,
-      commitFiles: commitFiles ?? this.commitFiles,
-      selectedCommitFileDiff:
-          selectedCommitFileDiff ?? this.selectedCommitFileDiff,
+      lastCommitFiles: lastCommitFiles ?? this.lastCommitFiles,
+      commitFileDiffs: commitFileDiffs ?? this.commitFileDiffs,
+      commitFileDiffErrors: commitFileDiffErrors ?? this.commitFileDiffErrors,
+      commitFileFullDiffs: commitFileFullDiffs ?? this.commitFileFullDiffs,
+      commitFileFullDiffErrors:
+          commitFileFullDiffErrors ?? this.commitFileFullDiffErrors,
       lastLineHistory: lastLineHistory ?? this.lastLineHistory,
       lastReflog: lastReflog ?? this.lastReflog,
       undoJournal: undoJournal ?? this.undoJournal,
       lastCleanPreview: lastCleanPreview ?? this.lastCleanPreview,
       lastRebasePlan: lastRebasePlan ?? this.lastRebasePlan,
       submodules: submodules ?? this.submodules,
+      submodulesError: clearSubmodulesError
+          ? null
+          : (submodulesError ?? this.submodulesError),
       bisectStatus: bisectStatus ?? this.bisectStatus,
+      bisectError: clearBisectError ? null : (bisectError ?? this.bisectError),
       lfsInstallation: lfsInstallation ?? this.lfsInstallation,
       lfsPatterns: lfsPatterns ?? this.lfsPatterns,
       lfsFiles: lfsFiles ?? this.lfsFiles,
+      lfsError: clearLfsError ? null : (lfsError ?? this.lfsError),
       localIdentity: localIdentity ?? this.localIdentity,
       effectiveIdentity: effectiveIdentity ?? this.effectiveIdentity,
       hasCommitGraph: hasCommitGraph ?? this.hasCommitGraph,
@@ -965,8 +1196,20 @@ class RepoSessionState {
           ? null
           : (deleteBranchRecoveryProbe ?? this.deleteBranchRecoveryProbe),
       compareResults: compareResults ?? this.compareResults,
+      compareErrors: compareErrors ?? this.compareErrors,
       compareFileDiffResults:
           compareFileDiffResults ?? this.compareFileDiffResults,
+      compareFileFullDiffs: compareFileFullDiffs ?? this.compareFileFullDiffs,
+      compareFileDiffErrors:
+          compareFileDiffErrors ?? this.compareFileDiffErrors,
+      compareFileFullDiffErrors:
+          compareFileFullDiffErrors ?? this.compareFileFullDiffErrors,
+      compareWorkingCopyFileFullDiffs:
+          compareWorkingCopyFileFullDiffs ??
+          this.compareWorkingCopyFileFullDiffs,
+      compareWorkingCopyFileFullDiffErrors:
+          compareWorkingCopyFileFullDiffErrors ??
+          this.compareWorkingCopyFileFullDiffErrors,
       lastRemotePrunePreview:
           lastRemotePrunePreview ?? this.lastRemotePrunePreview,
       gonePendingByRemote: gonePendingByRemote ?? this.gonePendingByRemote,
@@ -974,6 +1217,8 @@ class RepoSessionState {
           goneRefsDeferredByClaim ?? this.goneRefsDeferredByClaim,
       compareWithWorkingCopyResults:
           compareWithWorkingCopyResults ?? this.compareWithWorkingCopyResults,
+      compareWithWorkingCopyErrors:
+          compareWithWorkingCopyErrors ?? this.compareWithWorkingCopyErrors,
       originalOperationMessage: clearOriginalOperationMessage
           ? null
           : (originalOperationMessage ?? this.originalOperationMessage),
@@ -1088,6 +1333,64 @@ class RepoSessionState {
             merged.entries.skip(merged.length - _kMaxCommitMetaCacheEntries),
           );
     return copyWith(commitMetaCache: capped);
+  }
+
+  /// One meta reply's three answers, merged: [found] goes through
+  /// [withCommitMeta] and leaves [commitMetaNotFound]/[commitMetaErrors];
+  /// [notFound] and [failed] enter them, each oid in one place only. Both
+  /// are capped like the cache, oldest first. Every named oid leaves
+  /// [commitMetaInFlight].
+  ///
+  /// A meta in the cache is the only answer for its oid: a not-found or
+  /// failed answer for it -- in the same reply, when a request named it
+  /// twice and the second read broke, or in a later one, since reflog and
+  /// blame ask on every selection -- is dropped. Otherwise the next F5 would
+  /// ask again for a commit already on screen.
+  RepoSessionState withCommitMetaOutcome({
+    List<CommitMeta> found = const <CommitMeta>[],
+    Iterable<String> notFound = const <String>[],
+    Map<String, GitError> failed = const <String, GitError>{},
+  }) {
+    final RepoSessionState cached = found.isEmpty
+        ? this
+        : withCommitMeta(found);
+    final Set<String> answered = <String>{
+      for (final CommitMeta meta in found) meta.oid,
+      ...notFound,
+      ...failed.keys,
+    };
+    bool uncached(String oid) => !cached.commitMetaCache.containsKey(oid);
+    final Set<String> missing = <String>{
+      ...commitMetaNotFound.where((String oid) => !answered.contains(oid)),
+      ...notFound.where(uncached),
+    };
+    final Map<String, GitError> errors = <String, GitError>{
+      for (final MapEntry<String, GitError> e in commitMetaErrors.entries)
+        if (!answered.contains(e.key)) e.key: e.value,
+      for (final MapEntry<String, GitError> e in failed.entries)
+        if (uncached(e.key)) e.key: e.value,
+    };
+    return cached.copyWith(
+      commitMetaInFlight: Set<String>.unmodifiable(
+        commitMetaInFlight.where((String oid) => !answered.contains(oid)),
+      ),
+      commitMetaNotFound: Set<String>.unmodifiable(
+        missing.skip(
+          missing.length > _kMaxCommitMetaCacheEntries
+              ? missing.length - _kMaxCommitMetaCacheEntries
+              : 0,
+        ),
+      ),
+      commitMetaErrors: Map<String, GitError>.unmodifiable(
+        Map<String, GitError>.fromEntries(
+          errors.entries.skip(
+            errors.length > _kMaxCommitMetaCacheEntries
+                ? errors.length - _kMaxCommitMetaCacheEntries
+                : 0,
+          ),
+        ),
+      ),
+    );
   }
 
   /// Merges [counts] into [commitFileCountCache], then caps the result at
@@ -1533,18 +1836,47 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
           );
         }
       case GbmEventType.stashesUpdated:
-        _readStashes();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(stashesError: error);
+        } else {
+          _readStashes();
+          state = state.copyWith(clearStashesError: true);
+        }
       case GbmEventType.stashDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          state = state.copyWith(
-            lastStashDiff: StashDiffReply.fromJson(payload),
+          final StashDiffKey key = StashDiffKey.fromJson(payload);
+          final Object? diff = payload['diff'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<StashDiffKey, ParsedDiff>(
+            current: state.lastStashDiff,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<StashDiffKey, ParsedDiff>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<StashDiffKey, ParsedDiff>.succeeded(
+                    key,
+                    ParsedDiff.fromJson(diff! as Map<String, dynamic>),
+                  ),
+            write: (KeyedReadReply<StashDiffKey, ParsedDiff> r) =>
+                state = state.copyWith(lastStashDiff: r),
           );
         }
       case GbmEventType.worktreesUpdated:
-        _readWorktrees();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(worktreesError: error);
+        } else {
+          _readWorktrees();
+          state = state.copyWith(clearWorktreesError: true);
+        }
       case GbmEventType.remotesUpdated:
-        _readRemotes();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(remotesError: error);
+        } else {
+          _readRemotes();
+          state = state.copyWith(clearRemotesError: true);
+        }
       case GbmEventType.credentialRequested:
         final Object? payload = decodeEventPayload(event.payload);
         state = state.copyWith(
@@ -1564,7 +1896,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.blameReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          state = state.copyWith(lastBlame: BlameResult.fromJson(payload));
+          final BlameKey key = BlameKey.fromJson(payload);
+          final Object? result = payload['result'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<BlameKey, BlameResult>(
+            current: state.lastBlame,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<BlameKey, BlameResult>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<BlameKey, BlameResult>.succeeded(
+                    key,
+                    BlameResult.fromJson(result! as Map<String, dynamic>),
+                  ),
+            write: (KeyedReadReply<BlameKey, BlameResult> r) =>
+                state = state.copyWith(lastBlame: r),
+          );
         }
       case GbmEventType.commitMetaReady:
         // Counted even when empty, and even when the payload cannot be
@@ -1572,23 +1920,48 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         // a waiter compares this count with [commitMetaRequestSeq], and one
         // reply going uncounted would leave it waiting for good. See
         // [RepoSessionState.commitMetaReplySeq].
-        List<CommitMeta> metas = const <CommitMeta>[];
+        RepoSessionState? merged;
         try {
           final Object? payload = decodeEventPayload(event.payload);
-          if (payload is List<dynamic>) {
-            metas = CommitMeta.listFromJson(payload);
+          if (payload is Map<String, dynamic>) {
+            // Before reading [state]: logging a failure writes it.
+            final Map<String, GitError> failed = _commitMetaFailures(
+              payload['failed'] as List<dynamic>? ?? const <dynamic>[],
+            );
+            final List<CommitMeta> found = CommitMeta.listFromJson(
+              payload['commits'] as List<dynamic>? ?? const <dynamic>[],
+            );
+            final List<String> notFound = <String>[
+              for (final Object? oid
+                  in payload['notFound'] as List<dynamic>? ?? const <dynamic>[])
+                if (oid is String && oid.isNotEmpty) oid,
+            ];
+            merged = state.withCommitMetaOutcome(
+              found: found,
+              notFound: notFound,
+              failed: failed,
+            );
           }
         } finally {
-          final RepoSessionState merged = metas.isEmpty
-              ? state
-              : state.withCommitMeta(metas);
-          state = merged.copyWith(
+          state = (merged ?? state).copyWith(
             commitMetaReplySeq: state.commitMetaReplySeq + 1,
           );
         }
       case GbmEventType.commitFileCountsReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
+        if (payload is Map<String, dynamic>) {
+          // A failed batch: logged once, nothing drawn (「只寫 log，不加
+          // banner」), and its oids are not asked for again until the sweep.
+          final Object? error = payload['error'];
+          if (error is Map<String, dynamic>) {
+            _logReadFailure(GitError.fromJson(error));
+          }
+          _commitFileCountsFailed.addAll(<String>[
+            for (final Object? oid
+                in payload['oids'] as List<dynamic>? ?? const <dynamic>[])
+              if (oid is String && oid.isNotEmpty) oid,
+          ]);
+        } else if (payload is List<dynamic>) {
           final Map<String, int> counts = <String, int>{};
           for (final Object? entry in payload) {
             if (entry is! Map<String, dynamic>) continue;
@@ -1605,53 +1978,174 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
       case GbmEventType.commitFilesReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final List<dynamic>? files = payload['files'] as List<dynamic>?;
-          if (files != null) {
-            state = state.copyWith(
-              commitFiles: ChangedFile.listFromJson(files),
-            );
-          }
+          final String oid = payload['oid'] as String;
+          final Object? files = payload['files'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<String, List<ChangedFile>>(
+            current: state.lastCommitFiles,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<String, List<ChangedFile>>.failed(
+                    oid,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<String, List<ChangedFile>>.succeeded(
+                    oid,
+                    ChangedFile.listFromJson(files! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<String, List<ChangedFile>> r) =>
+                state = state.copyWith(lastCommitFiles: r),
+          );
         }
       case GbmEventType.commitFileDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final Map<String, dynamic>? diff =
-              payload['diff'] as Map<String, dynamic>?;
-          if (diff != null) {
+          final String key = commitFileFullDiffKey(
+            payload['oid'] as String,
+            payload['path'] as String,
+          );
+          _commitFileDiffsInFlight.remove(key);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
             state = state.copyWith(
-              selectedCommitFileDiff: ParsedDiff.fromJson(diff),
+              commitFileDiffs: <String, ParsedDiff>{...state.commitFileDiffs}
+                ..remove(key),
+              commitFileDiffErrors: _mergedBounded(
+                state.commitFileDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              commitFileDiffs: _mergedBounded(
+                state.commitFileDiffs,
+                key,
+                ParsedDiff.fromJson(payload['diff'] as Map<String, dynamic>),
+              ),
+              commitFileDiffErrors: <String, GitError>{
+                ...state.commitFileDiffErrors,
+              }..remove(key),
+            );
+          }
+        }
+      case GbmEventType.commitFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final String key = commitFileFullDiffKey(
+            payload['oid'] as String,
+            payload['path'] as String,
+          );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              commitFileFullDiffs: <String, ParsedDiff>{
+                ...state.commitFileFullDiffs,
+              }..remove(key),
+              commitFileFullDiffErrors: _mergedBounded(
+                state.commitFileFullDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              commitFileFullDiffs: _mergedBounded(
+                state.commitFileFullDiffs,
+                key,
+                ParsedDiff.fromJson(payload['diff'] as Map<String, dynamic>),
+              ),
+              commitFileFullDiffErrors: <String, GitError>{
+                ...state.commitFileFullDiffErrors,
+              }..remove(key),
             );
           }
         }
       case GbmEventType.compareReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareResult result = CompareResult.fromJson(payload);
-          state = state.copyWith(
-            compareResults: <String, CompareResult>{
-              ...state.compareResults,
-              CompareResult.key(result.left, result.right, result.threeDot):
-                  result,
-            },
+          final String key = CompareResult.key(
+            payload['left'] as String,
+            payload['right'] as String,
+            payload['threeDot'] as bool,
           );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareResults: <String, CompareResult>{...state.compareResults}
+                ..remove(key),
+              compareErrors: <String, GitError>{
+                ...state.compareErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareResults: <String, CompareResult>{
+                ...state.compareResults,
+                key: CompareResult.fromJson(payload),
+              },
+              compareErrors: <String, GitError>{...state.compareErrors}
+                ..remove(key),
+            );
+          }
+        }
+      case GbmEventType.compareFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final String key = _compareFileDiffKeyOf(payload);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareFileFullDiffs: <String, ParsedDiff>{
+                ...state.compareFileFullDiffs,
+              }..remove(key),
+              compareFileFullDiffErrors: _mergedBounded(
+                state.compareFileFullDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareFileFullDiffs: _mergedBounded(
+                state.compareFileFullDiffs,
+                key,
+                CompareFileDiffResult.fromJson(payload).diff,
+              ),
+              compareFileFullDiffErrors: <String, GitError>{
+                ...state.compareFileFullDiffErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.compareFileDiffReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareFileDiffResult result = CompareFileDiffResult.fromJson(
-            payload,
-          );
-          state = state.copyWith(
-            compareFileDiffResults: <String, CompareFileDiffResult>{
-              ...state.compareFileDiffResults,
-              CompareFileDiffResult.key(
-                result.left,
-                result.right,
-                result.threeDot,
-                result.path,
-              ): result,
-            },
-          );
+          final String key = _compareFileDiffKeyOf(payload);
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareFileDiffErrors: <String, GitError>{
+                ...state.compareFileDiffErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareFileDiffResults: <String, CompareFileDiffResult>{
+                ...state.compareFileDiffResults,
+                key: CompareFileDiffResult.fromJson(payload),
+              },
+              compareFileDiffErrors: <String, GitError>{
+                ...state.compareFileDiffErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.branchDeletionProbeReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -1685,18 +2179,70 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
             _autoPruneUnclaimedRefs(preview);
           }
         }
+      case GbmEventType.compareWorkingCopyFileFullDiffReady:
+        final Object? payload = decodeEventPayload(event.payload);
+        if (payload is Map<String, dynamic>) {
+          final String key = compareWorkingCopyFileFullDiffKey(
+            payload['ref'] as String,
+            payload['path'] as String,
+          );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareWorkingCopyFileFullDiffs: <String, ParsedDiff>{
+                ...state.compareWorkingCopyFileFullDiffs,
+              }..remove(key),
+              compareWorkingCopyFileFullDiffErrors: _mergedBounded(
+                state.compareWorkingCopyFileFullDiffErrors,
+                key,
+                error,
+              ),
+            );
+            _logReadFailure(error);
+          } else if (payload['diff'] case final Map<String, dynamic> diff) {
+            state = state.copyWith(
+              compareWorkingCopyFileFullDiffs: _mergedBounded(
+                state.compareWorkingCopyFileFullDiffs,
+                key,
+                ParsedDiff.fromJson(diff),
+              ),
+              compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+                ...state.compareWorkingCopyFileFullDiffErrors,
+              }..remove(key),
+            );
+          }
+        }
       case GbmEventType.compareWithWorkingCopyReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is Map<String, dynamic>) {
-          final CompareWithWorkingCopyResult result =
-              CompareWithWorkingCopyResult.fromJson(payload);
-          state = state.copyWith(
-            compareWithWorkingCopyResults:
-                <String, CompareWithWorkingCopyResult>{
-                  ...state.compareWithWorkingCopyResults,
-                  CompareWithWorkingCopyResult.key(result.ref): result,
-                },
+          final String key = CompareWithWorkingCopyResult.key(
+            payload['ref'] as String,
           );
+          if (payload['error'] case final Map<String, dynamic> json) {
+            final GitError error = GitError.fromJson(json);
+            state = state.copyWith(
+              compareWithWorkingCopyResults:
+                  <String, CompareWithWorkingCopyResult>{
+                    ...state.compareWithWorkingCopyResults,
+                  }..remove(key),
+              compareWithWorkingCopyErrors: <String, GitError>{
+                ...state.compareWithWorkingCopyErrors,
+                key: error,
+              },
+            );
+            _logReadFailure(error);
+          } else {
+            state = state.copyWith(
+              compareWithWorkingCopyResults:
+                  <String, CompareWithWorkingCopyResult>{
+                    ...state.compareWithWorkingCopyResults,
+                    key: CompareWithWorkingCopyResult.fromJson(payload),
+                  },
+              compareWithWorkingCopyErrors: <String, GitError>{
+                ...state.compareWithWorkingCopyErrors,
+              }..remove(key),
+            );
+          }
         }
       case GbmEventType.originalOperationMessageReady:
         final Object? payload = decodeEventPayload(event.payload);
@@ -1719,36 +2265,118 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         }
       case GbmEventType.fileHistoryReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
-          state = state.copyWith(
-            lastFileHistory: FileHistoryEntry.listFromJson(payload),
+        if (payload is Map<String, dynamic>) {
+          final FileHistoryKey key = FileHistoryKey.fromJson(payload);
+          final Object? entries = payload['entries'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<FileHistoryKey, List<FileHistoryEntry>>(
+            current: state.lastFileHistory,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<
+                    FileHistoryKey,
+                    List<FileHistoryEntry>
+                  >.succeeded(
+                    key,
+                    FileHistoryEntry.listFromJson(entries! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>> r) =>
+                state = state.copyWith(lastFileHistory: r),
           );
         }
       case GbmEventType.lineHistoryReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
-          state = state.copyWith(
-            lastLineHistory: LineHistoryChunk.listFromJson(payload),
+        if (payload is Map<String, dynamic>) {
+          final LineHistoryKey key = LineHistoryKey.fromJson(payload);
+          final Object? entries = payload['entries'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<LineHistoryKey, List<LineHistoryChunk>>(
+            current: state.lastLineHistory,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<
+                    LineHistoryKey,
+                    List<LineHistoryChunk>
+                  >.succeeded(
+                    key,
+                    LineHistoryChunk.listFromJson(entries! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>> r) =>
+                state = state.copyWith(lastLineHistory: r),
           );
         }
       case GbmEventType.reflogReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
-          state = state.copyWith(lastReflog: ReflogEntry.listFromJson(payload));
+        if (payload is Map<String, dynamic>) {
+          final ReflogKey key = ReflogKey.fromJson(payload);
+          final Object? entries = payload['entries'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<ReflogKey, List<ReflogEntry>>(
+            current: state.lastReflog,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<ReflogKey, List<ReflogEntry>>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<ReflogKey, List<ReflogEntry>>.succeeded(
+                    key,
+                    ReflogEntry.listFromJson(entries! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<ReflogKey, List<ReflogEntry>> r) =>
+                state = state.copyWith(lastReflog: r),
+          );
         }
       case GbmEventType.rebasePlanReady:
         final Object? payload = decodeEventPayload(event.payload);
-        if (payload is List<dynamic>) {
-          state = state.copyWith(
-            lastRebasePlan: RebaseTodoEntry.listFromJson(payload),
+        if (payload is Map<String, dynamic>) {
+          final RebasePlanKey key = RebasePlanKey.fromJson(payload);
+          final Object? entries = payload['entries'];
+          final Object? error = payload['error'];
+          _applyKeyedReply<RebasePlanKey, List<RebaseTodoEntry>>(
+            current: state.lastRebasePlan,
+            reply: error is Map<String, dynamic>
+                ? KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>>.failed(
+                    key,
+                    GitError.fromJson(error),
+                  )
+                : KeyedReadReply<
+                    RebasePlanKey,
+                    List<RebaseTodoEntry>
+                  >.succeeded(
+                    key,
+                    RebaseTodoEntry.listFromJson(entries! as List<dynamic>),
+                  ),
+            write: (KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>> r) =>
+                state = state.copyWith(lastRebasePlan: r),
           );
         }
       case GbmEventType.submodulesUpdated:
-        _readSubmodules();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(submodulesError: error);
+        } else {
+          _readSubmodules();
+          state = state.copyWith(clearSubmodulesError: true);
+        }
       case GbmEventType.bisectStatusUpdated:
-        _readBisectStatus();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(bisectError: error);
+        } else {
+          _readBisectStatus();
+          state = state.copyWith(clearBisectError: true);
+        }
       case GbmEventType.lfsUpdated:
-        _readLfsState();
+        if (_refreshFailure(event) case final GitError error) {
+          state = state.copyWith(lfsError: error);
+        } else {
+          _readLfsState();
+          state = state.copyWith(clearLfsError: true);
+        }
       case GbmEventType.cleanPreviewReady:
         final Object? payload = decodeEventPayload(event.payload);
         if (payload is List<dynamic>) {
@@ -2692,6 +3320,26 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     state = state.copyWith(
       refreshTimings: RefreshTimings(focusAt: DateTime.now()),
     );
+    _commitFileCountsFailed.clear();
+    // 「不自動重讀，F5／回到視窗時清掉再問（建議）」: clear what failed or
+    // was missing and ask for exactly that again, here -- most readers ask
+    // only on a user action, and would otherwise sit at pending for good.
+    // What is still in flight is asked for too (「F5 也重問在讀的（建議）」):
+    // a reply that cannot be decoded names no oid, so nothing else would
+    // ever take its oids out of flight. One still on its way is merely sent
+    // twice; the second reply merges like the first.
+    final List<String> retry = <String>{
+      ...state.commitMetaNotFound,
+      ...state.commitMetaErrors.keys,
+      ...state.commitMetaInFlight,
+    }.toList(growable: false);
+    if (retry.isNotEmpty) {
+      state = state.copyWith(
+        commitMetaNotFound: const <String>{},
+        commitMetaErrors: const <String, GitError>{},
+      );
+      requestCommitMeta(retry);
+    }
     // The two synchronous ones go first: they publish through copyWith
     // rather than waiting on an event, so the conflict badge corrects on
     // this very frame instead of after ten git subprocesses return.
@@ -3655,6 +4303,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// the key before re-inserting it moves it to the end of the
   /// insertion-ordered map, so the eviction drops the least recently
   /// answered entry.
+  /// [current] with [value] under [key], bounded to [kMaxCachedFullDiffs]
+  /// the way [_mergedDiffReply] is: re-inserting moves the key to the
+  /// newest end, and the oldest answered entry is dropped first.
+  static Map<String, T> _mergedBounded<T>(
+    Map<String, T> current,
+    String key,
+    T value,
+  ) {
+    final Map<String, T> merged = <String, T>{...current}
+      ..remove(key)
+      ..[key] = value;
+    while (merged.length > kMaxCachedFullDiffs) {
+      merged.remove(merged.keys.first);
+    }
+    return merged;
+  }
+
   static Map<String, WorkingCopyDiffReply> _mergedDiffReply(
     Map<String, WorkingCopyDiffReply> current,
     WorkingCopyDiffReply reply,
@@ -3822,7 +4487,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// Async: see gbm_stash_refresh()'s doc comment in gbm_capi.h.
   void refreshStashes() {
     if (_session == nullptr) return;
-    _bindings.stashRefresh(_session);
+    if (_bindings.stashRefresh(_session) == 0) {
+      state = state.copyWith(stashesError: _stagedNativeError());
+    }
   }
 
   /// `git stash push`. `paths` restricts the stash to those paths, like
@@ -3880,11 +4547,23 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     }
   }
 
-  /// `git stash show -p --include-untracked stash@{index}`. Async: fires
-  /// GBM_EVENT_STASH_DIFF_READY.
+  /// `git stash show -p --include-untracked stash@{index}`. Async:
+  /// GBM_EVENT_STASH_DIFF_READY answers into [RepoSessionState.lastStashDiff]
+  /// under this index, on success and on failure.
   void requestStashDiff(int index) {
     if (_session == nullptr) return;
-    _bindings.stashRequestDiff(_session, index);
+    final StashDiffKey key = StashDiffKey(index);
+    state = state.copyWith(
+      lastStashDiff: KeyedReadReply<StashDiffKey, ParsedDiff>.pending(key),
+    );
+    if (_bindings.stashRequestDiff(_session, index) == 0) {
+      state = state.copyWith(
+        lastStashDiff: KeyedReadReply<StashDiffKey, ParsedDiff>.failed(
+          key,
+          _stagedNativeError(),
+        ),
+      );
+    }
   }
 
   /// `git tag`. `target` empty means HEAD; `message` non-empty makes it
@@ -3950,7 +4629,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// Async: see gbm_worktree_refresh()'s doc comment in gbm_capi.h.
   void refreshWorktrees() {
     if (_session == nullptr) return;
-    _bindings.worktreeRefresh(_session);
+    if (_bindings.worktreeRefresh(_session) == 0) {
+      state = state.copyWith(worktreesError: _stagedNativeError());
+    }
   }
 
   /// Measures 待提交數 for every worktree -- one `git status` per worktree,
@@ -3967,7 +4648,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// untouched and stays in the sweep; it is the counts that are opt-in.
   void requestWorktreePendingCounts() {
     if (_session == nullptr) return;
-    _bindings.worktreeRequestPendingCounts(_session);
+    if (_bindings.worktreeRequestPendingCounts(_session) == 0) {
+      state = state.copyWith(worktreesError: _stagedNativeError());
+    }
   }
 
   /// `git worktree add`. See gbm_worktree_add()'s doc comment: on success
@@ -4051,7 +4734,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// Async: see gbm_remote_refresh()'s doc comment in gbm_capi.h.
   void refreshRemotes() {
     if (_session == nullptr) return;
-    _bindings.remoteRefresh(_session);
+    if (_bindings.remoteRefresh(_session) == 0) {
+      state = state.copyWith(remotesError: _stagedNativeError());
+    }
   }
 
   /// `git fetch`. `remoteName` empty fetches every remote. Routes
@@ -4185,11 +4870,97 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     state = state.copyWith(clearCredentialPrompt: true);
   }
 
+  /// Installs [reply] through [write] when it answers [current]'s request,
+  /// and drops it otherwise: the surface has asked for something else since.
+  /// A failure is logged as the session-wide `ERROR_OCCURRED` handler logs
+  /// one, without writing [RepoSessionState.lastError] -- these reads show
+  /// their failure on their own surface (read-failure-states-spec.html).
+  void _applyKeyedReply<K extends Object, V extends Object>({
+    required KeyedReadReply<K, V>? current,
+    required KeyedReadReply<K, V> reply,
+    required void Function(KeyedReadReply<K, V>) write,
+  }) {
+    if (current == null || current.key != reply.key) return;
+    write(reply);
+    if (reply.error case final GitError error) _logReadFailure(error);
+  }
+
+  /// The [CompareFileDiffResult.key] a COMPARE_FILE_DIFF_READY or
+  /// COMPARE_FILE_FULL_DIFF_READY payload answers, read from the request
+  /// fields both shapes echo.
+  static String _compareFileDiffKeyOf(Map<String, dynamic> payload) =>
+      CompareFileDiffResult.key(
+        payload['left'] as String,
+        payload['right'] as String,
+        payload['threeDot'] as bool,
+        payload['path'] as String,
+      );
+
+  /// A read's failure reply, logged as the session-wide `ERROR_OCCURRED`
+  /// handler logs one, without [RepoSessionState.lastError].
+  void _logReadFailure(GitError error) {
+    final GbmLogEntry entry = AppLogEvents.errorOccurred(
+      codeName: error.codeName,
+      message: error.message,
+      atEpochMs: _nowEpochMs(),
+    );
+    _readFailureLogLines[error] = entry;
+    state = state.withOperationRecord(
+      entry,
+      maxEntries: maxOperationLogEntries,
+    );
+  }
+
+  /// The log line a read failure wrote, keyed by the very [GitError] object
+  /// the failure stored in state -- which is the one its banner draws, so
+  /// `Open log` can open the drawer at that line rather than the newest error
+  /// (read-failure-states-spec.html §2d). Null for an error never logged:
+  /// an export that returned 0 stages its error, and the native error channel
+  /// logs that one instead. An [Expando] so a failure state dropped from
+  /// [state] takes its entry with it.
+  final Expando<GbmLogEntry> _readFailureLogLines = Expando<GbmLogEntry>();
+
+  /// See [_readFailureLogLines]. The caller still has to check the entry is
+  /// in [RepoSessionState.operationLog]: the cap may have trimmed it.
+  GbmLogEntry? logEntryFor(GitError error) => _readFailureLogLines[error];
+
+  /// The error a refreshed list's `*_UPDATED` event carries when the refresh
+  /// failed, logged as the session-wide `ERROR_OCCURRED` handler logs one
+  /// (without [RepoSessionState.lastError]); null for the empty payload that
+  /// means "re-read" (read-failure-states-spec.html, R class).
+  GitError? _refreshFailure(GbmEvent event) {
+    final Object? payload = decodeEventPayload(event.payload);
+    if (payload is! Map<String, dynamic>) return null;
+    final Object? json = payload['error'];
+    if (json is! Map<String, dynamic>) return null;
+    final GitError error = GitError.fromJson(json);
+    _logReadFailure(error);
+    return error;
+  }
+
+  /// What a read export that returned 0 staged: nothing was queued, so no
+  /// reply will come. The native error channel has already logged it, so
+  /// the caller adds no log line ([branchCheckout]'s convention).
+  GitError _stagedNativeError() {
+    final String staged = readLastResultJson(_bindings);
+    final Object? json = staged.isEmpty ? null : jsonDecode(staged);
+    return json is Map<String, dynamic>
+        ? GitError.fromJson(json)
+        : const GitError(
+            code: 1,
+            codeName: 'Unknown',
+            message: 'The read could not be started',
+            detail: '',
+            argv: <String>[],
+            exitCode: -1,
+          );
+  }
+
   /// `git blame`. `revision` empty blames from the working copy; `startLine`/
-  /// `endLine` both 0 blames the whole file. Async: fires
-  /// GBM_EVENT_BLAME_READY into [RepoSessionState.lastBlame]. A newer call
-  /// supersedes an older still-queued one (see gbm_request_blame()'s doc
-  /// comment in gbm_capi.h).
+  /// `endLine` both 0 blames the whole file. Async: GBM_EVENT_BLAME_READY
+  /// answers into [RepoSessionState.lastBlame] under this request's key, on
+  /// success and on failure. A newer call supersedes an older still-queued
+  /// one (see gbm_request_blame()'s doc comment in gbm_capi.h).
   void requestBlame(
     String path, {
     String revision = '',
@@ -4197,16 +4968,33 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     int endLine = 0,
   }) {
     if (_session == nullptr) return;
+    final BlameKey key = BlameKey(
+      path: path,
+      revision: revision,
+      startLine: startLine,
+      endLine: endLine,
+    );
+    state = state.copyWith(
+      lastBlame: KeyedReadReply<BlameKey, BlameResult>.pending(key),
+    );
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> revisionPtr = revision.toNativeUtf8();
     try {
-      _bindings.requestBlame(
+      final int queued = _bindings.requestBlame(
         _session,
         pathPtr,
         revisionPtr,
         startLine,
         endLine,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          lastBlame: KeyedReadReply<BlameKey, BlameResult>.failed(
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(pathPtr);
       malloc.free(revisionPtr);
@@ -4214,6 +5002,45 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }
 
   int _commitMetaRequestSeq = 0;
+
+  /// See [RepoSessionState.commitMetaInFlight].
+  Set<String> get commitMetaInFlight => state.commitMetaInFlight;
+
+  /// Records [oids] as asked for; see [RepoSessionState.commitMetaInFlight].
+  /// [requestCommitMeta] calls it, and so does the test fake's override.
+  void noteCommitMetaAsked(Iterable<String> oids) {
+    if (oids.every(state.commitMetaInFlight.contains)) return;
+    state = state.copyWith(
+      commitMetaInFlight: Set<String>.unmodifiable(<String>{
+        ...state.commitMetaInFlight,
+        ...oids,
+      }),
+    );
+  }
+
+  /// A meta reply's `failed` list, oid to error. Failures with the same code
+  /// and message share one [GitError] object and one log line: a broken
+  /// cat-file fails a whole viewport at once, and sixty identical lines would
+  /// bury the one that matters (read-failure-states-spec.html §2c).
+  Map<String, GitError> _commitMetaFailures(List<dynamic> entries) {
+    final Map<(String, String), GitError> shared =
+        <(String, String), GitError>{};
+    final Map<String, GitError> failed = <String, GitError>{};
+    for (final Object? entry in entries) {
+      if (entry is! Map<String, dynamic>) continue;
+      final Object? oid = entry['oid'];
+      final Object? error = entry['error'];
+      if (oid is! String || oid.isEmpty || error is! Map<String, dynamic>) {
+        continue;
+      }
+      final GitError parsed = GitError.fromJson(error);
+      failed[oid] = shared.putIfAbsent((parsed.codeName, parsed.message), () {
+        _logReadFailure(parsed);
+        return parsed;
+      });
+    }
+    return failed;
+  }
 
   /// How many [requestCommitMeta] calls reached core. Each gets exactly one
   /// GBM_EVENT_COMMIT_META_READY (Session::requestCommitMeta always emits,
@@ -4236,10 +5063,22 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   void requestCommitMeta(List<String> oids) {
     if (_session == nullptr || oids.isEmpty) return;
     _commitMetaRequestSeq++;
-    _withNativeStringArray(
+    noteCommitMetaAsked(oids);
+    final int queued = _withNativeStringArray(
       oids,
       (array, count) => _bindings.requestCommitMeta(_session, array, count),
     );
+    if (queued != 0) return;
+    // Nothing was queued and no reply will come: answer here, as a reply
+    // would -- every oid failed, under the staged error the native channel
+    // has already logged -- and count it, or a waiter comparing
+    // commitMetaReplySeq with commitMetaRequestSeq waits for good.
+    final GitError error = _stagedNativeError();
+    state = state
+        .withCommitMetaOutcome(
+          failed: <String, GitError>{for (final String oid in oids) oid: error},
+        )
+        .copyWith(commitMetaReplySeq: state.commitMetaReplySeq + 1);
   }
 
   /// Batch changed-file counts for `oids` -- the History Changed files
@@ -4250,27 +5089,68 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// against already-cached oids first.
   void requestCommitFileCounts(List<String> oids) {
     if (_session == nullptr || oids.isEmpty) return;
-    _withNativeStringArray(
+    final int queued = _withNativeStringArray(
       oids,
       (array, count) =>
           _bindings.requestCommitFileCounts(_session, array, count),
     );
+    // Nothing queued, no reply coming: remembered as failed like a failed
+    // reply, unlogged since the native channel logged it -- or History's next
+    // scroll tick would call the export, and log, again.
+    if (queued == 0) _commitFileCountsFailed.addAll(oids);
   }
 
+  /// Oids a file-count read failed for, by reply or by an export that queued
+  /// nothing. history_repository.dart's `requestCommitFileCounts` skips them:
+  /// one `git log --no-walk` answers a whole viewport, so one bad oid fails
+  /// all of it, and History re-asks on every scroll tick and rebuild -- one
+  /// failing viewport would otherwise write a log line per tick. Keyed by oid;
+  /// cleared by the F5/focus sweep ([refreshRepoStatus]), after which History's
+  /// next rebuild asks again; a missed clear leaves those rows' column blank
+  /// until the next sweep. A field, not [RepoSessionState]: nothing draws it.
+  final Set<String> _commitFileCountsFailed = <String>{};
+
+  /// See [_commitFileCountsFailed].
+  Set<String> get commitFileCountsFailed =>
+      Set<String>.unmodifiable(_commitFileCountsFailed);
+
   /// Async: fires GBM_EVENT_COMMIT_FILES_READY into
-  /// [RepoSessionState.commitFiles].
+  /// [RepoSessionState.lastCommitFiles], which goes pending under [oid] at
+  /// once so the previous commit's files are gone the moment the selection
+  /// moves.
   void requestCommitFiles(String oid) {
     if (_session == nullptr) return;
+    state = state.copyWith(
+      lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.pending(oid),
+    );
     final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
     try {
-      _bindings.requestCommitFiles(_session, oidPtr);
+      if (_bindings.requestCommitFiles(_session, oidPtr) == 0) {
+        state = state.copyWith(
+          lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.failed(
+            oid,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(oidPtr);
     }
   }
 
+  /// [requestCommitFiles] unless [RepoSessionState.lastCommitFiles] is
+  /// already for [oid] -- pending, answered or failed. For a surface that
+  /// finds a commit selected without a read behind it (Blame's and Line
+  /// history's "Go to commit", a History re-mount); a failed oid is retried
+  /// only by selecting it again, never by a rebuild.
+  void ensureCommitFiles(String oid) {
+    if (state.lastCommitFiles?.key == oid) return;
+    requestCommitFiles(oid);
+  }
+
   /// Async: fires GBM_EVENT_COMMIT_FILE_DIFF_READY into
-  /// [RepoSessionState.selectedCommitFileDiff].
+  /// [RepoSessionState.commitFileDiffs], or its failure into
+  /// [RepoSessionState.commitFileDiffErrors], under [commitFileFullDiffKey].
   ///
   /// [oldPath] is the file's name before the commit when the commit renamed
   /// it (`''` otherwise): without it git sees only the new name and diffs the
@@ -4281,11 +5161,98 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     required String oldPath,
   }) {
     if (_session == nullptr) return;
+    final String key = commitFileFullDiffKey(oid, path);
+    state = state.copyWith(
+      commitFileDiffErrors: <String, GitError>{...state.commitFileDiffErrors}
+        ..remove(key),
+    );
     final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCommitFileDiff(_session, oidPtr, pathPtr, oldPathPtr);
+      final int queued = _bindings.requestCommitFileDiff(
+        _session,
+        oidPtr,
+        pathPtr,
+        oldPathPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          commitFileDiffErrors: _mergedBounded(
+            state.commitFileDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      } else {
+        _commitFileDiffsInFlight.add(key);
+      }
+    } finally {
+      malloc.free(oidPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
+    }
+  }
+
+  /// [requestCommitFileDiff] unless the key is cached, failed or already
+  /// asked for: for a surface that finds its file selected with nothing
+  /// behind it -- evicted by [kMaxCachedFullDiffs], or never read for this
+  /// surface. A failed key is read again only by asking for it, never by a
+  /// rebuild.
+  void ensureCommitFileDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    final String key = commitFileFullDiffKey(oid, path);
+    if (state.commitFileDiffs.containsKey(key) ||
+        state.commitFileDiffErrors.containsKey(key) ||
+        _commitFileDiffsInFlight.contains(key)) {
+      return;
+    }
+    requestCommitFileDiff(oid, path, oldPath: oldPath);
+  }
+
+  /// The [requestCommitFileDiff] keys sent and not yet answered, so
+  /// [ensureCommitFileDiff] does not send a second read for one.
+  final Set<String> _commitFileDiffsInFlight = <String>{};
+
+  /// [requestCommitFileDiff] with unlimited context, for History's full-file
+  /// view. Async: fires GBM_EVENT_COMMIT_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.commitFileFullDiffs], or its failure into
+  /// [RepoSessionState.commitFileFullDiffErrors], under
+  /// [commitFileFullDiffKey].
+  void requestCommitFileFullDiff(
+    String oid,
+    String path, {
+    required String oldPath,
+  }) {
+    if (_session == nullptr) return;
+    final String key = commitFileFullDiffKey(oid, path);
+    state = state.copyWith(
+      commitFileFullDiffErrors: <String, GitError>{
+        ...state.commitFileFullDiffErrors,
+      }..remove(key),
+    );
+    final Pointer<Utf8> oidPtr = oid.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      final int queued = _bindings.requestCommitFileFullDiff(
+        _session,
+        oidPtr,
+        pathPtr,
+        oldPathPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          commitFileFullDiffErrors: _mergedBounded(
+            state.commitFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(oidPtr);
       malloc.free(pathPtr);
@@ -4298,22 +5265,36 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// (symmetric difference off the merge base, GitHub's PR-diff semantics).
   /// False: `left..right` (only what right has that left doesn't). Async:
   /// fires GBM_EVENT_COMPARE_READY into [RepoSessionState.compareResults],
-  /// keyed by [CompareResult.key].
+  /// keyed by [CompareResult.key], or its failure into
+  /// [RepoSessionState.compareErrors] under the same key -- also when the
+  /// export queued nothing.
   void requestCompareRefs(
     String leftRef,
     String rightRef, {
     bool threeDot = true,
   }) {
     if (_session == nullptr) return;
+    final String key = CompareResult.key(leftRef, rightRef, threeDot);
+    state = state.copyWith(
+      compareErrors: <String, GitError>{...state.compareErrors}..remove(key),
+    );
     final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
     final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
     try {
-      _bindings.requestCompareRefs(
+      final int queued = _bindings.requestCompareRefs(
         _session,
         leftPtr,
         rightPtr,
         threeDot ? 1 : 0,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareErrors: <String, GitError>{
+            ...state.compareErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
     } finally {
       malloc.free(leftPtr);
       malloc.free(rightPtr);
@@ -4323,7 +5304,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// One file's full diff between two refs. Async: fires
   /// GBM_EVENT_COMPARE_FILE_DIFF_READY into
   /// [RepoSessionState.compareFileDiffResults], keyed by
-  /// [CompareFileDiffResult.key].
+  /// [CompareFileDiffResult.key], or its failure into
+  /// [RepoSessionState.compareFileDiffErrors] under the same key -- also
+  /// when the export queued nothing.
   ///
   /// [oldPath] is the file's left-side name when the range renamed it (`''`
   /// otherwise) -- see [requestCommitFileDiff]'s, which it mirrors.
@@ -4335,12 +5318,22 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     bool threeDot = true,
   }) {
     if (_session == nullptr) return;
+    final String key = CompareFileDiffResult.key(
+      leftRef,
+      rightRef,
+      threeDot,
+      path,
+    );
+    state = state.copyWith(
+      compareFileDiffErrors: <String, GitError>{...state.compareFileDiffErrors}
+        ..remove(key),
+    );
     final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
     final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
     try {
-      _bindings.requestCompareFileDiff(
+      final int queued = _bindings.requestCompareFileDiff(
         _session,
         leftPtr,
         rightPtr,
@@ -4348,6 +5341,67 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
         pathPtr,
         oldPathPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareFileDiffErrors: <String, GitError>{
+            ...state.compareFileDiffErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
+    } finally {
+      malloc.free(leftPtr);
+      malloc.free(rightPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
+    }
+  }
+
+  /// [requestCompareFileDiff] with unlimited context, for Compare's
+  /// full-file view. Async: fires GBM_EVENT_COMPARE_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.compareFileFullDiffs] under [CompareFileDiffResult.key],
+  /// or its failure into [RepoSessionState.compareFileFullDiffErrors].
+  void requestCompareFileFullDiff(
+    String leftRef,
+    String rightRef,
+    String path, {
+    required String oldPath,
+    bool threeDot = true,
+  }) {
+    if (_session == nullptr) return;
+    final String key = CompareFileDiffResult.key(
+      leftRef,
+      rightRef,
+      threeDot,
+      path,
+    );
+    state = state.copyWith(
+      compareFileFullDiffErrors: <String, GitError>{
+        ...state.compareFileFullDiffErrors,
+      }..remove(key),
+    );
+    final Pointer<Utf8> leftPtr = leftRef.toNativeUtf8();
+    final Pointer<Utf8> rightPtr = rightRef.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      final int queued = _bindings.requestCompareFileFullDiff(
+        _session,
+        leftPtr,
+        rightPtr,
+        threeDot ? 1 : 0,
+        pathPtr,
+        oldPathPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareFileFullDiffErrors: _mergedBounded(
+            state.compareFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(leftPtr);
       malloc.free(rightPtr);
@@ -4364,14 +5418,78 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// (branch, tag, oid, HEAD~N, ...). Async: fires
   /// GBM_EVENT_COMPARE_WITH_WORKING_COPY_READY into
   /// [RepoSessionState.compareWithWorkingCopyResults], keyed by
-  /// [CompareWithWorkingCopyResult.key].
+  /// [CompareWithWorkingCopyResult.key], or its failure into
+  /// [RepoSessionState.compareWithWorkingCopyErrors] under the same key --
+  /// also when the export queued nothing.
   void requestCompareWithWorkingCopy(String ref) {
     if (_session == nullptr) return;
+    final String key = CompareWithWorkingCopyResult.key(ref);
+    state = state.copyWith(
+      compareWithWorkingCopyErrors: <String, GitError>{
+        ...state.compareWithWorkingCopyErrors,
+      }..remove(key),
+    );
     final Pointer<Utf8> refPtr = ref.toNativeUtf8();
     try {
-      _bindings.requestCompareWithWorkingCopy(_session, refPtr);
+      final int queued = _bindings.requestCompareWithWorkingCopy(
+        _session,
+        refPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareWithWorkingCopyErrors: <String, GitError>{
+            ...state.compareWithWorkingCopyErrors,
+            key: _stagedNativeError(),
+          },
+        );
+      }
     } finally {
       malloc.free(refPtr);
+    }
+  }
+
+  /// One file of [requestCompareWithWorkingCopy]'s diff with unlimited
+  /// context, for Compare's full-file view. Async: fires
+  /// GBM_EVENT_COMPARE_WORKING_COPY_FILE_FULL_DIFF_READY into
+  /// [RepoSessionState.compareWorkingCopyFileFullDiffs] under
+  /// [compareWorkingCopyFileFullDiffKey], or its failure into
+  /// [RepoSessionState.compareWorkingCopyFileFullDiffErrors] -- also when
+  /// the export queued nothing. [oldPath] as for [requestCommitFileDiff].
+  void requestCompareWithWorkingCopyFileFullDiff(
+    String ref,
+    String path, {
+    required String oldPath,
+  }) {
+    if (_session == nullptr) return;
+    final String key = compareWorkingCopyFileFullDiffKey(ref, path);
+    state = state.copyWith(
+      compareWorkingCopyFileFullDiffErrors: <String, GitError>{
+        ...state.compareWorkingCopyFileFullDiffErrors,
+      }..remove(key),
+    );
+    final Pointer<Utf8> refPtr = ref.toNativeUtf8();
+    final Pointer<Utf8> pathPtr = path.toNativeUtf8();
+    final Pointer<Utf8> oldPathPtr = oldPath.toNativeUtf8();
+    try {
+      final int queued = _bindings.requestCompareWithWorkingCopyFileFullDiff(
+        _session,
+        refPtr,
+        pathPtr,
+        oldPathPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          compareWorkingCopyFileFullDiffErrors: _mergedBounded(
+            state.compareWorkingCopyFileFullDiffErrors,
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
+    } finally {
+      malloc.free(refPtr);
+      malloc.free(pathPtr);
+      malloc.free(oldPathPtr);
     }
   }
 
@@ -4461,14 +5579,36 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }
 
   /// `git log --follow` for one file. `startRevision` empty starts from
-  /// HEAD. Async: fires GBM_EVENT_FILE_HISTORY_READY into
-  /// [RepoSessionState.lastFileHistory].
+  /// HEAD. Async: GBM_EVENT_FILE_HISTORY_READY answers into
+  /// [RepoSessionState.lastFileHistory] under this request's key, on success
+  /// and on failure.
   void requestFileHistory(String path, {String startRevision = ''}) {
     if (_session == nullptr) return;
+    final FileHistoryKey key = FileHistoryKey(
+      path: path,
+      startRevision: startRevision,
+    );
+    state = state.copyWith(
+      lastFileHistory:
+          KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>.pending(key),
+    );
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> startRevisionPtr = startRevision.toNativeUtf8();
     try {
-      _bindings.requestFileHistory(_session, pathPtr, startRevisionPtr);
+      final int queued = _bindings.requestFileHistory(
+        _session,
+        pathPtr,
+        startRevisionPtr,
+      );
+      if (queued == 0) {
+        state = state.copyWith(
+          lastFileHistory:
+              KeyedReadReply<FileHistoryKey, List<FileHistoryEntry>>.failed(
+                key,
+                _stagedNativeError(),
+              ),
+        );
+      }
     } finally {
       malloc.free(pathPtr);
       malloc.free(startRevisionPtr);
@@ -4476,8 +5616,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   }
 
   /// `git log -L startLine,endLine:path`. `startRevision` empty starts from
-  /// HEAD. Async: fires GBM_EVENT_LINE_HISTORY_READY into
-  /// [RepoSessionState.lastLineHistory].
+  /// HEAD. Async: GBM_EVENT_LINE_HISTORY_READY answers into
+  /// [RepoSessionState.lastLineHistory] under this request's key, on success
+  /// and on failure.
   void requestLineHistory(
     String path,
     int startLine,
@@ -4485,29 +5626,61 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
     String startRevision = '',
   }) {
     if (_session == nullptr) return;
+    final LineHistoryKey key = LineHistoryKey(
+      path: path,
+      startLine: startLine,
+      endLine: endLine,
+      startRevision: startRevision,
+    );
+    state = state.copyWith(
+      lastLineHistory:
+          KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>.pending(key),
+    );
     final Pointer<Utf8> pathPtr = path.toNativeUtf8();
     final Pointer<Utf8> startRevisionPtr = startRevision.toNativeUtf8();
     try {
-      _bindings.requestLineHistory(
+      final int queued = _bindings.requestLineHistory(
         _session,
         pathPtr,
         startLine,
         endLine,
         startRevisionPtr,
       );
+      if (queued == 0) {
+        state = state.copyWith(
+          lastLineHistory:
+              KeyedReadReply<LineHistoryKey, List<LineHistoryChunk>>.failed(
+                key,
+                _stagedNativeError(),
+              ),
+        );
+      }
     } finally {
       malloc.free(pathPtr);
       malloc.free(startRevisionPtr);
     }
   }
 
-  /// `git reflog show <ref>`. `ref` empty means HEAD. Async: fires
-  /// GBM_EVENT_REFLOG_READY into [RepoSessionState.lastReflog], newest-first.
+  /// `git reflog show <ref>`. `ref` empty means HEAD. Async:
+  /// GBM_EVENT_REFLOG_READY answers into [RepoSessionState.lastReflog] under
+  /// the ref as sent, on success and on failure.
   void requestReflog({String ref = ''}) {
     if (_session == nullptr) return;
+    final ReflogKey key = ReflogKey(ref);
+    state = state.copyWith(
+      lastReflog: KeyedReadReply<ReflogKey, List<ReflogEntry>>.pending(key),
+    );
     final Pointer<Utf8> refPtr = ref.toNativeUtf8();
     try {
-      _bindings.requestReflog(_session, refPtr);
+      final int queued = _bindings.requestReflog(_session, refPtr);
+      if (queued == 0) {
+        state = state.copyWith(
+          lastReflog: KeyedReadReply<ReflogKey, List<ReflogEntry>>.failed(
+            key,
+            _stagedNativeError(),
+          ),
+        );
+      }
     } finally {
       malloc.free(refPtr);
     }
@@ -4580,13 +5753,28 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
 
   /// Builds the todo list a plain `git rebase -i <upstream>` would start
   /// from -- read-only, for the caller to show and let the user edit before
-  /// calling [startInteractiveRebase]. Async: fires
-  /// GBM_EVENT_REBASE_PLAN_READY into [RepoSessionState.lastRebasePlan].
+  /// calling [startInteractiveRebase]. Async: GBM_EVENT_REBASE_PLAN_READY
+  /// answers into [RepoSessionState.lastRebasePlan] under the upstream as
+  /// sent, on success and on failure.
   void requestRebasePlan(String upstream) {
     if (_session == nullptr) return;
+    final RebasePlanKey key = RebasePlanKey(upstream);
+    state = state.copyWith(
+      lastRebasePlan:
+          KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>>.pending(key),
+    );
     final Pointer<Utf8> upstreamPtr = upstream.toNativeUtf8();
     try {
-      _bindings.requestRebasePlan(_session, upstreamPtr);
+      final int queued = _bindings.requestRebasePlan(_session, upstreamPtr);
+      if (queued == 0) {
+        state = state.copyWith(
+          lastRebasePlan:
+              KeyedReadReply<RebasePlanKey, List<RebaseTodoEntry>>.failed(
+                key,
+                _stagedNativeError(),
+              ),
+        );
+      }
     } finally {
       malloc.free(upstreamPtr);
     }
@@ -4702,7 +5890,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// Async: see gbm_submodule_refresh()'s doc comment in gbm_capi.h.
   void refreshSubmodules() {
     if (_session == nullptr) return;
-    _bindings.submoduleRefresh(_session);
+    if (_bindings.submoduleRefresh(_session) == 0) {
+      state = state.copyWith(submodulesError: _stagedNativeError());
+    }
   }
 
   /// `git submodule add [-b <branch>] <url> [<path>]`. `path` empty lets
@@ -4790,7 +5980,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// Async: see gbm_bisect_refresh()'s doc comment in gbm_capi.h.
   void refreshBisectStatus() {
     if (_session == nullptr) return;
-    _bindings.bisectRefresh(_session);
+    if (_bindings.bisectRefresh(_session) == 0) {
+      state = state.copyWith(bisectError: _stagedNativeError());
+    }
   }
 
   /// `git bisect start [<bad> [<good>...]] [--] [<paths>...]`. `badRef`
@@ -4867,7 +6059,9 @@ class RepoSessionController extends StateNotifier<RepoSessionState>
   /// patterns and file status. Async: fires GBM_EVENT_LFS_UPDATED.
   void refreshLfs() {
     if (_session == nullptr) return;
-    _bindings.lfsRefresh(_session);
+    if (_bindings.lfsRefresh(_session) == 0) {
+      state = state.copyWith(lfsError: _stagedNativeError());
+    }
   }
 
   /// `git lfs install --local`.

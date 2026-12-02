@@ -33,8 +33,9 @@ public:
     /// order -- results simply follow `oids`. A failure on one oid does not
     /// abort the rest (see CatFileBatch::readCommits()'s doc comment): a
     /// viewport request for hundreds of rows must still return whichever
-    /// succeed rather than lose the whole batch to one bad oid.
-    std::vector<CommitMeta> read(const std::vector<ObjectId>& oids, CancellationToken token);
+    /// succeed rather than lose the whole batch to one bad oid, and the
+    /// others are reported as not found or failed rather than dropped.
+    CommitMetaReadResult read(const std::vector<ObjectId>& oids, CancellationToken token);
 
     /// Explicitly stops the underlying `cat-file --batch` child. Not required
     /// before destruction -- the CatFileBatch member's own destructor tears

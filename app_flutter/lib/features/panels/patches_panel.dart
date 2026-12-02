@@ -3,6 +3,7 @@ import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/commit_meta_lookup.dart';
 import '../../data/models/list_selection.dart';
 import '../../data/repositories/history_repository.dart';
 import '../../data/repositories/repo_identity.dart';
@@ -26,20 +27,28 @@ import 'panel_widgets.dart';
 /// live in one list rather than two.
 @immutable
 class PatchRow {
-  const PatchRow.file(this.path) : oid = '', subject = '';
+  const PatchRow.file(this.path) : oid = '';
 
-  const PatchRow.pending({required this.oid, required this.subject})
-    : path = '';
+  /// Only the oid: the subject is read live through [title]'s `meta`, so one
+  /// that arrives late, or after a retried read, still shows
+  /// (read-failure-states-spec.html §2e E2).
+  const PatchRow.pending({required this.oid}) : path = '';
 
   /// Absolute path, empty for a pending row.
   final String path;
 
   /// Commit to export, empty for a file row.
   final String oid;
-  final String subject;
 
   bool get isPending => path.isEmpty;
-  String get title => isPending ? subject : path.split('/').last;
+
+  /// A pending row's subject once [meta] has it, else the full oid.
+  String title(CommitMetaLookup meta) => isPending
+      ? switch (meta) {
+          CommitMetaAvailable(:final meta) => meta.subject,
+          _ => oid,
+        }
+      : path.split('/').last;
   String get subtitle => isPending ? 'To be created · $oid' : path;
   String get key => isPending ? 'pending:$oid' : 'file:$path';
 }
@@ -115,10 +124,10 @@ class _PatchesPanelState extends ConsumerState<PatchesPanel> {
   /// is the whole path, so a title-only filter cannot answer 「which patches
   /// came out of `vendor/`?」. On a pending row the subtitle carries the oid,
   /// so the same predicate lets a commit be found by its hash.
-  bool _matchesQuery(PatchRow row) {
+  bool _matchesQuery(PatchRow row, RepoSessionState session) {
     if (_query.trim().isEmpty) return true;
     final String needle = _query.trim().toLowerCase();
-    return row.title.toLowerCase().contains(needle) ||
+    return row.title(_metaOf(row, session)).toLowerCase().contains(needle) ||
         row.subtitle.toLowerCase().contains(needle);
   }
 
@@ -181,26 +190,34 @@ class _PatchesPanelState extends ConsumerState<PatchesPanel> {
     _session.importPatches(paths, threeWay: true);
   }
 
+  /// A pending row's commit meta; a file row has none to look up.
+  CommitMetaLookup _metaOf(PatchRow row, RepoSessionState session) =>
+      row.isPending
+      ? commitMetaLookup(session, row.oid)
+      : const CommitMetaPending();
+
+  /// Queues the History selection, and asks for the meta of each added
+  /// commit with no answer and nothing on the way -- a user action, so it
+  /// asks the controller directly. Nothing else fills the cache for a commit
+  /// History never scrolled past.
   void _createFromCommits() {
     final ListSelection<String> selection = ref.read(
       commitSelectionProvider(widget.identity),
     );
+    final RepoSessionState session = ref.read(
+      repoSessionProvider(widget.identity),
+    );
+    final List<String> ask = <String>[];
     setState(() {
       for (final String oid in selection.items) {
         if (_rows.any((PatchRow r) => r.oid == oid)) continue;
-        _rows.add(
-          PatchRow.pending(
-            oid: oid,
-            subject:
-                ref
-                    .read(repoSessionProvider(widget.identity))
-                    .commitMetaCache[oid]
-                    ?.subject ??
-                oid,
-          ),
-        );
+        _rows.add(PatchRow.pending(oid: oid));
+        if (commitMetaLookup(session, oid) is CommitMetaNotLoaded) {
+          ask.add(oid);
+        }
       }
     });
+    if (ask.isNotEmpty) _session.requestCommitMeta(ask);
   }
 
   Future<void> _saveAs() async {
@@ -229,7 +246,7 @@ class _PatchesPanelState extends ConsumerState<PatchesPanel> {
     final PatchRow? selected = _selected;
     final bool hasPending = _rows.any((PatchRow r) => r.isPending);
     final List<PatchRow> visible = _rows
-        .where(_matchesQuery)
+        .where((PatchRow r) => _matchesQuery(r, session))
         .toList(growable: false);
 
     return GbmPanelTabShell(
@@ -282,14 +299,22 @@ class _PatchesPanelState extends ConsumerState<PatchesPanel> {
                         '${commits.items.length} selected commit(s)',
             )
           : ListView.builder(
+              // Own scroll-memory slot (expectDistinctScrollStorage).
+              key: const PageStorageKey<String>('panel-list'),
               itemCount: visible.length,
               itemBuilder: (context, i) => PanelListRow(
-                title: visible[i].title,
+                title: visible[i].title(_metaOf(visible[i], session)),
                 subtitle: visible[i].subtitle,
                 selected: visible[i].key == _selectedKey,
                 onTap: () {
                   setState(() => _selectedKey = visible[i].key);
-                  if (!visible[i].isPending) _loadText(visible[i].path);
+                  if (!visible[i].isPending) {
+                    _loadText(visible[i].path);
+                  } else if (_metaOf(visible[i], session)
+                      is CommitMetaNotLoaded) {
+                    // What the not-loaded line promises.
+                    _session.requestCommitMeta(<String>[visible[i].oid]);
+                  }
                 },
               ),
             ),
@@ -299,26 +324,68 @@ class _PatchesPanelState extends ConsumerState<PatchesPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 if (importRunning) _ImportControls(session: _session),
-                Expanded(child: _buildPreview(context, selected)),
+                Expanded(
+                  child: _buildPreview(
+                    context,
+                    selected,
+                    _metaOf(selected, session),
+                  ),
+                ),
               ],
             ),
     );
   }
 
-  Widget _buildPreview(BuildContext context, PatchRow row) {
+  Widget _buildPreview(
+    BuildContext context,
+    PatchRow row,
+    CommitMetaLookup meta,
+  ) {
     final GbmColors colors = context.gbmColors;
     if (row.isPending) {
+      // E2: one more line under 「Not written yet」 when the commit's meta
+      // failed, git no longer has it, or it is not loaded
+      // (read-failure-states-spec.html §2e; §2c 2026-12-01). In flight or
+      // answered, nothing more.
+      final (String, Color)? problem = switch (meta) {
+        CommitMetaReadFailed(:final error) => (
+          commitMetaFailureSentence(error),
+          colors.diffDelText,
+        ),
+        CommitMetaNotInOdb() => (kCommitNotInOdbSentence, colors.textTertiary),
+        CommitMetaNotLoaded() => (
+          kCommitMetaNotLoadedSentence,
+          colors.diffDelText,
+        ),
+        CommitMetaAvailable() || CommitMetaPending() => null,
+      };
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(GbmSpacing.space4),
-          child: Text(
-            'Not written yet — use Save as… to export '
-            '${row.oid} as a .patch file',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: GbmTypography.textSm,
-              color: colors.textTertiary,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Not written yet — use Save as… to export '
+                '${row.oid} as a .patch file',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: GbmTypography.textSm,
+                  color: colors.textTertiary,
+                ),
+              ),
+              if (problem != null) ...<Widget>[
+                const SizedBox(height: GbmSpacing.space2),
+                Text(
+                  problem.$1,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: GbmTypography.textSm,
+                    color: problem.$2,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       );

@@ -13,8 +13,7 @@ void main() {
     test('fromJson decodes merge base, commits and files', () {
       final Map<String, dynamic> json = jsonDecode(
         '{"left":"main","right":"feature","threeDot":true,'
-        '"mergeBase":"aa","commits":[{"oid":"bb","onRightOnly":true,'
-        '"authorName":"A","authorDate":1000,"subject":"Feature commit"}],'
+        '"mergeBase":"aa","commits":["bb","cc"],'
         '"files":[{"oldPath":"a.txt","newPath":"a.txt","kind":0,"oldMode":"",'
         '"newMode":"","oldBlob":"","newBlob":"","binary":false,"similarity":0,'
         '"addedLines":1,"removedLines":0,"displayPath":"a.txt","hunks":[]}]}',
@@ -26,8 +25,9 @@ void main() {
       expect(result.right, 'feature');
       expect(result.threeDot, isTrue);
       expect(result.mergeBase, 'aa');
-      expect(result.commits, hasLength(1));
-      expect(result.commits.single.oid, 'bb');
+      // Oids only, in the wire's (newest-first) order; the rows read the
+      // rest from the shared commit-meta cache.
+      expect(result.commits, <String>['bb', 'cc']);
       expect(result.files, hasLength(1));
       expect(result.files.single.displayPath, 'a.txt');
     });
@@ -104,15 +104,17 @@ void main() {
   });
 
   group('CompareWithWorkingCopyResult', () {
-    test('fromJson decodes the echoed ref plus the diff', () {
+    test('fromJson decodes the echoed ref, the commits and the diff', () {
       final Map<String, dynamic> json = jsonDecode(
-        '{"ref":"main","diff":{"files":[],"truncated":false,"inputBytes":0}}',
+        '{"ref":"main","commits":["dd"],'
+        '"diff":{"files":[],"truncated":false,"inputBytes":0}}',
       );
 
       final CompareWithWorkingCopyResult result =
           CompareWithWorkingCopyResult.fromJson(json);
 
       expect(result.ref, 'main');
+      expect(result.commits, <String>['dd']);
       expect(result.diff.inputBytes, 0);
     });
 

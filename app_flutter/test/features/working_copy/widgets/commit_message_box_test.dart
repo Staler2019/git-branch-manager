@@ -356,4 +356,113 @@ void main() {
       expect(ruler.left, GbmSpacing.space3 + 72 * 8.0);
     });
   });
+
+  // The box listens to controllers its parent owns and outlives it, so a
+  // box that is unmounted or handed other controllers must stop listening:
+  // otherwise a later edit reaches a disposed State (setState after
+  // dispose) and calls the callbacks twice once the box is mounted again.
+  group('controller listeners', () {
+    Widget box(
+      TextEditingController summary,
+      TextEditingController description,
+      List<String> calls, {
+      Key? key,
+    }) => CommitMessageBox(
+      key: key,
+      summaryController: summary,
+      descriptionController: description,
+      onSummaryChanged: (String t) => calls.add('s:$t'),
+      onDescriptionChanged: (String t) => calls.add('d:$t'),
+    );
+
+    testWidgets('an unmounted box no longer listens', (tester) async {
+      final TextEditingController summary = TextEditingController();
+      final TextEditingController description = TextEditingController();
+      addTearDown(summary.dispose);
+      addTearDown(description.dispose);
+      final List<String> calls = <String>[];
+      await pumpGbmWidget(tester, child: box(summary, description, calls));
+      await pumpGbmWidget(tester, child: const SizedBox());
+
+      summary.text = 'x';
+      description.text = 'y';
+      expect(tester.takeException(), isNull);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('a box mounted again is told once per edit', (tester) async {
+      final TextEditingController summary = TextEditingController();
+      final TextEditingController description = TextEditingController();
+      addTearDown(summary.dispose);
+      addTearDown(description.dispose);
+      final List<String> calls = <String>[];
+      await pumpGbmWidget(
+        tester,
+        child: box(summary, description, calls, key: const ValueKey<int>(1)),
+      );
+      await pumpGbmWidget(
+        tester,
+        child: box(summary, description, calls, key: const ValueKey<int>(2)),
+      );
+
+      summary.text = 'x';
+      description.text = 'y';
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(calls, <String>['s:x', 'd:y']);
+    });
+
+    testWidgets('handed other controllers, it listens to the new ones only', (
+      tester,
+    ) async {
+      final TextEditingController oldSummary = TextEditingController();
+      final TextEditingController oldDescription = TextEditingController();
+      final TextEditingController summary = TextEditingController();
+      final TextEditingController description = TextEditingController();
+      for (final TextEditingController c in <TextEditingController>[
+        oldSummary,
+        oldDescription,
+        summary,
+        description,
+      ]) {
+        addTearDown(c.dispose);
+      }
+      final List<String> calls = <String>[];
+      await pumpGbmWidget(
+        tester,
+        child: box(oldSummary, oldDescription, calls),
+      );
+      await pumpGbmWidget(tester, child: box(summary, description, calls));
+
+      oldSummary.text = 'old';
+      oldDescription.text = 'old';
+      summary.text = 'x';
+      description.text = 'y';
+      await tester.pump();
+      expect(calls, <String>['s:x', 'd:y']);
+    });
+
+    testWidgets('a description controller swapped alone is followed', (
+      tester,
+    ) async {
+      final TextEditingController summary = TextEditingController();
+      final TextEditingController oldDescription = TextEditingController();
+      final TextEditingController description = TextEditingController();
+      for (final TextEditingController c in <TextEditingController>[
+        summary,
+        oldDescription,
+        description,
+      ]) {
+        addTearDown(c.dispose);
+      }
+      final List<String> calls = <String>[];
+      await pumpGbmWidget(tester, child: box(summary, oldDescription, calls));
+      await pumpGbmWidget(tester, child: box(summary, description, calls));
+
+      oldDescription.text = 'old';
+      description.text = 'y';
+      await tester.pump();
+      expect(calls, <String>['d:y']);
+    });
+  });
 }

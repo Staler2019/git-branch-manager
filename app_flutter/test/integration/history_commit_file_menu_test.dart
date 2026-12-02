@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/keyed_read_reply.dart';
 import 'package:gbm_flutter/data/models/operation_record.dart';
 import 'package:gbm_flutter/data/models/changed_file.dart';
 import 'package:gbm_flutter/data/models/commit_meta.dart';
@@ -100,7 +101,10 @@ class _FakeFileSavePicker implements FileSavePicker {
 
 RepoSessionState _stateWithSelectedCommit() => RepoSessionState(
   isOpen: true,
-  commitFiles: <ChangedFile>[_file('lib/main.dart')],
+  lastCommitFiles: KeyedReadReply<String, List<ChangedFile>>.succeeded(
+    'abc123',
+    <ChangedFile>[_file('lib/main.dart')],
+  ),
   // Seeded so CommitDetailPanel resolves immediately rather than leaving an
   // indeterminate spinner that pumpAndSettle would time out on.
   commitMetaCache: const <String, CommitMeta>{

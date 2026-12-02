@@ -3,11 +3,13 @@ import 'package:gbm_flutter/data/repositories/panel_tabs_repository.dart';
 import 'package:gbm_flutter/features/panels/panel_storage_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/git_error.dart';
 import '../../data/models/lfs_state.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/gbm_read_failure_banner.dart';
 import '../../widgets/gbm_button.dart';
 import 'gbm_panel_tab_shell.dart';
 import 'lfs_pattern_match.dart';
@@ -119,6 +121,7 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
     final List<String> patterns = session.lfsPatterns;
     final List<LfsFileInfo> files = session.lfsFiles;
     final LfsInstallation? installation = session.lfsInstallation;
+    final GitError? listError = session.lfsError;
     final String? selected = patterns.contains(_selectedPattern)
         ? _selectedPattern
         : null;
@@ -130,6 +133,12 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
       storageId: panelStorageId(GbmPanelKind.manageLfs),
       detailIsEmpty: selected == null,
       emptyDetailMessage: 'Select a tracked pattern to see its files',
+      banner: listError == null
+          ? null
+          : GbmReadFailureBanner(
+              message: '無法載入 LFS 清單。${listError.message}',
+              error: listError,
+            ),
       toolbar: PanelToolbarSpec(
         primary: <Widget>[
           GbmButton(
@@ -173,6 +182,10 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
           Expanded(
             child: installation != null && !installation.available
                 ? _NotInstalled(onInstall: _session.installLfs)
+                // Blank under a failure with nothing listed
+                // (read-failure-states-spec.html §2d).
+                : listError != null && patterns.isEmpty
+                ? const SizedBox.shrink()
                 : visible.isEmpty
                 ? PanelEmptyList(
                     message: patterns.isEmpty
@@ -180,6 +193,8 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
                         : 'No pattern matches the filter',
                   )
                 : ListView.builder(
+                    // Own scroll-memory slot (expectDistinctScrollStorage).
+                    key: const PageStorageKey<String>('panel-list'),
                     itemCount: visible.length,
                     itemBuilder: (context, i) {
                       final String p = visible[i];
@@ -222,6 +237,8 @@ class _LfsPanelState extends ConsumerState<LfsPanel> {
         children: <Widget>[
           Expanded(
             child: TextField(
+              // Own scroll-memory slot (expectDistinctScrollStorage).
+              key: const PageStorageKey<String>('panel-field:pattern'),
               controller: _patternController,
               decoration: const InputDecoration(
                 hintText: 'Pattern (e.g. *.psd)',
@@ -268,6 +285,8 @@ class _PatternFiles extends StatelessWidget {
       );
     }
     return ListView.builder(
+      // Own scroll-memory slot (expectDistinctScrollStorage).
+      key: const PageStorageKey<String>('lfs-detail-files'),
       itemCount: files.length,
       itemBuilder: (context, i) {
         final LfsFileInfo f = files[i];

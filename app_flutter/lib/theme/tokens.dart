@@ -798,4 +798,20 @@ abstract final class GbmLayout {
   /// the same reason [splitterPanelList] follows [splitterCwFiles].
   static const GbmSplitterSpec splitterPanelDetailFiles =
       GbmSplitterSpec.extent(defaultExtent: 160, minExtent: 96);
+
+  /// Compare tab (spec page 12): commits pane <-> files + diff. The default
+  /// is P12 mock's `Commits · 18` column width; the minimum borrows
+  /// [splitterMainFiles]'s, since P12 states none. One storage id for every
+  /// Compare tab, so all of them share one width.
+  static const GbmSplitterSpec splitterCompareCommits = GbmSplitterSpec.extent(
+    defaultExtent: 236,
+    minExtent: 140,
+  );
+
+  /// Compare tab: files pane <-> diff. P12 mock's `Files · 12` width, same
+  /// borrowed minimum as [splitterCompareCommits].
+  static const GbmSplitterSpec splitterCompareFiles = GbmSplitterSpec.extent(
+    defaultExtent: 210,
+    minExtent: 140,
+  );
 }

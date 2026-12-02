@@ -1,17 +1,11 @@
 // sidebarBranchesProvider is the one answer to "which branches does the
-// sidebar draw from", read by the sidebar and by History's filter
-// convergence. The convergence case is the one that matters: with the
-// "Local branches only" toggle on, a query that matches one local branch and
-// one hidden remote-only branch shows the user exactly one row -- so the
-// graph must collapse to it, as it would for any single visible match.
+// sidebar draw from".
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/ref_snapshot.dart';
-import 'package:gbm_flutter/data/repositories/branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/branch_repository.dart';
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/sidebar_local_only_repository.dart';
-import 'package:gbm_flutter/features/history_graph/graph_filter_convergence.dart';
 import 'package:gbm_flutter/features/sidebar/sidebar_branches_provider.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,28 +78,5 @@ void main() {
       'refs/heads/main',
       'refs/heads/askpass-ui',
     ]);
-  });
-
-  test('off: a query matching a local and a remote-only branch leaves the '
-      'graph unfiltered', () async {
-    final ProviderContainer c = await _container();
-    c.read(branchFilterQueryProvider(_identity).notifier).state = 'askpass';
-
-    expect(
-      c.read(historyFilterRequestProvider(_identity)),
-      HistoryFilterRequest.none,
-    );
-  });
-
-  test('on: the same query now shows one row, so the graph collapses to '
-      'it', () async {
-    final ProviderContainer c = await _container();
-    await c.read(sidebarLocalOnlyProvider(_identity).notifier).toggle();
-    c.read(branchFilterQueryProvider(_identity).notifier).state = 'askpass';
-
-    expect(
-      c.read(historyFilterRequestProvider(_identity)).includeRefs,
-      <String>['refs/heads/askpass-ui'],
-    );
   });
 }

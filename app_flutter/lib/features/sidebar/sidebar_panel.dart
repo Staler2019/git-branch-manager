@@ -107,9 +107,8 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
   final TextEditingController _filterController = TextEditingController();
 
   /// P02-14's one filter box. The value lives in
-  /// [branchFilterQueryProvider], not here, because the History graph
-  /// converges on it -- see that provider's doc comment. `build()` watches it
-  /// explicitly so this stays a plain read.
+  /// [branchFilterQueryProvider], not here -- see that provider's doc
+  /// comment. `build()` watches it explicitly so this stays a plain read.
   String get _filterQuery =>
       ref.read(branchFilterQueryProvider(widget.identity));
 
@@ -386,8 +385,7 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       refs.remoteBranches,
     );
     // What the BRANCHES section draws from: [allBranches] narrowed by the
-    // "Local branches only" toggle. Shared with History's convergence, so
-    // both agree on what "one matching branch" is.
+    // "Local branches only" toggle (sidebarBranchesProvider).
     final List<RefInfo> branches = ref.watch(
       sidebarBranchesProvider(widget.identity),
     );

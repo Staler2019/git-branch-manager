@@ -13,10 +13,9 @@ import 'branch_tree_builder.dart';
 ///
 /// The single source for every reader that must agree with what is on screen
 /// ([CULT-single-source-of-truth]): `SidebarPanel` builds its tree, its
-/// hit/total count and its bulk selection from it, and History's
-/// `historyFilterRequestProvider` decides "exactly one branch matched" from
-/// it -- so a remote-only row the toggle hides can never keep the graph from
-/// collapsing onto the one row the user can see.
+/// hit/total count and its bulk selection from it. The History graph does
+/// not read it: neither the query nor the toggle filters the graph (spec
+/// sidebar-graph-branch-filter-spec.html R1, R5).
 ///
 /// Not every sidebar number reads it: the pending-cleanup badge counts the
 /// unmerged refs on purpose (a fact about the repository, not about the

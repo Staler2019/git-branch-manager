@@ -238,7 +238,7 @@ List<RefInfo> mergeLocalAndRemoteBranches(
 /// "remote-only" means not checked out, not "has an upstream".
 ///
 /// Applied before [filterBranches], so the query, the hit/total count, the
-/// tree and the History convergence all read one list.
+/// tree and the bulk selection all read one list.
 List<RefInfo> localBranchesOnly(List<RefInfo> merged) => merged
     .where((ref) => ref.kind == RefKind.localBranch)
     .toList(growable: false);

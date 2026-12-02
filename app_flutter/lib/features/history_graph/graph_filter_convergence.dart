@@ -1,10 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/models/ref_snapshot.dart';
-import '../../data/repositories/branch_filter_repository.dart';
 import '../../data/repositories/repo_identity.dart';
-import '../sidebar/branch_tree_builder.dart';
-import '../sidebar/sidebar_branches_provider.dart';
 
 /// How long the dispatcher waits after the last keystroke before starting a
 /// walk. Long enough that typing a branch name is one `git rev-list` rather
@@ -35,8 +31,9 @@ class HistoryFilterRequest {
 
   /// Kept on the request, and on the capi, even though nothing in the app sets
   /// it: `HistoryQuery` has the field and the entry point is a general filter,
-  /// not a private channel for this one screen. See historyFilterFor for why
-  /// the graph convergence must *not* use it.
+  /// not a private channel for this one screen. `--first-parent` discards
+  /// everything that landed through a merge (442 rows to 3 on this project's
+  /// own `main`), which is why no filter here sets it.
   final bool firstParentOnly;
   final bool noMerges;
 
@@ -65,59 +62,18 @@ class HistoryFilterRequest {
       'firstParentOnly: $firstParentOnly, noMerges: $noMerges)';
 }
 
-/// The graph's response to the sidebar's branch filter (spec P02-14).
+/// What the History graph is filtered to.
 ///
-/// The user's ruling, verbatim: 「只有一個分支：我要有 no merge 的效果，但是不會
-/// 有平行線。兩分支以上，就照目前狀態顯示」, later sharpened after seeing it run:
-/// 「filter only one branch 要看到的是包含並進來的 commit，只是不寫 merge commit
-/// 不會出現，的一條直線」. So **exactly one** match converges the graph to a
-/// single line that still contains every commit on the branch, with only the
-/// merge rows gone; anything else — no query, no match, or two matches and up —
-/// is the ordinary walk.
+/// No longer derived from the sidebar's search box: 「search只做查詢，不做filter」
+/// (2026-12-02, docs/claude-design-demo/sidebar-graph-branch-filter-spec.html
+/// R1). The single-match convergence and its 「一條直線」 ruling are retired;
+/// the graph filter is the list the user builds from the branch rows, which
+/// is not wired yet, so the walk is unfiltered.
 ///
-/// The first implementation read 「no merge 的效果」 as `--first-parent` and set
-/// it alongside `--no-merges`. That was wrong in a way only running it showed:
-/// `--first-parent` discards everything that landed *through* a merge, so on
-/// this project's own `main` the branch collapsed from 442 rows to 3. Only
-/// `noMerges` is set now — the single line comes from
-/// `HistoryQuery::isLinearWalk()`'s bridging, not from narrowing the walk.
-///
-/// Deliberately *not* driven by `branchSelectionProvider`: that selection
-/// exists for Fetch/Push/Delete, and having it redraw the whole graph would be
-/// a surprise. The filter is the thing the user typed to change what they are
-/// looking at.
-///
-/// [branches] must be the list the sidebar renders (`sidebarBranchesProvider`:
-/// local ∪ remote-only, narrowed to local while "Local branches only" is on),
-/// so a branch counts here exactly when it is on screen.
-HistoryFilterRequest historyFilterFor(List<RefInfo> branches, String query) {
-  if (query.trim().isEmpty) return HistoryFilterRequest.none;
-
-  final List<RefInfo> matches = filterBranches(branches, query);
-  if (matches.length != 1) return HistoryFilterRequest.none;
-
-  // fullName, never shortName: mergeLocalAndRemoteBranches strips the
-  // '<remote>/' prefix off a remote-only row's shortName so it groups with a
-  // same-named local branch, so 'origin/main' arrives here as 'main' and
-  // would resolve to the wrong ref — or to none at all. Same class of bug as
-  // delete_branch_dialog.dart's first-slash split (#74).
-  return HistoryFilterRequest(
-    includeRefs: <String>[matches.first.fullName],
-    noMerges: true,
-  );
-}
-
-/// [historyFilterFor] applied to the live refs and the live filter box.
-///
-/// Derived rather than pushed from `SidebarPanel`, so it holds whether or not
-/// the sidebar is on screen — which is the whole reason the query moved into
-/// [branchFilterQueryProvider]. `WorkspaceScreen` is what listens and
-/// dispatches; see its `_dispatchHistoryFilter`.
+/// `WorkspaceScreen` is what listens and dispatches; see its
+/// `_dispatchHistoryFilter`.
 final ProviderFamily<HistoryFilterRequest, RepoIdentity>
 historyFilterRequestProvider =
-    Provider.family<HistoryFilterRequest, RepoIdentity>((ref, identity) {
-      return historyFilterFor(
-        ref.watch(sidebarBranchesProvider(identity)),
-        ref.watch(branchFilterQueryProvider(identity)),
-      );
-    });
+    Provider.family<HistoryFilterRequest, RepoIdentity>(
+      (ref, identity) => HistoryFilterRequest.none,
+    );

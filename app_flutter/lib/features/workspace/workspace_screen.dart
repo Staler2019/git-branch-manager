@@ -449,10 +449,9 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       },
     );
 
-    // The graph converges on the sidebar's branch filter: exactly one match
-    // collapses it to a single line with no merge rows (see
-    // historyFilterFor). Listened here rather than in SidebarPanel because
-    // the sidebar is hideable and the graph is not.
+    // Sends the graph filter to the core whenever it changes (see
+    // historyFilterRequestProvider). Listened here rather than in SidebarPanel
+    // because the sidebar is hideable and the graph is not.
     ref.listen<HistoryFilterRequest>(
       historyFilterRequestProvider(identity),
       (HistoryFilterRequest? previous, HistoryFilterRequest next) =>

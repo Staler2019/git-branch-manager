@@ -2,21 +2,28 @@
 // what they write to the graph branch list, and that "Local branches only"
 // leaves the list alone.
 //
-// Design: docs/claude-design-demo/sidebar-graph-branch-filter-spec.html R2
+// Also the shared 24px slot under the filter box (G10-A): the graph bar's
+// Add N to graph / Clear, and the multi-select bar taking the slot over.
+//
+// Design: docs/claude-design-demo/sidebar-graph-branch-filter-spec.html R2,
+// R9, R10, G10
 // (branch rows, local / remote-only / HEAD), R5 (「點擊local branch icon也不清除
 // remote only branch 的filter狀態」), I5 (no button on tags or stashes).
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gbm_flutter/data/models/list_selection.dart';
 import 'package:gbm_flutter/data/models/ref_snapshot.dart';
 import 'package:gbm_flutter/data/models/stash_entry.dart';
 import 'package:gbm_flutter/data/repositories/branch_repository.dart';
+import 'package:gbm_flutter/data/repositories/branch_selection_repository.dart';
 import 'package:gbm_flutter/data/repositories/graph_branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/data/repositories/repo_session_repository.dart';
 import 'package:gbm_flutter/features/sidebar/sidebar_panel.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/branch_tree_item.dart';
+import 'package:gbm_flutter/features/sidebar/widgets/graph_branch_list_bar.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
 import 'package:gbm_flutter/theme/theme_mode_provider.dart';
 import 'package:gbm_flutter/theme/tokens.dart';
@@ -199,5 +206,125 @@ void main() {
 
     expect(find.text('askpass'), findsNothing);
     expect(_list(c), <String>['refs/remotes/origin/askpass']);
+  });
+
+  group('the shared slot (G10-A)', () {
+    // The panel at a width where the bar's full `Add N to graph` fits in
+    // test-font terms (every glyph fontSize wide); the 180px case is
+    // graph_branch_list_bar_test.dart's.
+    const double wide = 420;
+
+    Future<void> type(WidgetTester tester, String query) async {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('nothing narrowed and an empty list: no graph bar', (
+      tester,
+    ) async {
+      await _pump(tester, width: wide);
+
+      expect(find.byType(GraphBranchListBar), findsNothing);
+    });
+
+    testWidgets('the bar sits in the slot, so showing it does not move the '
+        'tree', (tester) async {
+      await _pump(tester, width: wide);
+      final double before = tester.getTopLeft(find.text('wip')).dy;
+
+      await _pump(tester, width: wide, graph: <String>['refs/heads/wip']);
+      expect(find.byType(GraphBranchListBar), findsOneWidget);
+      expect(tester.getTopLeft(find.text('wip')).dy, before);
+      expect(
+        tester.getRect(find.byType(GraphBranchListBar)),
+        tester.getRect(find.byKey(SidebarPanel.selectionSlotKey)),
+      );
+    });
+
+    testWidgets('a search shows Add N for the rows it hits; HEAD, pinned or '
+        'not, is not a hit (R9)', (tester) async {
+      final ProviderContainer c = await _pump(tester, width: wide);
+      await type(tester, 'wip');
+
+      expect(find.text('0/4'), findsOneWidget);
+      await tapText(tester, 'Add 1 to graph');
+
+      expect(_list(c), <String>['refs/heads/wip']);
+    });
+
+    testWidgets('Add joins the list, never replaces it (R9 更正)', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        width: wide,
+        graph: <String>['refs/heads/main'],
+      );
+      await type(tester, 'wip');
+      await tapText(tester, 'Add 1 to graph');
+
+      expect(_list(c), <String>['refs/heads/main', 'refs/heads/wip']);
+    });
+
+    testWidgets('hits already in the list are not counted; none left, no '
+        'Add', (tester) async {
+      await _pump(tester, width: wide, graph: <String>['refs/heads/wip']);
+      await type(tester, 'wip');
+
+      expect(find.textContaining('Add'), findsNothing);
+      expect(find.text('1/4'), findsOneWidget);
+    });
+
+    testWidgets('Local branches only alone counts as narrowed: Add takes every '
+        'local row (ruling 2026-12-03 「local 開關打開可見沒問題」)', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        width: wide,
+        storedOn: true,
+      );
+      // The denominator is every branch, not the 2 rows the toggle leaves
+      // (G8).
+      expect(find.text('0/4'), findsOneWidget);
+      await tapText(tester, 'Add 2 to graph');
+
+      expect(_list(c), <String>['refs/heads/main', 'refs/heads/wip']);
+    });
+
+    testWidgets('Clear empties the list (R10)', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        width: wide,
+        graph: <String>['refs/heads/main', 'refs/remotes/origin/askpass'],
+      );
+      await tapText(tester, 'Clear');
+
+      expect(_list(c), isEmpty);
+      expect(find.byType(GraphBranchListBar), findsNothing);
+    });
+
+    testWidgets('a multi-selection takes the slot over; clearing it brings '
+        'the graph bar back (02b ③)', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        width: wide,
+        graph: <String>['refs/heads/main'],
+      );
+      c.read(branchSelectionProvider(_identity).notifier).state =
+          const ListSelection<String>().selectAll(<String>['main', 'wip']);
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.byType(GraphBranchListBar), findsNothing);
+
+      c.read(branchSelectionProvider(_identity).notifier).state =
+          const ListSelection<String>();
+      await tester.pumpAndSettle();
+      expect(find.byType(GraphBranchListBar), findsOneWidget);
+    });
   });
 }

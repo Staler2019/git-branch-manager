@@ -30,6 +30,7 @@ import 'sidebar_branches_provider.dart';
 import 'widgets/branch_folder_menu_items.dart';
 import 'widgets/branch_folder_row.dart';
 import 'widgets/branch_selection_action_bar.dart';
+import 'widgets/graph_branch_list_bar.dart';
 import 'widgets/branch_selection_shortcuts.dart';
 import 'widgets/branches_section_header.dart';
 import 'widgets/sidebar_filter_field.dart';
@@ -408,6 +409,25 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       branches,
       _filterQuery,
     );
+    // The graph bar (sidebar-graph-branch-filter-spec.html R9, R10): shown
+    // while the sidebar is narrowed -- a query, or Local branches only (ruling
+    // 2026-12-03 「local 開關打開可見沒問題」) -- or while the list has
+    // anything in it. Add takes every row the filters leave that is not
+    // listed yet -- rows inside a collapsed folder included, since collapsing
+    // is display state (ruling 2026-12-03 「都照建議」). filterBranches does
+    // not pin HEAD, so a HEAD row that does not match is not counted
+    // (「s4只顯示wip」).
+    final List<String> graphList = ref.watch(
+      graphBranchFilterProvider(widget.identity),
+    );
+    final bool sidebarNarrowed = _filterQuery.trim().isNotEmpty || localOnly;
+    final List<String> graphAddable = sidebarNarrowed
+        ? <String>[
+            for (final RefInfo b in filteredBranches)
+              if (!graphList.contains(b.fullName)) b.fullName,
+          ]
+        : const <String>[];
+    final bool showGraphBar = sidebarNarrowed || graphList.isNotEmpty;
     final Set<String> gonePendingRefs = session.gonePendingRefs;
     final bool anyGoneSelectable = filteredBranches.any(
       (RefInfo b) => isGoneAndBulkSelectable(
@@ -545,8 +565,33 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           SizedBox(
             key: SidebarPanel.selectionSlotKey,
             height: GbmSpacing.space6,
+            // Shared with the graph bar (G10-A, 「A，共用那一格」): a
+            // multi-selection takes the slot over, and the graph bar comes
+            // back when it clears.
             child: selection.isEmpty
-                ? null
+                ? (showGraphBar
+                      ? GraphBranchListBar(
+                          count: graphList.length,
+                          total: allBranches.length,
+                          addCount: graphAddable.length,
+                          onAdd: () => unawaited(
+                            ref
+                                .read(
+                                  graphBranchFilterProvider(widget.identity)
+                                      .notifier,
+                                )
+                                .addAll(graphAddable),
+                          ),
+                          onClear: () => unawaited(
+                            ref
+                                .read(
+                                  graphBranchFilterProvider(widget.identity)
+                                      .notifier,
+                                )
+                                .clear(),
+                          ),
+                        )
+                      : null)
                 : BranchSelectionActionBar(
                     count: selection.length,
                     onClear: () => _selectionController.state =

@@ -227,6 +227,22 @@ List<RefInfo> mergeLocalAndRemoteBranches(
   return <RefInfo>[...localBranches, ...remoteOnly];
 }
 
+/// The local branches of [merged] -- the sidebar's "Local branches only"
+/// toggle (design: docs/claude-design-demo/sidebar-local-only-filter-spec.html).
+///
+/// [merged] is [mergeLocalAndRemoteBranches]'s output. Keyed on
+/// [RefInfo.kind], never on the name: the merge rewrites a remote-only row's
+/// `shortName` to drop its `<remote>/` prefix, so by name it is
+/// indistinguishable from a local branch, while its `kind` is carried over
+/// unchanged. A local branch is kept whether or not it tracks anything --
+/// "remote-only" means not checked out, not "has an upstream".
+///
+/// Applied before [filterBranches], so the query, the hit/total count, the
+/// tree and the History convergence all read one list.
+List<RefInfo> localBranchesOnly(List<RefInfo> merged) => merged
+    .where((ref) => ref.kind == RefKind.localBranch)
+    .toList(growable: false);
+
 /// Filters [branches] to those whose [RefInfo.shortName] matches [query]
 /// under [matchesBranchFilter] (Cmd/Ctrl+Shift+E "Filter branches", see
 /// gbm_action_id.dart's `editFilterBranches`). Matching is flat against the

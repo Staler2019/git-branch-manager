@@ -588,6 +588,67 @@ void main() {
     });
   });
 
+  group('localBranchesOnly', () {
+    RefInfo local(String name, {String upstream = ''}) => RefInfo(
+      fullName: 'refs/heads/$name',
+      shortName: name,
+      kind: RefKind.localBranch,
+      target: 'l-$name',
+      upstream: upstream,
+      ahead: 0,
+      behind: 0,
+      hasTrackingInfo: upstream.isNotEmpty,
+      isGone: false,
+      isHead: false,
+      isSymbolic: false,
+      worktreePath: '',
+    );
+
+    RefInfo remote(String branch) => RefInfo(
+      fullName: 'refs/remotes/origin/$branch',
+      shortName: 'origin/$branch',
+      kind: RefKind.remoteBranch,
+      target: 'r-$branch',
+      upstream: '',
+      ahead: 0,
+      behind: 0,
+      hasTrackingInfo: false,
+      isGone: false,
+      isHead: false,
+      isSymbolic: false,
+      worktreePath: '',
+    );
+
+    // Fed the real merged list, not a hand-built one: the merge rewrites a
+    // remote-only row's shortName to drop 'origin/', so a filter keyed on the
+    // name could pass a hand-built fixture and fail the sidebar's real input.
+    test('drops the remote-only rows of a merged list and keeps every local '
+        'branch, tracking or not', () {
+      final merged = mergeLocalAndRemoteBranches(
+        [local('main', upstream: 'refs/remotes/origin/main'), local('wip')],
+        [remote('main'), remote('release/0.5'), remote('askpass')],
+      );
+      expect(merged.map((r) => r.shortName), [
+        'main',
+        'wip',
+        'release/0.5',
+        'askpass',
+      ]);
+
+      expect(localBranchesOnly(merged).map((r) => r.fullName), [
+        'refs/heads/main',
+        'refs/heads/wip',
+      ]);
+    });
+
+    test('is empty when the repository has only remote-only branches', () {
+      final merged = mergeLocalAndRemoteBranches([], [remote('main')]);
+
+      expect(merged, hasLength(1));
+      expect(localBranchesOnly(merged), isEmpty);
+    });
+  });
+
   group('fetchableRefsInFolder', () {
     RefInfo localWithUpstream({
       required String shortName,

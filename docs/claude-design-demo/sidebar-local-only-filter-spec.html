@@ -1,0 +1,483 @@
+<title>Sidebar Remote-only Toggle Spec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+<style>
+/* ============================================================
+   PAGE CHROME TOKENS (--pg-*) — copied from
+   sidebar-selection-collapse-spec.html so the two pages match.
+   Namespaced away from the mockup tokens (--gbm-*).
+   ============================================================ */
+:root {
+  --pg-ground:#f4f5f7; --pg-surface:#ffffff; --pg-sunken:#eceef1;
+  --pg-line:#dcdfe4; --pg-line-strong:#c3cad1;
+  --pg-ink:#14181d; --pg-ink-2:#4f5966; --pg-ink-3:#6b7684;
+  --pg-accent:#1857b8; --pg-good:#137a3f; --pg-bad:#b32c2c; --pg-warn:#a2620f;
+  --step--1:.8125rem; --step-0:.9375rem; --step-1:1.125rem; --step-2:1.5rem; --step-4:2.75rem;
+  --measure:68ch; --rail:1px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-ground:#0b0e12; --pg-surface:#12161c; --pg-sunken:#0e1116;
+    --pg-line:#232a33; --pg-line-strong:#333c47;
+    --pg-ink:#e7edf4; --pg-ink-2:#9aa4b1; --pg-ink-3:#6f7885;
+    --pg-accent:#6fa8ff; --pg-good:#3fb950; --pg-bad:#ff6a63; --pg-warn:#d29922;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-ground:#0b0e12; --pg-surface:#12161c; --pg-sunken:#0e1116;
+  --pg-line:#232a33; --pg-line-strong:#333c47;
+  --pg-ink:#e7edf4; --pg-ink-2:#9aa4b1; --pg-ink-3:#6f7885;
+  --pg-accent:#6fa8ff; --pg-good:#3fb950; --pg-bad:#ff6a63; --pg-warn:#d29922;
+  color-scheme:dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { background:var(--pg-ground); color:var(--pg-ink); font-family:"Inter","PingFang TC","Noto Sans TC",-apple-system,sans-serif; font-size:var(--step-0); line-height:1.6; -webkit-font-smoothing:antialiased; margin:0; }
+.wrap { max-width:1180px; margin:0 auto; padding-block:0 6rem; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+.masthead { display:flex; flex-direction:column; gap:1rem; padding:clamp(2.5rem,6vw,4.5rem) 0 2rem; border-bottom:var(--rail) solid var(--pg-line); }
+.eyebrow { font-family:"JetBrains Mono",monospace; font-size:.6875rem; font-weight:500; letter-spacing:.14em; text-transform:uppercase; color:var(--pg-ink-3); display:flex; flex-wrap:wrap; gap:.5rem 1.25rem; }
+h1 { font-size:var(--step-4); font-weight:700; line-height:1.08; letter-spacing:-.022em; text-wrap:balance; margin:0; }
+.standfirst { font-size:var(--step-1); line-height:1.5; color:var(--pg-ink-2); max-width:var(--measure); margin:0; }
+.status-row { display:flex; flex-wrap:wrap; gap:.5rem; }
+.pill { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.04em; padding:.3rem .6rem; border-radius:3px; border:var(--rail) solid var(--pg-line-strong); color:var(--pg-ink-2); background:var(--pg-surface); white-space:nowrap; }
+.pill.is-ratified { border-color:var(--pg-good); color:var(--pg-good); }
+.pill.is-open { border-color:var(--pg-warn); color:var(--pg-warn); }
+section { padding-top:3.5rem; }
+.sec-head { display:flex; align-items:baseline; gap:.875rem; margin-bottom:.5rem; }
+.sec-num { font-family:"JetBrains Mono",monospace; font-size:.75rem; font-weight:700; color:var(--pg-accent); letter-spacing:.04em; }
+h2 { font-size:var(--step-2); font-weight:650; letter-spacing:-.016em; margin:0; }
+h3 { font-size:var(--step-1); font-weight:600; margin:2.25rem 0 .5rem; }
+.lede { color:var(--pg-ink-2); max-width:var(--measure); margin:0 0 1.5rem; }
+p { max-width:var(--measure); margin:0 0 1rem; }
+code { font-family:"JetBrains Mono",monospace; font-size:.875em; background:var(--pg-sunken); border:var(--rail) solid var(--pg-line); padding:.08em .35em; border-radius:3px; }
+.tablewrap { overflow-x:auto; border:var(--rail) solid var(--pg-line); border-radius:4px; background:var(--pg-surface); }
+table { border-collapse:collapse; width:100%; font-size:var(--step--1); }
+th, td { text-align:left; padding:.7rem .9rem; border-bottom:var(--rail) solid var(--pg-line); vertical-align:top; }
+thead th { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; text-transform:uppercase; color:var(--pg-ink-3); font-weight:500; background:var(--pg-sunken); }
+tbody tr:last-child td { border-bottom:none; }
+td.num { font-family:"JetBrains Mono",monospace; color:var(--pg-ink-3); white-space:nowrap; }
+.rec { color:var(--pg-good); font-weight:600; }
+.stage-controls { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; margin-bottom:1.25rem; padding:.75rem .9rem; background:var(--pg-surface); border:var(--rail) solid var(--pg-line); border-radius:4px; }
+.stage-controls .label { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; text-transform:uppercase; color:var(--pg-ink-3); }
+.themebtns { display:flex; gap:.25rem; flex-wrap:wrap; }
+.themebtn { font:500 .75rem/1 "Inter",sans-serif; padding:.45rem .7rem; border-radius:3px; cursor:pointer; border:var(--rail) solid var(--pg-line-strong); background:var(--pg-surface); color:var(--pg-ink-2); }
+.themebtn:hover { border-color:var(--pg-accent); color:var(--pg-ink); }
+.themebtn[aria-pressed="true"] { background:var(--pg-accent); border-color:var(--pg-accent); color:#fff; }
+.grid4 { display:grid; gap:1.25rem; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); }
+.specimen { display:flex; flex-direction:column; gap:.625rem; min-width:0; }
+.specimen-head { display:flex; align-items:center; gap:.5rem; }
+.specimen-tag { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; padding:.2rem .5rem; border-radius:3px; font-weight:500; color:var(--pg-good); border:var(--rail) solid var(--pg-good); }
+.specimen-tag.alt { color:var(--pg-ink-3); border-color:var(--pg-ink-3); }
+.specimen-note { font-size:var(--step--1); color:var(--pg-ink-3); }
+.stage { padding:1.75rem 1rem; border-radius:4px; border:var(--rail) solid var(--pg-line); background:var(--gbm-surface-app); display:flex; justify-content:center; overflow-x:auto; }
+
+/* ============================================================
+   MOCKUP TOKENS (--gbm-*) — verbatim from
+   docs/design/tokens-reference.md (palette blocks, lines 13-46;
+   --shadow-lg lines 79/88). --gbm-ref-chip-text is app-only:
+   tokens.dart refChipText (no spec token; lines 284/335/388).
+   Defined on .stage ONLY; the two theme selectors sit on .stage too.
+   ============================================================ */
+.stage {
+  --gbm-surface-app:#f7f8f9; --gbm-surface-panel:#ffffff; --gbm-surface-sunken:#eef0f2;
+  --gbm-surface-hover:#eef0f2; --gbm-surface-overlay:#ffffff;
+  --gbm-border-subtle:#dfe3e7; --gbm-border-default:#c3cad1;
+  --gbm-text-primary:#171b1f; --gbm-text-secondary:#4f5966; --gbm-text-tertiary:#6b7684; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#eaf1fe;
+  --gbm-warning:#c97a17; --gbm-ref-chip-text:#1857b8; --gbm-shadow-lg:0 12px 32px rgba(0,0,0,.18);
+}
+.stage[data-app-theme="dark-technical"] {
+  --gbm-surface-app:#0d1117; --gbm-surface-panel:#0d1117; --gbm-surface-sunken:#010409;
+  --gbm-surface-hover:#161b22; --gbm-surface-overlay:#1c2128;
+  --gbm-border-subtle:#21262d; --gbm-border-default:#30363d;
+  --gbm-text-primary:#e6edf3; --gbm-text-secondary:#9198a1; --gbm-text-tertiary:#6e7681; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#0d2a4d;
+  --gbm-warning:#d29922; --gbm-ref-chip-text:#eaf1fe; --gbm-shadow-lg:0 16px 40px rgba(0,0,0,.6);
+}
+.stage[data-app-theme="light-ide"] {
+  --gbm-surface-app:#ffffff; --gbm-surface-panel:#ffffff; --gbm-surface-sunken:#f5f6f8;
+  --gbm-surface-hover:#f0f2f5; --gbm-surface-overlay:#ffffff;
+  --gbm-border-subtle:#eaecef; --gbm-border-default:#dcdfe4;
+  --gbm-text-primary:#1c2128; --gbm-text-secondary:#57606a; --gbm-text-tertiary:#8b949e; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#eaf1fe;
+  --gbm-warning:#9a6700; --gbm-ref-chip-text:#1857b8; --gbm-shadow-lg:0 12px 32px rgba(0,0,0,.18);
+}
+
+/* ============================================================
+   THE SPECIMEN. Sources beside each declaration:
+     [KIT]  .gbm-* component CSS in the spec bundle
+     [P02]  spec page 02 item 14 (filter) / BRANCH_STATES
+     [P09]  spec page 09 SPLITTERS (main.sidebar def 250, min 180)
+     [APP]  the shipped Flutter widget (file:line in section 06)
+   Anything else is in section 05 (Inferred).
+   ============================================================ */
+.sb {
+  width:250px;                                                   /* [P09] main.sidebar def 250px */
+  flex:0 0 auto;                                                 /* page-chrome: keeps the specimen at its width */
+  background:var(--gbm-surface-panel);                           /* [APP] colors.surfacePanel */
+  border-right:1px solid var(--gbm-border-subtle);               /* [APP] borderSubtle */
+  font-family:"Inter",sans-serif;                                /* [KIT] --font-ui first face */
+  color:var(--gbm-text-primary);                                 /* page-chrome: default ink; every drawn text sets its own [APP] colour */
+  display:flex; flex-direction:column; padding-bottom:8px;       /* page-chrome: layout glue + breathing room */
+}
+.sb.narrow { width:180px; }                                      /* [P09] main.sidebar min 180px */
+.sb-hdr { padding:12px 4px 4px 12px; font-size:11px; font-weight:600; letter-spacing:.5px; color:var(--gbm-text-tertiary); }  /* [APP] BranchesSectionHeader */
+
+/* SidebarFilterField row: Expanded field | [hits/total] | NEW toggle */
+.sb-filter { display:flex; align-items:center; padding:0 12px 8px 12px; }   /* [APP] LTRB space3,0,space3,space2 */
+.sb-filter .box {
+  flex:1; min-width:0; height:28px;                              /* [APP] SizedBox(height: 28) */
+  display:flex; align-items:center; gap:0;
+  background:var(--gbm-surface-sunken);                          /* [APP] fillColor surfaceSunken */
+  border:1px solid var(--gbm-border-subtle);                     /* [APP] enabledBorder borderSubtle */
+  border-radius:4px;                                             /* [APP] BorderRadius.circular(4) */
+  font-size:12.5px; color:var(--gbm-text-tertiary);              /* [APP] textSm, hint textTertiary */
+}
+.sb-filter .box .q { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }   /* page-chrome: layout glue */
+.sb-filter .box .slot svg { width:14px; height:14px; }          /* [APP] Icon(Icons.search / Icons.close, size: 14); glyph is Lucide, see I7 */
+.sb-filter .box.has-q .q { color:var(--gbm-text-primary); }      /* [APP] style textPrimary */
+.sb-filter .box .slot { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; color:var(--gbm-text-tertiary); }  /* [APP] _iconSlot 28, icon 14 textTertiary */
+.sb-filter .count {
+  padding-left:8px;                                              /* [APP] left space2 */
+  font-size:11px; color:var(--gbm-text-tertiary);                /* [APP] textXs, textTertiary */
+  font-variant-numeric:tabular-nums; white-space:nowrap;         /* [APP] tabularFigures */
+}
+.sb-filter .gap { width:8px; flex:0 0 auto; }                    /* I1 (no source; space2 chosen to match the count's left pad) */
+
+/* .gbm-iconbtn — GbmIconButton, reused unchanged */
+.gbm-iconbtn {
+  width:28px; height:28px;                                       /* [KIT] .gbm-iconbtn; [APP] GbmIconButton 28x28 */
+  display:inline-flex; align-items:center; justify-content:center;
+  border-radius:6px;                                             /* [KIT] --radius-md; [APP] radiusMd */
+  border:1px solid transparent; background:transparent;          /* [KIT] */
+  color:var(--gbm-text-secondary); cursor:pointer;               /* [KIT] text-secondary */
+  padding:0; flex:0 0 auto;                                      /* page-chrome: resets <button> defaults; IconButton padding: EdgeInsets.zero [APP] */
+}
+.gbm-iconbtn:hover { background:var(--gbm-surface-hover); color:var(--gbm-text-primary); }   /* [KIT] :hover */
+.gbm-iconbtn.active { background:var(--gbm-accent-subtle); color:var(--gbm-accent); }       /* [KIT] .active */
+.gbm-iconbtn svg { width:14px; height:14px; }                    /* [APP] commit_graph_view.dart's GbmIconButton icon 14 */
+
+.gbm-row {                                                       /* BranchTreeItem / BranchFolderRow */
+  height:26px;                                                   /* [APP] rowHeightCompact (KIT .gbm-row itself uses comfortable 34) */
+  display:flex; align-items:center; gap:8px;                     /* [KIT] gap --space-2 */
+  padding:0 8px; border-radius:4px;                              /* [APP] horizontal space2; [KIT] --radius-sm */
+  font-size:12.5px; cursor:pointer; user-select:none;            /* [APP] textSm; [KIT] cursor:pointer */
+}
+.gbm-row:hover { background:var(--gbm-surface-hover); }         /* [KIT] .gbm-row:hover */
+.gbm-row .ic { width:13px; height:13px; flex:0 0 auto; display:inline-flex; }   /* [APP] LucideIcon size 13 */
+.gbm-row .ic svg { width:13px; height:13px; }                   /* [APP] LucideIcon size 13 */
+.gbm-row .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gbm-row.head .nm { font-weight:600; }                           /* [APP] HEAD row semibold */
+.gbm-row.local .ic { color:var(--gbm-ref-chip-text); }           /* [APP] non-current local: chip.text = refChipText */
+.gbm-row.head .ic { color:var(--gbm-accent); }                   /* [APP] current: textOnAccent chip -> colors.accent */
+.gbm-row.tag .ic { color:var(--gbm-warning); }                   /* [APP] ref_chip_colors.dart tag text = warning */
+.gbm-row.remote > * { opacity:.62; }                             /* [P02] BRANCH_STATES 半透明; [APP] Opacity(0.62) wraps content only, not the hover/selected fill */
+.gbm-row.remote .ic { color:var(--gbm-text-tertiary); }          /* [APP] remote-only icon textTertiary */
+.gbm-row.folder { color:var(--gbm-text-secondary); }             /* [APP] folder textSecondary */
+.gbm-row .chev { width:32px; flex:0 0 auto; text-align:center; font-size:18px; line-height:1; color:var(--gbm-text-secondary); }   /* [APP] branch_folder_row.dart slot minWidth 32, glyph 18 */
+.gbm-row .more { width:32px; flex:0 0 auto; }                    /* [APP] branch_tree_item.dart trailing ⋯ slot 32 (drawn empty: shows on hover) */
+.tree { padding:0 4px; }                                         /* [APP] sidebar_panel.dart Padding(horizontal: space1) */
+.gbm-row .badge { font-size:11px; color:var(--gbm-text-tertiary); }  /* [P02] BRANCH_STATES 'local' badge; [APP] textXs */
+.sec-lbl { padding:8px 4px 4px 8px; font-size:11px; font-weight:600; letter-spacing:.5px; color:var(--gbm-text-tertiary); }  /* [APP] SidebarSectionLabel */
+.empty { padding:12px; text-align:center; font-size:12.5px; color:var(--gbm-text-tertiary); }  /* [APP] 'No matches' all(space3), textSm, textTertiary */
+
+/* View menu specimen */
+.gbm-menu {
+  background:var(--gbm-surface-overlay); border:1px solid var(--gbm-border-default);  /* [KIT] .gbm-menu */
+  border-radius:6px; padding:4px; min-width:220px; font-size:12.5px;                 /* [KIT] --radius-md, 4px, 220, --text-sm */
+  font-family:"Inter",sans-serif;                                                     /* [KIT] --font-ui */
+  color:var(--gbm-text-primary);                                                      /* [KIT] .gbm-menu-item color text-primary */
+  box-shadow:var(--gbm-shadow-lg);                                                    /* [KIT] --shadow-lg, per theme */
+}
+.gbm-menu-item { display:flex; align-items:center; gap:12px; padding:6px 10px; border-radius:4px; justify-content:space-between; }  /* [KIT] .gbm-menu-item */
+.gbm-menu-item:hover, .gbm-menu-item.hl { background:var(--gbm-accent); color:var(--gbm-text-on-accent); }   /* [KIT] :hover */
+.gbm-menu-submenu-arrow { color:var(--gbm-text-tertiary); font-size:11px; }   /* [KIT] .gbm-menu-submenu-arrow */
+.gbm-menu-item.hl .gbm-menu-submenu-arrow, .gbm-menu-item:hover .gbm-menu-submenu-arrow { color:inherit; }  /* page-chrome: legible on the accent fill */
+.gbm-menu-item.new { outline:1px dashed var(--pg-accent); outline-offset:-1px; }   /* page-chrome annotation, not UI */
+
+.anno { outline:1px dashed var(--pg-accent); outline-offset:1px; }   /* page-chrome annotation, not UI */
+</style>
+<div class="wrap">
+  <header class="masthead">
+    <div class="eyebrow"><span>git-branch-manager · design spec</span><span>branch feat/add-local-filter-on-branch-list</span><span>2026-12-02</span></div>
+    <h1>Sidebar：一鍵隱藏 remote-only 分支</h1>
+    <p class="standfirst" style="font-size:var(--step--1)">D1–D4 裁定 2026-12-02（逐字）：D1「git-branch（建議）」；D2「扣掉，顯示 1/6（建議）」；D3「改用 Local branches only」；D4「只清 query（建議）」。</p>
+    <p class="standfirst" style="font-size:var(--step--1)">使用者裁定 2026-12-02（逐字）：語意「local only ,因為要新增icon 跟對應位置，所以要畫設計稿」；位置「Filter 框旁 + View 選單」；記憶「每個 repo、跨重開 app 保存」。</p>
+    <p class="standfirst">origin 分支一多，本機分支就被淹沒。filter 框右邊加一個開關，打開後 BRANCHES 只剩本機分支；View 選單也有同一個開關。狀態每個 repo 各自記住，重開 app 仍在。</p>
+    <div class="status-row">
+      <span class="pill is-ratified">裁定：local only 開關</span>
+      <span class="pill is-ratified">裁定：Filter 框旁 + View 選單</span>
+      <span class="pill is-ratified">裁定：per-repo、跨重開保存</span>
+      <span class="pill is-ratified">D1 = A git-branch</span>
+      <span class="pill is-ratified">D2 = A 1/6</span>
+      <span class="pill is-ratified">D3 = Local branches only</span>
+      <span class="pill is-ratified">D4 = A 只清 query</span>
+    </div>
+  </header>
+
+  <section id="live">
+    <div class="sec-head"><span class="sec-num">01</span><h2>互動樣本</h2></div>
+    <p class="lede">點 filter 框右邊的按鈕切換開關，也可以在框裡打字。半透明、雲朵圖示的就是 remote-only 列（還沒 checkout 到本機的分支）。</p>
+    <div class="stage-controls">
+      <span class="label">App theme</span>
+      <div class="themebtns" role="group" aria-label="Preview theme">
+        <button class="themebtn" type="button" data-theme-btn="neutral-professional" aria-pressed="false">neutral-professional</button>
+        <button class="themebtn" type="button" data-theme-btn="dark-technical" aria-pressed="true">dark-technical</button>
+        <button class="themebtn" type="button" data-theme-btn="light-ide" aria-pressed="false">light-ide</button>
+      </div>
+      <span class="label">Sidebar width</span>
+      <div class="themebtns" role="group" aria-label="Sidebar width">
+        <button class="themebtn" type="button" data-width-btn="250" aria-pressed="true">250 (def)</button>
+        <button class="themebtn" type="button" data-width-btn="180" aria-pressed="false">180 (min)</button>
+      </div>
+      <span class="label">Query</span>
+      <input id="live-q" type="text" placeholder="試試 gc 或 askpass" style="font:inherit;font-size:.8125rem;padding:.3rem .5rem;border:1px solid var(--pg-line-strong);border-radius:3px;background:var(--pg-surface);color:var(--pg-ink);width:10rem">
+    </div>
+    <div class="stage" data-stage data-app-theme="dark-technical">
+      <div class="sb" id="live-sb"></div>
+    </div>
+  </section>
+
+  <section id="states">
+    <div class="sec-head"><span class="sec-num">02</span><h2>四種狀態</h2></div>
+    <p class="lede">同一份資料：6 條分支（3 本機、3 remote-only）、2 個 tag、1 個 stash。</p>
+    <div class="grid4">
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag">A</span><span class="specimen-note">關（預設）：和現在完全一樣</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-static='{"on":false,"q":""}'></div></div></div>
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag">B</span><span class="specimen-note">開：remote-only 列消失，按鈕 active</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-static='{"on":true,"q":""}'></div></div></div>
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag">C</span><span class="specimen-note">開 + query「gc」：兩條件 AND；計數見 D2</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-static='{"on":true,"q":"gc"}'></div></div></div>
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag">D</span><span class="specimen-note">開 + query「askpass」：只有 remote-only 命中 → 沿用現有「No matches」</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-static='{"on":true,"q":"askpass"}'></div></div></div>
+    </div>
+  </section>
+
+  <section id="menu">
+    <div class="sec-head"><span class="sec-num">03</span><h2>View 選單</h2></div>
+    <p class="lede">新項目放在 <code>Toggle sidebar</code> 之後（兩者都是 sidebar 的事）。虛線框只是標注。項目沒有勾選記號：現有的 View 選單模型沒有 checked 狀態，<code>Full file</code>、<code>Status bar</code> 也一樣是名詞式的切換項。</p>
+    <div class="stage" data-stage data-app-theme="dark-technical">
+      <div class="gbm-menu" role="menu">
+        <div class="gbm-menu-item">History</div>
+        <div class="gbm-menu-item">Working copy</div>
+        <div class="gbm-menu-item">Next tab</div>
+        <div class="gbm-menu-item">File list as tree</div>
+        <div class="gbm-menu-item">Full file</div>
+        <div class="gbm-menu-item">Graph columns <span class="gbm-menu-submenu-arrow">›</span></div>
+        <div class="gbm-menu-item">Commit detail</div>
+        <div class="gbm-menu-item">Toggle sidebar</div>
+        <div class="gbm-menu-item new hl">Local branches only</div>
+        <div class="gbm-menu-item">Status bar</div>
+        <div class="gbm-menu-item">Log</div>
+        <div class="gbm-menu-item">Reset panel sizes</div>
+        <div class="gbm-menu-item">Refresh</div>
+        <div class="gbm-menu-item">Theme <span class="gbm-menu-submenu-arrow">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="rules">
+    <div class="sec-head"><span class="sec-num">04</span><h2>行為規則與出處</h2></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>規則</th><th>出處</th></tr></thead>
+      <tbody>
+        <tr><td class="num">R1</td><td>開關打開時，BRANCHES 不畫 remote-only 列（<code>RefKind.remoteBranch</code>）。有 upstream 的本機分支、沒有 upstream 的本機分支（<code>local</code> badge）、gone 的本機分支都照常顯示。</td><td>[裁定] local only；remote-only 的定義 [P02] BRANCH_STATES「Remote only（未 checkout）」</td></tr>
+        <tr><td class="num">R2</td><td>按鈕放在 filter 列最右邊：<code>[ 輸入框 ][ 命中/總數 ][ 按鈕 ]</code>。命中數只在有 query 時出現，放在按鈕左邊，按鈕位置才不會因為打字而跳動。</td><td>[裁定] Filter 框旁；順序見 I2</td></tr>
+        <tr><td class="num">R3</td><td>按鈕就是現有的 <code>GbmIconButton</code>：28×28、radius 6；關時透明＋<code>textSecondary</code>，hover <code>surfaceHover</code>＋<code>textPrimary</code>，開時 <code>accentSubtle</code> 底＋<code>accent</code> 圖示。不做新元件。</td><td>[KIT] <code>.gbm-iconbtn</code> / <code>.active</code>；[APP] <code>gbm_icon_button.dart</code></td></tr>
+        <tr><td class="num">R4</td><td>開關與 query 是 AND：先拿掉 remote-only，再套 P02-14 的比對規則。資料夾全展開、Esc 清空、↓ 進第一個結果都不變；Esc 只清 query，不動開關（D4 = A）。</td><td>[P02-14]；Esc 見 D4／I3</td></tr>
+        <tr><td class="num">R5</td><td>TAGS、STASH 不受開關影響。</td><td>[裁定] 只針對分支</td></tr>
+        <tr><td class="num">R6</td><td>BRANCHES 標題的待清理數量（pending cleanup badge）不受開關影響，照舊數未過濾的清單。</td><td>[APP] <code>sidebar_panel.dart</code> 的註解：「is a fact about the repository, not about what the filter box happens to be showing」</td></tr>
+        <tr><td class="num">R7</td><td>「Select all gone」、Ctrl/Cmd+A、↓ 都只作用在畫面上看得到的列。被隱藏的 remote-only 列如果在選取裡，會被移出選取。</td><td>[APP] 既有 <code>filteredBranches</code> / <code>_pruneSelection</code> 的規則：「only selects branches that are currently visible」</td></tr>
+        <tr><td class="num">R8</td><td>開關打開但一條本機分支都沒有（例如剛 clone、detached HEAD）時，BRANCHES 區顯示一行 <code>No local branches</code>；TAGS、STASH 照常顯示。現有的 <code>branches.isEmpty → 'No branches'</code> 會把整個 tree 換掉（連 tags/stash），所以開關不能餵給那個判斷。</td><td>[APP] <code>sidebar_panel.dart</code> 的 <code>'No branches'</code> 分支；文案見 I4</td></tr>
+        <tr><td class="num">R9</td><td>History 收斂（query 只命中一條分支時 graph 收成一條線）讀同一份已過濾清單。</td><td>[APP] <code>graph_filter_convergence.dart</code>：「[branches] must be the merged local ∪ remote-only list the sidebar renders」</td></tr>
+        <tr><td class="num">R10</td><td>開關狀態每個 repo 各自記住，存在 SharedPreferences，重開 app 仍在；sidebar 隱藏再顯示也保留。</td><td>[裁定] per-repo、跨重開</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="decisions">
+    <div class="sec-head"><span class="sec-num">05</span><h2>裁定與 Inferred</h2></div>
+
+    <h3>D1：按鈕圖示 — 已裁定 A</h3>
+    <div class="grid4">
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag">A · 建議</span><span class="specimen-note"><code>git-branch</code>：本機分支列自己的圖示</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-icon-demo="git-branch"></div></div></div>
+      <div class="specimen"><div class="specimen-head"><span class="specimen-tag alt">B</span><span class="specimen-note"><code>cloud</code>：remote-only 列的圖示，「開」表示雲朵被濾掉</span></div>
+        <div class="stage" data-stage data-app-theme="dark-technical"><div class="sb" data-icon-demo="cloud"></div></div></div>
+    </div>
+    <ul>
+      <li><strong>A 的理由</strong>：開關打開時，畫面上剩下的每一列都是這個圖示，按鈕的 active 顏色等於在說「只剩這種」。<code>git-branch.svg</code> 已經在 <code>assets/icons/</code>，不用新增素材。</li>
+      <li><strong>B 的問題</strong>：active（藍色強調）的雲朵讀起來像「顯示雲端」，意思剛好相反。</li>
+      <li><strong>排除</strong> <code>cloud-off</code>：BRANCH_STATES 已經用它表示「Remote 已刪除（gone）」，會撞義。<code>laptop</code> 等圖示目前沒有打包（<del>34</del> 33 個 svg 裡沒有）。</li>
+    </ul>
+
+    <h3>D2：開啟時「命中/總數」的分母 — 已裁定 A</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th></th><th>開 + query「gc」顯示</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td class="rec">A · 建議</td><td><code>1/6</code>（3 本機 + 2 tag + 1 stash）</td><td>分母是「這個框現在能比對到的東西」；開關打開後 remote-only 根本不在候選裡，算進分母會讓 <code>1/9</code> 看起來還有 8 個沒顯示，但其中 3 個是開關藏的，不是 query 藏的。</td></tr>
+        <tr><td>B</td><td><code>1/9</code></td><td>分母不隨開關變，總數永遠是 repo 的事實。</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>D3：命名 — 已裁定：Local branches only</h3>
+    <p><strong>裁定 2026-12-02：「改用 Local branches only」。</strong>下面是裁定前的建議，保留作為紀錄；實作以裁定為準：tooltip 與 View 選單都寫 <code>Local branches only</code>，action id <code>viewLocalBranchesOnly</code>。和 BRANCH_STATES「Local only（無 upstream）」字面接近的風險已知並接受。</p>
+    <p>BRANCH_STATES 已經有一個狀態叫「Local only（無 upstream）」，畫成 <code>local</code> badge，app 的無障礙標籤也唸成 <code>", local only"</code>（<code>branch_tree_item.dart</code>）。這個開關的意思是「只看本機分支」，和「沒有 upstream」不同，用同一個詞會撞義。所以建議所有可見文字都改說要藏的那一種：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>位置</th><th>建議文字</th><th>出處</th></tr></thead>
+      <tbody>
+        <tr><td>按鈕 tooltip（關）</td><td><del><code>Hide remote-only branches</code></del> → <code>Local branches only</code></td><td>Inferred；「remote-only」取自 BRANCH_STATES</td></tr>
+        <tr><td>按鈕 tooltip（開）</td><td><del><code>Show remote-only branches</code></del> → <code>Local branches only</code>（開關狀態由 active 底色表達）</td><td>Inferred；tooltip 說按下去會發生什麼</td></tr>
+        <tr><td>View 選單</td><td><del><code>Remote-only branches</code></del> → <code>Local branches only</code></td><td>名詞式，比照同選單的 <code>Status bar</code>、<code>Full file</code>、<code>Log</code></td></tr>
+        <tr><td>Action id（程式內部）</td><td><del><code>viewRemoteOnlyBranches</code></del> → <code>viewLocalBranchesOnly</code></td><td>比照 <code>viewStatusBar</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>按鈕沒有 <code>…</code>：不開 dialog、不刪東西（[UX-ellipsis-promises-a-dialog] 的反面）。不配快捷鍵：使用者沒要求，View 選單裡也有多項沒有快捷鍵。</p>
+
+    <h3>D4：Esc 要不要也關掉開關 — 已裁定 A</h3>
+    <p>P02-14 寫的是「Esc 清空並回到未過濾狀態」。這句寫成時還沒有這個開關，所以「未過濾」包不包括開關，spec 沒說。</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th></th><th>Esc 的效果</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td class="rec">A · 建議</td><td>只清 query，開關不動</td><td>開關是會存檔的偏好，query 是當下的動作（I3）。remote 多的 repo 會一直開著；如果每次按 Esc 都順手把它關掉，就得一直重開。</td></tr>
+        <tr><td>B</td><td>清 query，也把開關關掉</td><td>照字面讀「回到未過濾狀態」。</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Inferred：沒有出處、由我選的值</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>值</th><th>為什麼這樣選</th></tr></thead>
+      <tbody>
+        <tr><td class="num">I1</td><td>輸入框（或命中數）與按鈕之間距 8px（<code>space2</code>）</td><td>沿用同一列命中數已在用的 <code>space2</code> 左距。</td></tr>
+        <tr><td class="num">I2</td><td>順序：輸入框 → 命中數 → 按鈕</td><td>命中數有 query 時才出現；放按鈕左邊，按鈕永遠固定在最右邊。</td></tr>
+        <tr><td class="num">I3</td><td>Esc／清除按鈕只清 query，不動開關</td><td>開關是會保存的偏好，query 是當下在做的事（<code>branch_filter_repository.dart</code> 的註解：「a filter is something the user is doing now, not a setting」）。</td></tr>
+        <tr><td class="num">I4</td><td>空狀態文案 <code>No local branches</code>，樣式同 <code>No matches</code></td><td>和現有兩條空狀態文案同一種句型。</td></tr>
+        <tr><td class="num">I5</td><td><del>選單陰影以 rgba 近似</del></td><td><del>只是頁面上的樣本</del>。更正：<code>--shadow-lg</code> 有出處（tokens-reference.md:79／:88，dark 另有一組），已改成依主題取值，不再是 Inferred。</td></tr>
+        <tr><td class="num">I7</td><td>filter 框內放大鏡與 × 用 Lucide 線條畫</td><td>app 畫的是 Material <code>Icons.search</code>／<code>Icons.close</code>（14px），這頁沒有載入 Material 字型；只影響樣本，不是設計要改的東西。</td></tr>
+        <tr><td class="num">I6</td><td>View 選單裡的位置：<code>Toggle sidebar</code> 之後</td><td>兩者都和 sidebar 有關，放在一起。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="xcheck">
+    <div class="sec-head"><span class="sec-num">06</span><h2>實作對照與稽核</h2></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>元素</th><th>現行 app</th><th>本設計</th></tr></thead>
+      <tbody>
+        <tr><td>Filter 列</td><td><code>sidebar_filter_field.dart</code> LTRB 12/0/12/8（:72-77）、h28（:82）、r4（:67）、填色 <code>surfaceSunken</code>（:133）、框線 <code>borderSubtle</code>（:134-135）</td><td>不變；<code>Row</code> 尾端多一個按鈕</td></tr>
+        <tr><td>命中數</td><td><code>sidebar_filter_field.dart:146-158</code> 左距 <code>space2</code>，textXs，tabular</td><td>不變（分母見 D2）</td></tr>
+        <tr><td>按鈕</td><td><code>gbm_icon_button.dart</code> 28×28，radiusMd，hover/active 照 KIT</td><td>直接重用，傳 <code>active</code>＋<code>tooltip</code></td></tr>
+        <tr><td>按鈕圖示</td><td><code>LucideIcon</code> 不讀 <code>IconTheme</code>：沒傳 color 時是 svg 原本的黑色；有傳就蓋掉 <code>GbmIconButton</code> 的 <code>iconColor</code>（<code>commit_graph_view.dart</code> 傳死 <code>textTertiary</code>，所以它的 hover/active 色不會出現）</td><td>實作時要讓圖示拿到 <code>GbmIconButton</code> 的狀態色，否則 active 的藍色畫不出來。這是實作細節，不改畫面</td></tr>
+        <tr><td>Remote-only 列</td><td><code>branch_tree_item.dart:173,209-216,391-392</code> cloud、textTertiary、opacity 0.62</td><td>不變；開關打開時不畫</td></tr>
+        <tr><td>空狀態</td><td><code>sidebar_panel.dart:535-544</code> <code>'No branches'</code> 換掉整個 tree；<code>:568-582</code> <code>'No matches'</code></td><td>新增 <code>No local branches</code>（R8 / I4），放在 scroll column 裡</td></tr>
+        <tr><td>View 選單</td><td><code>gbm_menu_model.dart:175-215</code> 13 項</td><td>14 項</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin-top:1rem">樣本省略的部分（不在這次改動範圍，現行 app 都不變）：BRANCHES 上方的 repository 按鈕、BRANCHES 標題列的待清理 badge／select-all-gone／＋ 按鈕、filter 下方 24px 的選取列空間、TAGS／STASH 標題的 chevron 與數量、View 選單的快捷鍵文字。</p>
+    <p style="margin-top:1rem">註：P02 的 sidebar mockup（180px 寬、23px 輸入框、10px 字、命中數畫在輸入框<em>裡面</em>）是縮小示意圖。現行 app 把命中數畫在輸入框外面、輸入框 radius 4（KIT <code>.gbm-input</code> 是 6、h30），這兩處和 spec 的差異是既有的，不在這一輪的範圍，這裡只照 app 現況畫。</p>
+    <h3>稽核結果（ui-spec-design 的六項）</h3>
+    <div class="tablewrap"><table id="audit">
+      <thead><tr><th>#</th><th>稽核</th><th>結果</th></tr></thead>
+      <tbody>
+        <tr><td class="num">1</td><td>無出處的值</td><td data-audit="1">specimen CSS 每一個數值／顏色旁都標了 [KIT]/[APP]/[P02]/[P09] 或 page-chrome；腳本掃描後未標出處的行數 <strong>0</strong>。沒有出處的值列在 I1–I6。過程中抓到兩處：一行少標 [APP]（圖示 13px），以及巢狀列縮排原本畫 34px（自己選的），<del>改成 app 實際的 8+12＝20px</del>。更正：app 是外層 <code>space1</code> 4 ＋ 列內 8 ＋ 資料夾縮排 12 ＝ <strong>24px</strong>（頂層 12px），已照此重畫。<br><strong>spec-auditor 複核</strong>：72 個值，符合 46、不符 11、無出處 15。不符的 11 個全是樣本畫錯（非 HEAD 本機圖示色、remote 列半透明範圍、chevron slot 32、badge 字型、選單陰影、子選單箭頭、縮排、tag 列圖示、row 高的出處、放大鏡路徑與字形），都已修正；無出處的屬版面 glue 的已標 page-chrome，其餘列在 D1–D4／I1–I7 等你裁定。</td></tr>
+        <tr><td class="num">2</td><td>Token 覆蓋</td><td data-audit="2">三套 palette 各定義 <del>13</del> 16 個 <code>--gbm-*</code>（複核後加了 <code>warning</code>、<code>ref-chip-text</code>、<code>shadow-lg</code>）：used-but-undefined 0、dead 0（原本多定義了 <code>border-focus</code> 沒用到，已刪）。</td></tr>
+        <tr><td class="num">3</td><td>對比（WCAG）</td><td data-audit="3"><strong>新元件（按鈕）</strong>，非文字 UI 需 ≥3：關 <code>textSecondary</code> 7.11／6.50／6.39；hover 15.15／14.64／14.43；開 <code>accent</code> on <code>accentSubtle</code> <strong>3.30</strong>／3.85／3.30，三套都過，但只比門檻高一點。<br><strong>既有 token（只回報，不在這裡修）</strong>：命中數與空狀態 <code>textTertiary</code> 4.62／4.12／<strong>3.08</strong>；hint 在 <code>surfaceSunken</code> 上 4.04／4.47／<strong>2.84</strong>；選單 hover 白字 on accent 3.75（KIT 本身）。這些在現行 app 已是同樣的值。</td></tr>
+        <tr><td class="num">4</td><td>標籤配對</td><td data-audit="4">html.parser：mismatched 0、unclosed 0。</td></tr>
+        <tr><td class="num">5</td><td>實作對照</td><td data-audit="5">7 列對照：<del>5 列不變，2 列新增</del> 3 列不變（filter 列、命中數、remote-only 列）、2 列新增（按鈕、<code>No local branches</code>）、1 列重用（<code>GbmIconButton</code>）、1 列擴充（View 選單 13→14 項），另找到 1 個實作陷阱：<code>LucideIcon</code> 不讀 <code>IconTheme</code>，直接放進 <code>GbmIconButton</code> 會畫不出 active 的藍色。</td></tr>
+        <tr><td class="num">6</td><td>元件混淆</td><td data-audit="6">按鈕是 <code>.gbm-iconbtn</code>（工具列方形圖示按鈕），不是 <code>.gbm-btn-sm</code>（文字按鈕）也不是 <code>.gbm-tab</code>；active 用 <code>.active</code> 的 <code>accentSubtle</code>，不是 <code>.gbm-row.selected</code> 的 <code>surfaceSelected</code>。圖示避開 <code>cloud-off</code>（= gone）；文字避開「Local only」（= 無 upstream），見 D1／D3。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  // git-branch/cloud/search: verbatim from app_flutter/assets/icons/*.svg. x: Lucide upstream (no x.svg bundled).
+  // The app draws Material Icons.search/close in the filter box; Lucide stands in here (I7).
+  var IC = {
+    'git-branch': '<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>',
+    'cloud': '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+    'search': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/>',
+    'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
+  };
+  function svg(n){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+IC[n]+'</svg>'; }
+
+  var BR = [
+    {n:'feature/graph-cache', k:'local'},
+    {n:'feature/lane-allocator', k:'remote'},
+    {n:'fix/prune', k:'local', badge:'local'},
+    {n:'main', k:'local', head:true},
+    {n:'release/0.5', k:'remote'},
+    {n:'wip/askpass', k:'remote'}
+  ];
+  var TAGS = ['v0.5.0', 'v0.4.2'];
+  var STASH = ['WIP on graph-lanes'];
+
+  function initials(s){ var o='', at=true; for (var i=0;i<s.length;i++){ var c=s[i]; if ('/-_. '.indexOf(c)>=0){at=true;continue;} if(at) o+=c.toLowerCase(); at=false; } return o; }
+  function match(s, q){ q=q.trim().toLowerCase(); if(!q) return true; return s.toLowerCase().indexOf(q)>=0 || initials(s).indexOf(q)>=0; }
+  function esc(s){ return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+  function render(st, icon){
+    icon = icon || 'git-branch';
+    var q = st.q || '';
+    var pool = BR.filter(function(b){ return !(st.on && b.k === 'remote'); });     // R1
+    var br = pool.filter(function(b){ return match(b.n, q); });                      // R4
+    var tg = TAGS.filter(function(t){ return match(t, q); });
+    var ss = STASH.filter(function(s){ return match(s, q); });
+    var filtering = q.trim() !== '';
+    var hits = br.length + tg.length + ss.length;
+    var total = pool.length + TAGS.length + STASH.length;                            // D2 = A
+    var h = '<div class="sb-hdr">BRANCHES</div>';
+    h += '<div class="sb-filter"><div class="box'+(q?' has-q':'')+'"><span class="slot">'+svg('search')+'</span><span class="q">'+(q?esc(q):'Filter branches')+'</span>'+(q?'<span class="slot">'+svg('x')+'</span>':'')+'</div>';
+    if (filtering) h += '<span class="count">'+hits+'/'+total+'</span>';
+    h += '<span class="gap"></span><button type="button" class="gbm-iconbtn'+(st.on?' active':'')+'" data-toggle title="Local branches only" aria-pressed="'+st.on+'">'+svg(icon)+'</button></div>';
+    h += '<div class="tree">';
+    // tree, grouped by first segment; leaf indent 8 + 12 per level [APP] sidebar_panel.dart _kMaxIndentedDepth doc "12px indent"
+    var folders = {}, order = [];
+    br.forEach(function(b){ var p=b.n.split('/'); var f=p.length>1?p[0]:''; if(!(f in folders)){folders[f]=[];order.push(f);} folders[f].push(b); });
+    order.sort(function(a,b){ if(!a) return 1; if(!b) return -1; return a<b?-1:1; });
+    order.forEach(function(f){
+      if (f) h += '<div class="gbm-row folder"><span class="chev">▾</span><span class="nm">'+f+'</span></div>';
+      folders[f].forEach(function(b){
+        var label = f ? b.n.slice(f.length+1) : b.n;
+        h += '<div class="gbm-row '+b.k+(b.head?' head':'')+'" style="padding-left:'+(f?20:8)+'px"><span class="ic">'+svg(b.k==='remote'?'cloud':'git-branch')+'</span><span class="nm">'+esc(label)+'</span>'+(b.badge?'<span class="badge">'+b.badge+'</span>':'')+'<span class="more"></span></div>';
+      });
+    });
+    if (filtering && !br.length && !tg.length && !ss.length) h += '<div class="empty">No matches</div>';
+    else if (st.on && !filtering && !pool.length) h += '<div class="empty">No local branches</div>';   // R8
+    if (tg.length) { h += '<div class="sec-lbl">TAGS</div>'; tg.forEach(function(t){ h += '<div class="gbm-row tag"><span class="ic">'+svg('git-branch')+'</span><span class="nm">'+t+'</span><span class="more"></span></div>'; }); }
+    if (ss.length) { h += '<div class="sec-lbl">STASH</div>'; ss.forEach(function(s){ h += '<div class="gbm-row"><span class="nm">'+esc(s)+'</span></div>'; }); }
+    return h + '</div>';
+  }
+
+  document.querySelectorAll('[data-static]').forEach(function(sb){ sb.innerHTML = render(JSON.parse(sb.getAttribute('data-static'))); });
+  document.querySelectorAll('[data-icon-demo]').forEach(function(sb){
+    var ic = sb.getAttribute('data-icon-demo');
+    sb.innerHTML = render({on:false,q:''}, ic).split('<div class="tree">')[0].replace(/<div class="sb-hdr">BRANCHES<\/div>/,'')
+                 + render({on:true,q:''}, ic).split('<div class="tree">')[0].replace(/<div class="sb-hdr">BRANCHES<\/div>/,'');
+  });
+
+  var live = {on:false, q:''};
+  var liveSb = document.getElementById('live-sb');
+  function draw(){ liveSb.innerHTML = render(live); }
+  liveSb.addEventListener('click', function(e){ if (e.target.closest('[data-toggle]')) { live.on = !live.on; draw(); } });
+  document.getElementById('live-q').addEventListener('input', function(e){ live.q = e.target.value; draw(); });
+  document.querySelectorAll('[data-width-btn]').forEach(function(b){
+    b.addEventListener('click', function(){
+      document.querySelectorAll('[data-width-btn]').forEach(function(o){ o.setAttribute('aria-pressed', String(o===b)); });
+      liveSb.classList.toggle('narrow', b.getAttribute('data-width-btn') === '180');
+    });
+  });
+  var btns = document.querySelectorAll('[data-theme-btn]');
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){
+      btns.forEach(function(o){ o.setAttribute('aria-pressed', String(o===b)); });
+      document.querySelectorAll('[data-stage]').forEach(function(s){ s.setAttribute('data-app-theme', b.getAttribute('data-theme-btn')); });
+    });
+  });
+  draw();
+})();
+</script>

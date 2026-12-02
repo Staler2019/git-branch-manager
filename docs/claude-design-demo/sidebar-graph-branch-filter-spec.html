@@ -1,0 +1,537 @@
+<title>Graph Branch Filter Spec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+
+<style>
+/* ============================================================
+   PAGE CHROME TOKENS (--pg-*) — copied from
+   sidebar-selection-collapse-spec.html so the two pages match.
+   Namespaced away from the mockup tokens (--gbm-*).
+   ============================================================ */
+:root {
+  --pg-ground:#f4f5f7; --pg-surface:#ffffff; --pg-sunken:#eceef1;
+  --pg-line:#dcdfe4; --pg-line-strong:#c3cad1;
+  --pg-ink:#14181d; --pg-ink-2:#4f5966; --pg-ink-3:#6b7684;
+  --pg-accent:#1857b8; --pg-good:#137a3f; --pg-bad:#b32c2c; --pg-warn:#a2620f;
+  --step--1:.8125rem; --step-0:.9375rem; --step-1:1.125rem; --step-2:1.5rem; --step-4:2.75rem;
+  --measure:68ch; --rail:1px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-ground:#0b0e12; --pg-surface:#12161c; --pg-sunken:#0e1116;
+    --pg-line:#232a33; --pg-line-strong:#333c47;
+    --pg-ink:#e7edf4; --pg-ink-2:#9aa4b1; --pg-ink-3:#6f7885;
+    --pg-accent:#6fa8ff; --pg-good:#3fb950; --pg-bad:#ff6a63; --pg-warn:#d29922;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-ground:#0b0e12; --pg-surface:#12161c; --pg-sunken:#0e1116;
+  --pg-line:#232a33; --pg-line-strong:#333c47;
+  --pg-ink:#e7edf4; --pg-ink-2:#9aa4b1; --pg-ink-3:#6f7885;
+  --pg-accent:#6fa8ff; --pg-good:#3fb950; --pg-bad:#ff6a63; --pg-warn:#d29922;
+  color-scheme:dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { background:var(--pg-ground); color:var(--pg-ink); font-family:"Inter","PingFang TC","Noto Sans TC",-apple-system,sans-serif; font-size:var(--step-0); line-height:1.6; -webkit-font-smoothing:antialiased; margin:0; }
+.wrap { max-width:1180px; margin:0 auto; padding-block:0 6rem; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+.masthead { display:flex; flex-direction:column; gap:1rem; padding:clamp(2.5rem,6vw,4.5rem) 0 2rem; border-bottom:var(--rail) solid var(--pg-line); }
+.eyebrow { font-family:"JetBrains Mono",monospace; font-size:.6875rem; font-weight:500; letter-spacing:.14em; text-transform:uppercase; color:var(--pg-ink-3); display:flex; flex-wrap:wrap; gap:.5rem 1.25rem; }
+h1 { font-size:var(--step-4); font-weight:700; line-height:1.08; letter-spacing:-.022em; text-wrap:balance; margin:0; }
+.standfirst { font-size:var(--step-1); line-height:1.5; color:var(--pg-ink-2); max-width:var(--measure); margin:0; }
+.status-row { display:flex; flex-wrap:wrap; gap:.5rem; }
+.pill { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.04em; padding:.3rem .6rem; border-radius:3px; border:var(--rail) solid var(--pg-line-strong); color:var(--pg-ink-2); background:var(--pg-surface); white-space:nowrap; }
+.pill.is-ratified { border-color:var(--pg-good); color:var(--pg-good); }
+.pill.is-open { border-color:var(--pg-warn); color:var(--pg-warn); }
+section { padding-top:3.5rem; }
+.sec-head { display:flex; align-items:baseline; gap:.875rem; margin-bottom:.5rem; }
+.sec-num { font-family:"JetBrains Mono",monospace; font-size:.75rem; font-weight:700; color:var(--pg-accent); letter-spacing:.04em; }
+h2 { font-size:var(--step-2); font-weight:650; letter-spacing:-.016em; margin:0; }
+h3 { font-size:var(--step-1); font-weight:600; margin:2.25rem 0 .5rem; }
+.lede { color:var(--pg-ink-2); max-width:var(--measure); margin:0 0 1.5rem; }
+p { max-width:var(--measure); margin:0 0 1rem; }
+code { font-family:"JetBrains Mono",monospace; font-size:.875em; background:var(--pg-sunken); border:var(--rail) solid var(--pg-line); padding:.08em .35em; border-radius:3px; }
+.tablewrap { overflow-x:auto; border:var(--rail) solid var(--pg-line); border-radius:4px; background:var(--pg-surface); }
+table { border-collapse:collapse; width:100%; font-size:var(--step--1); }
+th, td { text-align:left; padding:.7rem .9rem; border-bottom:var(--rail) solid var(--pg-line); vertical-align:top; }
+thead th { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; text-transform:uppercase; color:var(--pg-ink-3); font-weight:500; background:var(--pg-sunken); }
+tbody tr:last-child td { border-bottom:none; }
+td.num { font-family:"JetBrains Mono",monospace; color:var(--pg-ink-3); white-space:nowrap; }
+.rec { color:var(--pg-good); font-weight:600; }
+.stage-controls { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; margin-bottom:1.25rem; padding:.75rem .9rem; background:var(--pg-surface); border:var(--rail) solid var(--pg-line); border-radius:4px; }
+.stage-controls .label { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; text-transform:uppercase; color:var(--pg-ink-3); }
+.themebtns { display:flex; gap:.25rem; flex-wrap:wrap; }
+.themebtn { font:500 .75rem/1 "Inter",sans-serif; padding:.45rem .7rem; border-radius:3px; cursor:pointer; border:var(--rail) solid var(--pg-line-strong); background:var(--pg-surface); color:var(--pg-ink-2); }
+.themebtn:hover { border-color:var(--pg-accent); color:var(--pg-ink); }
+.themebtn[aria-pressed="true"] { background:var(--pg-accent); border-color:var(--pg-accent); color:#fff; }
+.grid4 { display:grid; gap:1.25rem; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); }
+.specimen { display:flex; flex-direction:column; gap:.625rem; min-width:0; }
+.specimen-head { display:flex; align-items:center; gap:.5rem; }
+.specimen-tag { font-family:"JetBrains Mono",monospace; font-size:.6875rem; letter-spacing:.1em; padding:.2rem .5rem; border-radius:3px; font-weight:500; color:var(--pg-good); border:var(--rail) solid var(--pg-good); }
+.specimen-tag.alt { color:var(--pg-ink-3); border-color:var(--pg-ink-3); }
+.specimen-note { font-size:var(--step--1); color:var(--pg-ink-3); }
+.stage { padding:1.75rem 1rem; border-radius:4px; border:var(--rail) solid var(--pg-line); background:var(--gbm-surface-app); display:flex; justify-content:center; overflow-x:auto; }
+
+/* ============================================================
+   MOCKUP TOKENS (--gbm-*) — verbatim from
+   docs/design/tokens-reference.md (palette blocks, lines 13-46;
+   --shadow-lg lines 79/88). --gbm-ref-chip-text is app-only:
+   tokens.dart refChipText (no spec token; lines 284/335/388). --shadow-lg is not used on this page.
+   Defined on .stage ONLY; the two theme selectors sit on .stage too.
+   ============================================================ */
+.stage {
+  --gbm-surface-app:#f7f8f9; --gbm-surface-panel:#ffffff; --gbm-surface-sunken:#eef0f2;
+  --gbm-surface-hover:#eef0f2; --gbm-surface-selected:#eaf1fe; --gbm-danger:#d33d3d;   /* [APP] tokens.dart:259 _red500 */
+    /* [APP] tokens.dart surfaceSelected */
+  --gbm-border-subtle:#dfe3e7; --gbm-border-default:#c3cad1;
+  --gbm-text-primary:#171b1f; --gbm-text-secondary:#4f5966; --gbm-text-tertiary:#6b7684; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#eaf1fe;
+  --gbm-warning:#c97a17; --gbm-ref-chip-text:#1857b8;
+}
+.stage[data-app-theme="dark-technical"] {
+  --gbm-surface-app:#0d1117; --gbm-surface-panel:#0d1117; --gbm-surface-sunken:#010409;
+  --gbm-surface-hover:#161b22; --gbm-surface-selected:#0d2a4d; --gbm-danger:#f85149;   /* [APP] tokens.dart:310 */
+    /* [APP] tokens.dart surfaceSelected */
+  --gbm-border-subtle:#21262d; --gbm-border-default:#30363d;
+  --gbm-text-primary:#e6edf3; --gbm-text-secondary:#9198a1; --gbm-text-tertiary:#6e7681; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#0d2a4d;
+  --gbm-warning:#d29922; --gbm-ref-chip-text:#eaf1fe;
+}
+.stage[data-app-theme="light-ide"] {
+  --gbm-surface-app:#ffffff; --gbm-surface-panel:#ffffff; --gbm-surface-sunken:#f5f6f8;
+  --gbm-surface-hover:#f0f2f5; --gbm-surface-selected:#e4edfd; --gbm-danger:#cf222e;   /* [APP] tokens.dart:361 */
+    /* [APP] tokens.dart surfaceSelected */
+  --gbm-border-subtle:#eaecef; --gbm-border-default:#dcdfe4;
+  --gbm-text-primary:#1c2128; --gbm-text-secondary:#57606a; --gbm-text-tertiary:#8b949e; --gbm-text-on-accent:#ffffff;
+  --gbm-accent:#2f81f7; --gbm-accent-subtle:#eaf1fe;
+  --gbm-warning:#9a6700; --gbm-ref-chip-text:#1857b8;
+}
+
+/* ============================================================
+   THE SPECIMEN. Sources beside each declaration:
+     [KIT]  .gbm-* component CSS in the spec bundle
+     [P02]  spec page 02 item 14 (filter) / BRANCH_STATES
+     [P09]  spec page 09 SPLITTERS (main.sidebar def 250, min 180)
+     [APP]  the shipped Flutter widget (file:line in section 05)
+   Anything else is in section 04 (Inferred).
+   ============================================================ */
+.sb {
+  width:250px;                                                   /* [P09] main.sidebar def 250px */
+  flex:0 0 auto;                                                 /* page-chrome: keeps the specimen at its width */
+  background:var(--gbm-surface-panel);                           /* [APP] colors.surfacePanel */
+  border-right:1px solid var(--gbm-border-subtle);               /* [APP] borderSubtle */
+  font-family:"Inter",sans-serif;                                /* [KIT] --font-ui first face */
+  color:var(--gbm-text-primary);                                 /* page-chrome: default ink; every drawn text sets its own [APP] colour */
+  display:flex; flex-direction:column; padding-bottom:8px;       /* page-chrome: layout glue + breathing room */
+}
+.sb.narrow { width:180px; }                                      /* [P09] main.sidebar min 180px */
+.sb-hdr { padding:12px 4px 4px 12px; font-size:11px; font-weight:600; letter-spacing:.5px; color:var(--gbm-text-tertiary); }  /* [APP] BranchesSectionHeader */
+
+/* SidebarFilterField row: Expanded field | [hits/total] | NEW toggle */
+.sb-filter { display:flex; align-items:center; padding:0 12px 8px 12px; }   /* [APP] LTRB space3,0,space3,space2 */
+.sb-filter .box {
+  flex:1; min-width:0; height:28px;                              /* [APP] SizedBox(height: 28) */
+  display:flex; align-items:center; gap:0;
+  background:var(--gbm-surface-sunken);                          /* [APP] fillColor surfaceSunken */
+  border:1px solid var(--gbm-border-subtle);                     /* [APP] enabledBorder borderSubtle */
+  border-radius:4px;                                             /* [APP] BorderRadius.circular(4) */
+  font-size:12.5px; color:var(--gbm-text-tertiary);              /* [APP] textSm, hint textTertiary */
+}
+.sb-filter .box .q { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }   /* page-chrome: layout glue */
+.sb-filter .box .slot svg { width:14px; height:14px; }          /* [APP] Icon(Icons.search / Icons.close, size: 14); glyph is Lucide, see I7 */
+.sb-filter .box.has-q .q { color:var(--gbm-text-primary); }      /* [APP] style textPrimary */
+.sb-filter .box .slot { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; color:var(--gbm-text-tertiary); }  /* [APP] _iconSlot 28, icon 14 textTertiary */
+.sb-filter .count {
+  padding-left:8px;                                              /* [APP] left space2 */
+  font-size:11px; color:var(--gbm-text-tertiary);                /* [APP] textXs, textTertiary */
+  font-variant-numeric:tabular-nums; white-space:nowrap;         /* [APP] tabularFigures */
+}
+.sb-filter .gap { width:8px; flex:0 0 auto; }                    /* [APP] sidebar_filter_field.dart:178 SizedBox(width: space2) */
+
+/* .gbm-iconbtn — GbmIconButton, reused unchanged */
+.gbm-iconbtn {
+  width:28px; height:28px;                                       /* [KIT] .gbm-iconbtn; [APP] GbmIconButton 28x28 */
+  display:inline-flex; align-items:center; justify-content:center;
+  border-radius:6px;                                             /* [KIT] --radius-md; [APP] radiusMd */
+  border:1px solid transparent; background:transparent;          /* [KIT] */
+  color:var(--gbm-text-secondary); cursor:pointer;               /* [KIT] text-secondary */
+  padding:0; flex:0 0 auto;                                      /* page-chrome: resets <button> defaults; IconButton padding: EdgeInsets.zero [APP] */
+}
+.gbm-iconbtn:hover { background:var(--gbm-surface-hover); color:var(--gbm-text-primary); }   /* [KIT] :hover */
+.gbm-iconbtn.active { background:var(--gbm-accent-subtle); color:var(--gbm-accent); }       /* [KIT] .active */
+.gbm-iconbtn svg { width:14px; height:14px; }                    /* [APP] sidebar_filter_field.dart:184 LucideIcon('git-branch', size: 14) */
+
+.gbm-row {                                                       /* BranchTreeItem / BranchFolderRow */
+  height:26px;                                                   /* [APP] rowHeightCompact (KIT .gbm-row itself uses comfortable 34) */
+  display:flex; align-items:center; gap:0;                       /* [APP] Row with no spacing; only the icon is followed by space2 (branch_tree_item.dart:221) */
+  padding:0 8px; border-radius:4px;                              /* [APP] horizontal space2; [KIT] --radius-sm */
+  font-size:12.5px; cursor:pointer;                               /* [APP] textSm; [KIT] cursor:pointer */
+}
+.gbm-row:hover { background:var(--gbm-surface-hover); }         /* [KIT] .gbm-row:hover */
+.gbm-row .ic { width:13px; height:13px; flex:0 0 auto; display:inline-flex; margin-right:8px; }   /* [APP] LucideIcon size 13; branch_tree_item.dart:221 SizedBox(width: space2) */
+.gbm-row .ic svg { width:13px; height:13px; }                   /* [APP] LucideIcon size 13 */
+.gbm-row .nm { flex:4 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gbm-row.head .nm { font-weight:600; }                           /* [APP] HEAD row semibold */
+.gbm-row.local .ic { color:var(--gbm-ref-chip-text); }           /* [APP] non-current local: chip.text = refChipText */
+.gbm-row.head .ic { color:var(--gbm-accent); }                   /* [APP] current: textOnAccent chip -> colors.accent */
+.gbm-row.tag .ic { color:var(--gbm-warning); }                   /* [APP] ref_chip_colors.dart tag text = warning; glyph git-branch (branch_tree_item.dart:209-211), see 05 drift note */
+.gbm-row.remote > * { opacity:.62; }                             /* [P02] BRANCH_STATES 半透明; [APP] Opacity(0.62) wraps content only, not the hover/selected fill */
+.gbm-row.remote .ic { color:var(--gbm-text-tertiary); }          /* [APP] remote-only icon textTertiary */
+.gbm-row .more { width:32px; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; color:var(--gbm-text-tertiary); }  /* [APP] branch_tree_item.dart:180 slot 32; :339-359 always visible; :344 more_vert 16 textTertiary */
+.gbm-row .more svg { width:16px; height:16px; }                 /* [APP] Icons.more_vert size 16 */
+.tree { padding:0 4px; }                                         /* [APP] sidebar_panel.dart Padding(horizontal: space1) */
+.gbm-row .badge { flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:11px; color:var(--gbm-text-tertiary); }  /* [APP] branch_tree_item.dart:229-230 name Expanded(flex: 4), :273-274 badge Flexible, no gap */  /* [P02] BRANCH_STATES 'local' badge; [APP] textXs */
+.sec-lbl { padding:8px 4px 4px 8px; font-size:11px; font-weight:600; letter-spacing:.5px; color:var(--gbm-text-tertiary); }  /* [APP] SidebarSectionLabel */
+
+
+
+/* ============================================================
+   NEW IN THIS SPEC. Sources:
+     [APP]  shipped Flutter code (file:line in section 05)
+     [REC]  docs/records/2026-10-04-graph-lane-geometry-rulings.md
+     [KIT]  .gbm-* component CSS
+   Anything else is listed in section 04 (Inferred, needs a ruling).
+   ============================================================ */
+.stage { --gbm-lane0:#2f81f7; --gbm-lane1:#846af1; --gbm-lane2:#b457cf;   /* [APP] tokens.dart _neutralProfessional graphLanes[0..2] */
+         --gbm-chip-fill:#c7dbfa; --gbm-panel-raised:#ffffff; }            /* [APP] refChipFill / surfacePanelRaised */
+.stage[data-app-theme="dark-technical"] { --gbm-lane0:#4c9bff; --gbm-lane1:#9387fc; --gbm-lane2:#c176e0;  /* [APP] _darkTechnical graphLanes */
+         --gbm-chip-fill:#1c3f66; --gbm-panel-raised:#161b22; }
+.stage[data-app-theme="light-ide"] { --gbm-lane0:#2f81f7; --gbm-lane1:#6f5dc2; --gbm-lane2:#944fa8;      /* [APP] _lightIde graphLanes */
+         --gbm-chip-fill:#c7dbfa; --gbm-panel-raised:#ffffff; }
+
+/* Two-pane window specimen */
+.win { display:flex; border:1px solid var(--gbm-border-subtle); border-radius:6px; overflow:hidden; flex:0 0 auto; }  /* page-chrome frame */
+.hist { width:560px; background:var(--gbm-surface-panel); font-family:"Inter",sans-serif; color:var(--gbm-text-primary); display:flex; flex-direction:column; }  /* page-chrome width */
+
+/* History search row — unchanged [APP] _CommitSearchField (commit_graph_view.dart:813); _ColumnsButton omitted, see 01 note */
+.h-search { height:26px; display:flex; align-items:center; gap:4px; padding:0 8px;          /* [APP] kHistorySearchFieldHeight = rowHeightCompact 26; horizontal space2; gap space1 */
+            border-bottom:1px solid var(--gbm-border-subtle);                                 /* [APP] borderSubtle */
+            font-size:12.5px; color:var(--gbm-text-tertiary); }                               /* [APP] textSm hint textTertiary */
+.h-search svg { width:14px; height:14px; }                                                    /* [APP] Icon(Icons.search, size: 14) */
+
+/* NEW: graph filter strip (G3). Shape of the app's existing status strip _RevisionBanner (blame_panel.dart:480-503), taken whole */
+.h-strip { display:flex; align-items:center; flex-wrap:wrap; gap:4px;                       /* I3: wrap, gap space1 (= ref strip spacing, commit_row.dart:488) */
+           padding:4px 12px;                                                                 /* [APP] _RevisionBanner symmetric(h: space3, v: space1) */
+           border-bottom:1px solid var(--gbm-border-subtle);                                 /* I3: closes against the rows like .h-search */
+           background:var(--gbm-panel-raised); font-size:11px; color:var(--gbm-text-secondary); }  /* [APP] _RevisionBanner surfacePanelRaised, textXs, textSecondary */
+.h-strip .clear { margin-left:auto; font-size:11px; color:var(--gbm-text-secondary); cursor:pointer; background:none; border:0; padding:0; font-family:inherit; }  /* [APP] branch_selection_action_bar.dart:72-73 Clear textSecondary */
+.h-strip .cnt { font-family:"JetBrains Mono",monospace; font-variant-numeric:tabular-nums; }  /* [P02] item 14「命中/總數」format; [APP] commit_graph_view.dart:889 History count fontMono */
+.chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;   /* [APP] gbm_tag_chip.dart padding 8/2, radiusFull; gap 4 before × = I3 */
+        font-family:"JetBrains Mono",monospace; font-size:11px; font-weight:500; border:1px solid transparent; white-space:nowrap; }  /* [APP] fontMono textXs weightMedium */
+.chip.local { background:var(--gbm-chip-fill); color:var(--gbm-ref-chip-text); border-color:var(--gbm-chip-fill); }  /* [APP] refChipColorsFor localBranch */
+.chip.head { background:var(--gbm-accent); color:var(--gbm-text-on-accent); border-color:var(--gbm-accent); box-shadow:0 0 0 2px var(--gbm-accent-subtle); }  /* [APP] isCurrent; gbm_tag_chip.dart:92-99 halo spreadRadius 2 accentSubtle */
+.chip.remote { background:var(--gbm-panel-raised); color:var(--gbm-text-tertiary); border-color:var(--gbm-border-default); }  /* [APP] remoteBranch */
+.chip.tag { background:transparent; color:var(--gbm-warning); border-color:var(--gbm-border-default); }               /* [APP] tag */
+.chip .x { cursor:pointer; }                                                                   /* I3: × removes one */
+
+/* Commit rows */
+.crow { height:26px; display:flex; align-items:center; font-size:12.5px; }                    /* [APP] rowHeightCompact 26; textSm */
+.crow svg.g { flex:0 0 auto; display:block; }
+.crow .refs { display:flex; gap:4px; margin:0 8px; }   /* [APP] commit_row.dart:488 spacing 4; side margins I4 */
+.crow .subj { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* NEW: sidebar graph bar (R9/R10). Shape of the shipped multi-select bar, taken whole:
+   [APP] branch_selection_action_bar.dart = spec P13 callout 6「3 branches selected」 */
+.sb-gbar { height:24px; display:flex; align-items:center; padding:0 12px;                      /* [APP] caller slot 24 (:45); symmetric(horizontal: space3) (:52); [P13] height:24px */
+           background:var(--gbm-panel-raised); border-top:1px solid var(--gbm-border-subtle);   /* [APP] :48-49 surfacePanelRaised, top borderSubtle */
+           font-size:11px; color:var(--gbm-text-secondary); }                                   /* [APP] :59-60 textXs, textSecondary */
+.sb-gbar .cnt { font-variant-numeric:tabular-nums; margin-left:4px; }                           /* [APP] sidebar_filter_field.dart:168-175 tabularFigures; gap 4 = I6 */
+.sb-gbar .sp { flex:1; }                                                                         /* page-chrome: pushes actions right */
+.sb-gbar .act { background:none; border:0; padding:0 8px; font:inherit; color:var(--gbm-text-secondary); cursor:pointer; white-space:nowrap; }  /* [APP] :36 TextButton horizontal space2; :72-73 textSecondary */
+.sb-gbar .act:last-child { padding-right:0; }                                                   /* page-chrome: bar padding already gives the right edge */
+
+.slot24 { height:24px; flex:0 0 auto; }                                                         /* [APP] sidebar_panel.dart:539-546 selection slot SizedBox(height: space6), laid out even when empty */
+.sb-gbar .lead { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }  /* [APP] branch_selection_action_bar.dart Expanded + ellipsis */
+.sb-gbar .act.danger { color:var(--gbm-danger); }                                              /* [APP] branch_selection_action_bar.dart 'Delete' colors.danger */
+.gbm-row.msel { background:var(--gbm-surface-selected); }                                      /* [APP] gbm_row.dart:46 selected */
+.opt-cap { font-size:12px; color:var(--pg-ink-2, #888); margin:6px 0 2px; }                    /* page-chrome caption */
+
+/* NEW: per-row graph button (G1/G2) */
+.gbtn { width:22px; height:22px; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;  /* I1: fits the 26px row */
+        border-radius:4px; color:var(--gbm-text-tertiary); visibility:hidden; cursor:pointer; }                   /* I1: --radius-sm; textTertiary like ⋯ [APP] */
+.gbtn svg { width:13px; height:13px; }                                                         /* I1: = row icon 13 [APP] */
+.gbm-row:hover .gbtn { visibility:visible; }                                                   /* I2: shows on row hover */
+.gbtn:hover { background:var(--gbm-surface-hover); color:var(--gbm-text-primary); }           /* [KIT] .gbm-iconbtn:hover */
+.gbtn.on { visibility:visible; background:var(--gbm-accent-subtle); color:var(--gbm-accent); } /* [KIT] .gbm-iconbtn.active; I2: always shown while on */
+.gbm-row.head { background:var(--gbm-surface-selected); }                                       /* [P02] 「整列以 selected 底色標示」; [APP] gbm_row.dart:46 surfaceSelected */
+</style>
+<div class="wrap">
+  <header class="masthead">
+    <div class="eyebrow"><span>git-branch-manager · design spec</span><span>branch feat/add-local-filter-on-branch-list</span><span>2026-12-02</span></div>
+    <h1>Graph 分支過濾：點按鈕挑分支，search 只負責找</h1>
+    <p class="standfirst" style="font-size:var(--step--1)">使用者 2026-12-02（逐字）：「b，這才是我想要的樣子。」「search只做查詢，不做filter，filter需要點擊banch旁邊按鈕，才會帶入filter清單」；更正：「local branch icon不影響顯示 commit graph」「點擊local branch icon也不清除remote only branch 的filter狀態」「local branch filter icon 只做 search like 的 branch list filter」。</p>
+    <p class="standfirst">Sidebar 的兩個篩選（search 框、Local branches only）只管 sidebar 清單。Graph 要看哪些分支，改由每條 branch 列上的按鈕決定；選了的分支連同它的 upstream 一起畫，merge 和平行 lane 都保留。</p>
+    <div class="status-row">
+      <span class="pill is-ratified">裁定：graph 帶 upstream、保留 merge（B）</span>
+      <span class="pill is-ratified">裁定：search 不再影響 graph</span>
+      <span class="pill is-ratified">裁定：local 開關不影響 graph、不清清單</span>
+      <span class="pill is-ratified">裁定：search 結果一鍵「加入」清單</span>
+      <span class="pill is-ratified">2026-12-03 全部裁定：G10＝A，G4＝每個 repo 記住，其餘照建議</span>
+    </div>
+  </header>
+
+  <section id="live">
+    <div class="sec-head"><span class="sec-num">01</span><h2>互動樣本</h2></div>
+    <p class="lede">點 branch 列右側的 <code>git-commit-horizontal</code> 按鈕把分支加入 graph 清單；滑過列才會出現，已加入的常駐亮著。上方三個開關可以模擬 search 與 Local branches only，觀察它們只動 sidebar、不動 graph。</p>
+    <div class="stage-controls">
+      <span class="label">配色</span>
+      <div class="themebtns">
+        <button class="themebtn" type="button" data-theme-btn="neutral-professional" aria-pressed="false">neutral-professional</button>
+        <button class="themebtn" type="button" data-theme-btn="dark-technical" aria-pressed="true">dark-technical</button>
+        <button class="themebtn" type="button" data-theme-btn="light-ide" aria-pressed="false">light-ide</button>
+      </div>
+      <span class="label">sidebar</span>
+      <div class="themebtns">
+        <button class="themebtn" type="button" id="t-local" aria-pressed="false">Local branches only</button>
+        <button class="themebtn" type="button" id="t-q" aria-pressed="false">search「wip」</button>
+        <button class="themebtn" type="button" id="t-reset">清空 graph 清單</button>
+      </div>
+    </div>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" id="live-win"></div></div>
+    <p class="lede" style="font-size:var(--step--1)">樣本省略的部分（不變、與本設計無關）：BRANCHES 標題右側的按鈕與數量、TAGS 的 chevron 與數量、History 搜尋列右側的 Columns 按鈕、commit 列的 author / date / hash 欄。</p>
+  </section>
+
+  <section id="states">
+    <div class="sec-head"><span class="sec-num">02</span><h2>六種狀態</h2></div>
+    <p class="lede">同一份 repo：本機 <code>main</code>（HEAD，upstream <code>origin/main</code> 比它新 1 個 commit）、本機 <code>wip</code>（沒有 upstream）、remote-only <code>askpass</code>、<code>release-1.0</code>、tag <code>v1.0</code>。</p>
+    <h3>S1　清單是空的：graph 畫全部（跟現在一樣）</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":[],"local":false,"q":""}'></div></div>
+    <h3>S2　選了 main：graph 畫 main ＋ origin/main，merge 進來的 wip commit 照樣畫，merge 列保留</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main"],"local":false,"q":""}'></div></div>
+    <h3>S3　選了 main 和 askpass，再打開 Local branches only：askpass 從 sidebar 消失，但仍在清單、graph 仍畫它</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main","askpass"],"local":true,"q":""}'></div></div>
+    <h3>S4　search「wip」：sidebar 只剩 wip（HEAD 沒命中也不顯示），graph 不受影響（清單是空的，所以畫全部）</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":[],"local":false,"q":"wip"}'></div></div>
+    <h3>S5　清單已有 main，search「wip」後按 <code>Add 1 to graph</code>：wip 加進清單，main 保留，graph 畫 main ＋ origin/main ＋ wip</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main","wip"],"local":false,"q":"wip"}'></div></div>
+    <h3>S6　sidebar 很窄（180px）、選了 wip、search「re」：<code>Add 1 to graph</code> 和 <code>Clear</code> 同時出現時<strong>放不下</strong>，<code>Clear</code> 被切掉（見 G11）</h3>
+    <div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["wip"],"local":false,"q":"re","narrow":true}'></div></div>
+  </section>
+
+  <section id="g10">
+    <div class="sec-head"><span class="sec-num">02b</span><h2>G10：graph 列和多選列「N selected」的關係</h2></div>
+    <p class="lede">已出貨的多選列不在 sidebar 底部，而是在 filter 框正下方一個<strong>永遠保留</strong>的 24px 位置（沒選東西時是空白），這是為了點選分支時樹不會往下跳（<code>sidebar_panel.dart:539-546</code>；ledger 2026-10-21「會出現/消失的列要保留 slot」）。graph 列要放哪，就是要不要共用這個位置。三種情況各畫一次：</p>
+    <div class="tablewrap"><table><thead><tr><th>情況</th><th>A　共用同一格（建議）</th><th>B　graph 列另起一列，插在多選列下方</th></tr></thead><tbody>
+      <tr><td>① 沒選取、沒 search</td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":[],"local":false,"q":"","sbOnly":true,"layout":"A"}'></div></div><p class="opt-cap">那一格空白，和現在一樣</p></td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":[],"local":false,"q":"","sbOnly":true,"layout":"B"}'></div></div><p class="opt-cap">同 A</p></td></tr>
+      <tr><td>② search「wip」，graph 清單有 main</td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main"],"local":false,"q":"wip","sbOnly":true,"layout":"A"}'></div></div><p class="opt-cap">graph 列放進那一格，樹不動</p></td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main"],"local":false,"q":"wip","sbOnly":true,"layout":"B"}'></div></div><p class="opt-cap">空白格上方保留、下面再多一列：樹往下跳 24px，中間有一格空白</p></td></tr>
+      <tr><td>③ 同 ②，再多選 main、wip 兩列</td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main"],"local":false,"q":"wip","multi":["main","wip"],"sbOnly":true,"layout":"A"}'></div></div><p class="opt-cap">多選列蓋過 graph 列；取消選取後 graph 列回來。多選時看不到 graph 數量，History 那一列仍看得到</p></td>
+        <td><div class="stage" data-stage data-app-theme="dark-technical"><div class="win" data-static='{"sel":["main"],"local":false,"q":"wip","multi":["main","wip"],"sbOnly":true,"layout":"B"}'></div></div><p class="opt-cap">兩列都在，長得一樣，只有文字不同</p></td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section id="rules">
+    <div class="sec-head"><span class="sec-num">03</span><h2>行為規則與出處</h2></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>規則</th><th>出處</th></tr></thead>
+      <tbody>
+        <tr><td class="num">R1</td><td>Search 框只篩 sidebar 的 Branches / Tags / Stash。不再讓 graph 收斂。</td><td>[裁定]「search只做查詢，不做filter」；P02-14 原文本來就只說過濾三段</td></tr>
+        <tr><td class="num">R2</td><td>每條分支列（本機、remote-only、HEAD）有一顆 graph 按鈕；點一下加入 graph 清單，再點一下移出。Tag、Stash 列沒有。</td><td>[裁定]「filter需要點擊banch旁邊按鈕，才會帶入filter清單」；Tag/Stash 見 I5</td></tr>
+        <tr><td class="num">R3</td><td>清單是空的：graph 畫全部，跟現在的預設一樣。</td><td>[APP] <code>HistoryFilterRequest.none</code></td></tr>
+        <tr><td class="num">R4</td><td>清單有值：<code>includeRefs</code> = 每個選中分支的 <code>fullName</code>，加上它有設定的 <code>upstream</code>；不加 <code>--no-merges</code>，merge 列和平行 lane 都畫。</td><td>[裁定] B「這才是我想要的樣子」、「本機＋upstream」；[APP] <code>RefInfo.upstream</code> 是完整 ref（<code>%(upstream)</code>）</td></tr>
+        <tr><td class="num">R5</td><td>Local branches only 只篩 sidebar，不碰 graph 清單：被它隱藏的 remote-only 若在清單裡，仍留在清單、graph 仍畫。</td><td>[裁定]「local branch icon不影響顯示 commit graph」「點擊local branch icon也不清除remote only branch 的filter狀態」</td></tr>
+        <tr><td class="num">R6</td><td>清單有值時，History 頂端多一列：先寫 <code>Graph 選中數/分支總數</code>（例如 <code>Graph 2/4</code>），再列出每個分支，可以逐個移除或全部清除。Sidebar 隱藏、或選中的分支被篩掉時，這一列是唯一看得到「graph 正在過濾」的地方。</td><td>[UX] rubric D「no hidden material state」；ledger〈History density…〉:「would let the graph stay converged with nothing on screen to say why or to clear it」</td></tr>
+        <tr><td class="num">R7</td><td>清單裡的分支被刪除或 prune：core 會丟掉不存在的 ref，graph 自然變寬。清單要不要同步移除它見 I8。</td><td>[APP] <code>gbm_capi.h:494-499</code>「Names that no longer exist in the current refs are dropped」</td></tr>
+        <tr><td class="num">R8</td><td>清單一有值，<code>trunkTip</code> 就不傳，lane 0 不預留給 HEAD，即使 HEAD 的分支在清單裡也一樣。樣本把 main 畫在 lane 0 只是示意（I4）。</td><td>[APP] <code>Session.cpp:940-965</code> 只在 <code>includeRefs</code> 為空時設 <code>trunkTip</code>；<code>GraphBuilder.h:28-30</code>「passes it only for an unfiltered <code>--all</code> walk」</td></tr>
+        <tr><td class="num">R9</td><td>Sidebar 正在被篩選（有 search 或 Local branches only 開著）時，filter 列下方出現 graph 列，<code>Add N to graph</code> 把目前看得到、且真的命中的分支一次<strong>加入</strong> graph 清單，原本的清單保留；N 只算還不在清單裡的，N 為 0 時不出現。search 時只顯示命中的列，HEAD 沒命中也不顯示（2026-12-03 裁定「search時，filter 清單list不保留顯示，也就是畫面s4只顯示wip」；app 的 <code>filterBranches</code> 現在就是這樣，P02-14「目前分支永遠置頂」本來就沒實作）。</td><td>[裁定]「一鍵filter目前search到的分支」，更正「目前search到的一次加入filter清單」；2026-12-03 確認 Local branches only 開著時也出現：「local 開關打開可見沒問題」；[P02] 14「目前分支永遠置頂顯示，即使不符合條件也不會被濾掉」</td></tr>
+        <tr><td class="num">R10</td><td>Graph 清單有值時，graph 列顯示 <code>Graph 選中數/總數</code> 和 <code>Clear</code>；History 過濾列也有同一個 <code>Clear</code>（sidebar 隱藏時用）。</td><td>[裁定]「一鍵清除目前filter」；R6</td></tr>
+      </tbody>
+    </table></div>
+    <h3>推翻的舊裁定</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>舊</th><th>新</th></tr></thead>
+      <tbody>
+        <tr><td><s>「filter only one branch 要看到的是包含並進來的 commit，只是不寫 merge commit 不會出現，的一條直線」（ledger〈History density…〉）</s></td><td>保留 merge 與平行 lane（B），2026-12-02</td></tr>
+        <tr><td><s>sidebar-local-only-filter-spec.html R9：「History 收斂（query 只命中一條分支時 graph 收成一條線）讀同一份已過濾清單」</s></td><td>R1：search 不再影響 graph</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="decisions">
+    <div class="sec-head"><span class="sec-num">04</span><h2>裁定（2026-12-03）</h2></div>
+    <p class="lede">使用者：「A，共用那一格」「清單要跨repo、session記住」「其他裁決可照你建議」。下表「建議」欄即裁定結果，G4 例外。</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>問題</th><th>建議</th><th>其他選項</th></tr></thead>
+      <tbody>
+        <tr><td class="num">G1</td><td>按鈕圖示</td><td class="rec"><code>git-commit-horizontal</code>（bundle 已有，語意是「graph 上的 commit」）</td><td>新增 Lucide <code>list-filter</code> 或 <code>eye</code>（要加資產）</td></tr>
+        <tr><td class="num">G2</td><td>按鈕何時看得到</td><td class="rec">滑過列才出現；已加入的常駐亮著（accent）</td><td>永遠顯示（列會比較擠）。注意：開著的樣子（accentSubtle 底＋accent 圖示）和 Local branches only 開關開著時一模一樣，兩個意思不同</td></tr>
+        <tr><td class="num">G3</td><td>清單顯示在哪</td><td class="rec">History 搜尋列下方一列 chips，每個有 ×，右邊 <code>Clear</code></td><td>放在 sidebar filter 列下方</td></tr>
+        <tr><td class="num">G4</td><td>清單要不要記住</td><td><s>只在這次開著時有效，換 repo / 重開就清空（ledger 舊判斷：「a filter is something the user is doing now, not a setting」）</s></td><td class="rec">裁定 2026-12-03「清單要跨repo、session記住」：每個 repo 各自記住，重開 app 仍在</td></tr>
+        <tr><td class="num">G5</td><td>Search 框文案</td><td class="rec">維持 <code>Filter branches</code>（P02-14、Edit 選單原文）</td><td>改成 <code>Search branches</code>，避免和 graph 過濾混淆</td></tr>
+        <tr><td class="num">G6</td><td>⋯ 選單要不要也有入口</td><td class="rec">加 <code>Show in graph</code> / <code>Remove from graph</code>，讓鍵盤與選單也找得到（UX rubric B）</td><td>只有按鈕</td></tr>
+        <tr><td class="num">G7</td><td>多選後一次加入</td><td class="rec">「N selected」動作列加 <code>Show in graph</code></td><td>這輪不做（需要你決定）</td></tr>
+        <tr><td class="num">G8</td><td>「篩選了幾個」寫在哪</td><td class="rec">兩邊都寫：sidebar graph 列與 History 過濾列開頭 <code>Graph 2/4</code>（P02-14「命中/總數」格式；分母只算分支，sidebar search 的分母還含 Tag、Stash）</td><td>只寫 History 那邊</td></tr>
+        <tr><td class="num">G9</td><td><s>取代還是加入</s> 已裁定：加入（2026-12-02「目前search到的一次加入filter清單」）</td><td>—</td><td>—</td></tr>
+        <tr><td class="num">G11</td><td>窄 sidebar（180px）時 graph 列放不下 <code>Add 1 to graph</code> 和 <code>Clear</code>（S6）</td><td class="rec">放不下時文案縮成 <code>Add 1</code>，tooltip 寫完整的「Add 1 to graph」</td><td>改成兩顆圖示按鈕；或拿掉 <code>Graph n/總數</code> 的 <code>Graph</code> 字</td></tr>
+        <tr><td class="num">G10</td><td>graph 列的位置</td><td class="rec">A：和多選列共用 filter 框下方那一格；多選時多選列優先（見 02b）</td><td>B：另起一列插在多選列下方。<s>sidebar 底部（多選列「N branches selected」的原位置）</s>（更正 2026-12-03：多選列不在底部，在 filter 框正下方的固定格 <code>sidebar_panel.dart:539-546</code>）</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Inferred（沒有出處、我自己定的值）</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>值</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td class="num">I1</td><td>按鈕 22×22、圓角 4、圖示 13、預設 <code>textTertiary</code></td><td>列高 26 放得下；圖示和列首圖示同為 13；顏色同 ⋯</td></tr>
+        <tr><td class="num">I2</td><td>放在 ⋯ 左邊，hover 才出現</td><td>⋯ 槽固定 32 讓欄位對齊，新按鈕貼著它也對齊</td></tr>
+        <tr><td class="num">I3</td><td>History 過濾列：底色、內距、字級、文字色整組照 app 既有的 <code>_RevisionBanner</code>（blame 面板「Showing revision …」那條）；自己定的是 換行、間距 4、下框線、<code>Clear</code> 沿用已出貨多選列的 <code>Clear</code>（textSecondary）、chip 裡 <code>×</code> 與間距 4、chip 標籤規則（remote 加 <code>origin/</code>，HEAD 不加 <code>HEAD →</code>）。文案 <code>Graph</code>、<code>Clear</code>、按鈕 tooltip <code>Show in graph</code> / <code>Remove from graph</code> spec 都沒有</td><td>spec 沒有這種列；app 裡最接近的既有狀態列就是 <code>_RevisionBanner</code>，不用 <code>.gbm-banner</code>（那是整頁警示）。chip 用 ref 種類配色，意思和 graph 上的 chip 一樣</td></tr>
+        <tr><td class="num">I4</td><td>graph 的 lane 分配、graph 欄寬 42、線的配色規則（往右分岔用子 lane 色）、換 lane 一律彎在 parent 列上半（app 也可能彎在 child 列下半，graph_edge_geometry.dart:146-176）、ref chips 左右 8 的間距都是示意</td><td>實際 lane 由 core 重新分配；樣本固定 lane 只為了看出哪些 commit 被留下</td></tr>
+        <tr><td class="num">I6</td><td>graph 列：<code>Graph</code> 和數字間距 4；文案 <code>Add N to graph</code></td><td>其餘整組照已出貨的多選列 <code>branch_selection_action_bar.dart</code>（spec P13 那條「3 branches selected」），兩條長得一樣，多選時不會出現兩種配色；共用同一格（G10-A）時就是同一個元件換文字</td></tr>
+        <tr><td class="num">I7</td><td>放大鏡、× 畫成 Lucide 線條</td><td>app 用 Material <code>Icons.search</code> / <code>Icons.close</code>；樣本頁沒有內嵌 Material 字形，形狀差異不影響本設計</td></tr>
+        <tr><td class="num">I8</td><td>清單裡的分支被刪掉或 prune 時，清單同步移除它</td><td>不移除的話，History 列會顯示一個 graph 已經不畫的名字</td></tr>
+        <tr><td class="num">I5</td><td>Tag、Stash 列沒有按鈕</td><td>使用者只說 branch；要加的話另議</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="xcheck">
+    <div class="sec-head"><span class="sec-num">05</span><h2>實作對照</h2></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>值</th><th>出處</th></tr></thead>
+      <tbody>
+        <tr><td>搜尋列高 26、space2 內距、icon 14</td><td><code>commit_graph_view.dart</code> <code>kHistorySearchFieldHeight = GbmSpacing.rowHeightCompact</code>、<code>Icon(Icons.search, size: 14)</code></td></tr>
+        <tr><td>lane 間距 11、inset 8、圓點 5、線寬 1.75</td><td><code>tokens.dart:629</code> <code>graphLaneWidth = 11</code>；<code>graph_column_painter.dart:35,39,61</code>；[REC]</td></tr>
+        <tr><td>lane 前三色</td><td><code>tokens.dart</code> 各主題 <code>graphLanes[0..2]</code>（264／315／368）</td></tr>
+        <tr><td>ref chip：radiusFull、2/8、mono 11 w500，配色</td><td><code>gbm_tag_chip.dart:44-55</code>；<code>ref_chip_colors.dart</code> <code>refChipColorsFor</code></td></tr>
+        <tr><td>⋯ 槽 32、<code>more_vert</code> 16、<code>textTertiary</code>、常駐可見</td><td><code>branch_tree_item.dart:180</code> <code>_kActionsSlotWidth = 32</code>；<code>Icons.more_vert</code> <code>textTertiary</code></td></tr>
+        <tr><td>多個 <code>includeRefs</code></td><td><code>HistoryProvider.cpp:83-86</code> 每個 ref 一個 rev-list 起點，不加 <code>--all</code></td></tr>
+        <tr><td>單一 ref 才走線性 bridge</td><td><code>HistoryProvider.h:103</code> <code>isLinearWalk = includeRefs.size() == 1 &amp;&amp; noMerges</code>；R4 不設 <code>noMerges</code>，所以不走 bridge</td></tr>
+        <tr><td>既有落差（不在本輪範圍，僅記錄）：Tag 列圖示</td><td>spec 畫 <code>icTag</code>；app 的 <code>BranchTreeItem</code> 對 tag 也用 <code>git-branch</code>（<code>branch_tree_item.dart:209-211</code>）。樣本照 app 畫</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var IC = {
+    'git-branch':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>',
+    'more':'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="18" r="2"/></svg>',
+    'cloud':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>',
+    'commit':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/></svg>',
+    'search':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    'x':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+  };
+  // Branches: name, kind, ref the graph uses, upstream (full ref or '')
+  var BR = [
+    {n:'askpass', k:'remote', ref:'origin/askpass', up:''},
+    {n:'main', k:'head', ref:'main', up:'origin/main', badge:' ↓1'},
+    {n:'release-1.0', k:'remote', ref:'origin/release-1.0', up:''},
+    {n:'wip', k:'local', ref:'wip', up:'', badge:'local'}
+  ];
+  // Commits newest first. lane is illustrative (I4).
+  var C = [
+    {id:'c1', s:'Add askpass prompt', lane:2, p:['c4'], refs:[['remote','origin/askpass']]},
+    {id:'c2', s:'Fix push retry', lane:0, p:['c3'], refs:[['remote','origin/main']]},
+    {id:'c0', s:'Tune lane colours', lane:1, p:['c5'], refs:[['local','wip']]},
+    {id:'c3', s:"Merge branch 'wip'", lane:0, p:['c4','c5'], refs:[['head','main']]},
+    {id:'c5', s:'WIP: graph cache', lane:1, p:['c4'], refs:[]},
+    {id:'c4', s:'Initial layout', lane:0, p:['c6'], refs:[]},
+    {id:'c7', s:'Bump version to 1.0', lane:2, p:['c6'], refs:[['remote','origin/release-1.0']]},
+    {id:'c6', s:'init', lane:0, p:[], refs:[['tag','v1.0']]}
+  ];
+  var TIP = {'origin/askpass':'c1','origin/main':'c2','wip':'c0','main':'c3','origin/release-1.0':'c7'};
+  var byId = {}; C.forEach(function(c){ byId[c.id]=c; });
+
+  function visible(sel){
+    if (!sel.length) return C.slice();
+    var refs = [];
+    sel.forEach(function(n){ var b = BR.filter(function(x){return x.n===n;})[0]; refs.push(b.ref); if (b.up) refs.push(b.up); });
+    var seen = {}, stack = refs.map(function(r){ return TIP[r]; });
+    while (stack.length){ var id = stack.pop(); if (seen[id]) continue; seen[id]=1; byId[id].p.forEach(function(p){ stack.push(p); }); }
+    return C.filter(function(c){ return seen[c.id]; });
+  }
+
+  function sidebar(st){
+    var q = (st.q||'').toLowerCase();
+    var h = '<div class="sb'+(st.narrow?' narrow':'')+'"><div class="sb-hdr">BRANCHES</div>';
+    h += '<div class="sb-filter"><span class="box'+(q?' has-q':'')+'"><span class="slot">'+IC.search+'</span><span class="q">'+(q?q:'Filter branches')+'</span>'+(q?'<span class="slot">'+IC.x+'</span>':'')+'</span>';
+    var rows = BR.filter(function(b){ return !(st.local && b.k==='remote') && (!q || b.n.indexOf(q)>=0); });
+    if (q) h += '<span class="count">'+rows.length+'/'+(BR.length+1)+'</span>';
+    h += '<span class="gap"></span><button class="gbm-iconbtn'+(st.local?' active':'')+'" type="button" title="Local branches only">'+IC['git-branch']+'</button></div>';
+    var results = rows.filter(function(b){ return !q || b.n.indexOf(q)>=0; });   // R9: the HEAD row is pinned but not a hit
+    var narrowed = !!q || st.local;
+    var gBar = '';
+    if (narrowed || st.sel.length){
+      gBar = '<div class="sb-gbar"><span>Graph</span><span class="cnt">'+st.sel.length+'/'+BR.length+'</span><span class="sp"></span>';
+      var toAdd = results.filter(function(b){ return st.sel.indexOf(b.n) < 0; });   // R9: only what is not already in the list
+      if (narrowed && toAdd.length) gBar += '<button class="act" type="button" data-addall="'+toAdd.map(function(b){return b.n;}).join(',')+'">Add '+toAdd.length+' to graph</button>';
+      if (st.sel.length) gBar += '<button class="act" type="button" data-clear>Clear</button>';
+      gBar += '</div>';
+    }
+    var multi = st.multi || [];
+    var selBar = multi.length ? '<div class="sb-gbar"><span class="lead">'+multi.length+' selected</span><button class="act" type="button">Clear</button><button class="act danger" type="button">Delete</button></div>' : '';
+    // G10: A = one shared 24px slot (selection wins); B = selection slot, graph bar inserted under it
+    if ((st.layout||'A') === 'A') h += '<div class="slot24">'+(selBar || gBar)+'</div>';
+    else h += '<div class="slot24">'+selBar+'</div>'+gBar;
+    h += '<div class="tree">';
+    rows.forEach(function(b){
+      var on = st.sel.indexOf(b.n)>=0;
+      var cls = b.k==='remote' ? 'remote' : (b.k==='head' ? 'head' : 'local');
+      h += '<div class="gbm-row '+cls+(multi.indexOf(b.n)>=0?' msel':'')+'"><span class="ic">'+(b.k==='remote'?IC.cloud:IC['git-branch'])+'</span><span class="nm">'+b.n+'</span>'+(b.badge?'<span class="badge">'+b.badge+'</span>':'')+
+           '<span class="gbtn'+(on?' on':'')+'" data-b="'+b.n+'" title="'+(on?'Remove from graph':'Show in graph')+'">'+IC.commit+'</span><span class="more">'+IC.more+'</span></div>';
+    });
+    h += '</div>';
+    if (!q || 'v1.0'.indexOf(q)>=0) h += '<div class="sec-lbl">TAGS</div><div class="tree"><div class="gbm-row tag"><span class="ic">'+IC['git-branch']+'</span><span class="nm">v1.0</span><span class="more">'+IC.more+'</span></div></div>';
+    return h + '</div>';
+  }
+
+  function history(st){
+    var rows = visible(st.sel);
+    var h = '<div class="hist"><div class="h-search">'+IC.search+'<span>Filter by message, author or hash prefix</span></div>';
+    if (st.sel.length){
+      h += '<div class="h-strip"><span>Graph</span><span class="cnt">'+st.sel.length+'/'+BR.length+'</span>';
+      st.sel.forEach(function(n){ var b = BR.filter(function(x){return x.n===n;})[0];
+        var cls = b.k==='remote' ? 'remote' : (b.k==='head' ? 'head' : 'local');
+        h += '<span class="chip '+cls+'">'+(b.k==='remote'?'origin/':'')+n+'<span class="x" data-b="'+n+'">×</span></span>'; });
+      h += '<button class="clear" type="button" data-clear>Clear</button></div>';
+    }
+    var W = 8 + 11*2 + 8 + 4, ix = {}; rows.forEach(function(c,i){ ix[c.id]=i; });
+    rows.forEach(function(c,i){
+      var x = 8 + 11*c.lane, svg = '<svg class="g" width="'+W+'" height="26" viewBox="0 '+(i*26)+' '+W+' 26">';
+      // edges: drawn in full on every row's svg, clipped by its viewBox
+      rows.forEach(function(cc,j){ cc.p.forEach(function(pid){ if (ix[pid]===undefined) return; var k = ix[pid], x1 = 8+11*cc.lane, x2 = 8+11*byId[pid].lane, y1 = j*26+13, y2 = k*26+13;
+        var col = 'var(--gbm-lane'+(x1>x2?cc.lane:byId[pid].lane)+')';
+        var d = x1===x2 ? 'M'+x1+' '+y1+' L'+x2+' '+y2 : 'M'+x1+' '+y1+' L'+x1+' '+(y2-13)+' C'+x1+' '+(y2-6.5)+' '+x2+' '+(y2-6.5)+' '+x2+' '+y2;   // [APP] graph_column_painter.dart:157-160 cubicTo via midY over a half row
+        svg += '<path d="'+d+'" stroke="'+col+'" stroke-width="1.75" stroke-linecap="round" fill="none"/>'; }); });
+      svg += '<circle cx="'+x+'" cy="'+(i*26+13)+'" r="5" fill="var(--gbm-lane'+c.lane+')" stroke="var(--gbm-surface-panel)" stroke-width="2"/>';
+      if (c.id==='c3') svg += '<circle cx="'+x+'" cy="'+(i*26+13)+'" r="7" stroke="var(--gbm-accent)" stroke-width="1.5" fill="none"/>';
+      svg += '</svg>';
+      var refs = c.refs.map(function(r){ return '<span class="chip '+r[0]+'">'+(r[0]==='head'?'HEAD → ':'')+r[1]+'</span>'; }).join('');
+      h += '<div class="crow">'+svg+'<span class="subj">'+c.s+'</span><span class="refs">'+refs+'</span></div>';
+    });
+    return h + '</div>';
+  }
+
+  function render(el, st){ el.innerHTML = sidebar(st) + (st.sbOnly ? '' : history(st)); }
+
+  document.querySelectorAll('[data-static]').forEach(function(el){ render(el, JSON.parse(el.getAttribute('data-static'))); });
+
+  var live = {sel:[], local:false, q:''}, liveEl = document.getElementById('live-win');
+  function redraw(){ render(liveEl, live);
+    document.getElementById('t-local').setAttribute('aria-pressed', String(live.local));
+    document.getElementById('t-q').setAttribute('aria-pressed', String(!!live.q)); }
+  liveEl.addEventListener('click', function(e){
+    var t = e.target.closest('[data-b]'), c = e.target.closest('[data-clear]'), a = e.target.closest('[data-addall]');
+    if (a){ live.sel = live.sel.concat(a.getAttribute('data-addall').split(',')); redraw(); }
+    else if (t){ var n = t.getAttribute('data-b'), i = live.sel.indexOf(n); if (i>=0) live.sel.splice(i,1); else live.sel.push(n); redraw(); }
+    else if (c){ live.sel = []; redraw(); }
+    else if (e.target.closest('.gbm-iconbtn')){ live.local = !live.local; redraw(); }
+  });
+  document.getElementById('t-local').addEventListener('click', function(){ live.local = !live.local; redraw(); });
+  document.getElementById('t-q').addEventListener('click', function(){ live.q = live.q ? '' : 'wip'; redraw(); });
+  document.getElementById('t-reset').addEventListener('click', function(){ live.sel = []; redraw(); });
+  redraw();
+
+  var btns = document.querySelectorAll('[data-theme-btn]');
+  btns.forEach(function(b){ b.addEventListener('click', function(){
+    btns.forEach(function(o){ o.setAttribute('aria-pressed', String(o===b)); });
+    document.querySelectorAll('[data-stage]').forEach(function(s){ s.setAttribute('data-app-theme', b.getAttribute('data-theme-btn')); });
+  }); });
+})();
+</script>

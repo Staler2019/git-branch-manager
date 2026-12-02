@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/data/models/ref_snapshot.dart';
 import 'package:gbm_flutter/data/repositories/branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/branch_repository.dart';
+import 'package:gbm_flutter/data/repositories/graph_branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
 import 'package:gbm_flutter/features/history_graph/graph_filter_convergence.dart';
 
@@ -122,6 +123,51 @@ Future<void> _type(
 }
 
 void main() {
+  testWidgets('picking a branch sends it with its upstream, merges kept '
+      '(R4)', (tester) async {
+    final RefInfo tracked = RefInfo(
+      fullName: 'refs/heads/main',
+      shortName: 'main',
+      kind: RefKind.localBranch,
+      target: 'a' * 40,
+      upstream: 'refs/remotes/origin/main',
+      ahead: 0,
+      behind: 1,
+      hasTrackingInfo: true,
+      isGone: false,
+      isHead: true,
+      isSymbolic: false,
+      worktreePath: '',
+    );
+    final PumpedWorkspace pumped = await pumpWorkspace(
+      tester,
+      identity: _identity,
+      overrides: <Override>[
+        repoRefsProvider(_identity).overrideWithValue(
+          RefSnapshot(
+            head: _refs.head,
+            refs: <RefInfo>[tracked, _branch('feature/graph-lanes')],
+            refCountGuardTripped: false,
+            totalRefCount: 2,
+          ),
+        ),
+      ],
+    );
+    await pumped.container
+        .read(graphBranchFilterProvider(_identity).notifier)
+        .toggle('refs/heads/main');
+    await tester.pump();
+    await tester.pump(kHistoryFilterDebounce + const Duration(milliseconds: 1));
+
+    expect(_filterCalls(pumped.controller).length, 1);
+    final FakeCommand call = _filterCalls(pumped.controller).single;
+    expect(call.args['includeRefs'], <String>[
+      'refs/heads/main',
+      'refs/remotes/origin/main',
+    ]);
+    expect(call.args['noMerges'], isFalse);
+  });
+
   testWidgets('a query matching exactly one branch leaves the graph alone '
       '(R1)', (tester) async {
     final PumpedWorkspace pumped = await _pumpReal(tester);

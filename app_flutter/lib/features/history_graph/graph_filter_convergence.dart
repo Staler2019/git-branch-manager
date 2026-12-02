@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/ref_snapshot.dart';
+import '../../data/repositories/branch_repository.dart';
+import '../../data/repositories/graph_branch_filter_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 
 /// How long the dispatcher waits after the last keystroke before starting a
@@ -62,18 +65,55 @@ class HistoryFilterRequest {
       'firstParentOnly: $firstParentOnly, noMerges: $noMerges)';
 }
 
-/// What the History graph is filtered to.
+/// The walk for the graph branch list [picked] (full ref names, in the order
+/// the user built it): every listed branch plus the upstream it tracks, each
+/// once, merges and parallel lanes kept.
 ///
-/// No longer derived from the sidebar's search box: 「search只做查詢，不做filter」
-/// (2026-12-02, docs/claude-design-demo/sidebar-graph-branch-filter-spec.html
-/// R1). The single-match convergence and its 「一條直線」 ruling are retired;
-/// the graph filter is the list the user builds from the branch rows, which
-/// is not wired yet, so the walk is unfiltered.
+/// Spec sidebar-graph-branch-filter-spec.html R3/R4, rulings 2026-12-02:
+/// 「對，本機＋upstream」 and, on dropping the single-line walk, 「b，這才是我
+/// 想要的樣子」. So `noMerges` is never set -- with one ref and `noMerges`,
+/// `HistoryQuery::isLinearWalk()` would bridge the graph into one line again.
+///
+/// A listed name missing from [refs] is still sent: the core drops names
+/// that no longer exist (`gbm_history_set_filter`), and the list itself is
+/// pruned by `WorkspaceScreen`. An empty list is [HistoryFilterRequest.none].
+HistoryFilterRequest historyFilterRequestFor(
+  List<String> picked,
+  List<RefInfo> refs,
+) {
+  if (picked.isEmpty) return HistoryFilterRequest.none;
+  final Map<String, RefInfo> byName = <String, RefInfo>{
+    for (final RefInfo r in refs) r.fullName: r,
+  };
+  // A Set literal keeps insertion order, so the request is stable and its
+  // equality skips a resend when nothing changed.
+  final Set<String> walk = <String>{};
+  for (final String name in picked) {
+    walk.add(name);
+    final String upstream = byName[name]?.upstream ?? '';
+    if (upstream.isNotEmpty) walk.add(upstream);
+  }
+  return HistoryFilterRequest(
+    includeRefs: List<String>.unmodifiable(walk),
+    noMerges: false,
+  );
+}
+
+/// What the History graph is filtered to: [historyFilterRequestFor] over the
+/// persisted branch list and the live refs.
+///
+/// Not derived from the sidebar's search box or its "Local branches only"
+/// toggle: 「search只做查詢，不做filter」 (2026-12-02) and 「local branch icon不影響
+/// 顯示 commit graph」 (spec R1, R5). The old single-match convergence and its
+/// 「一條直線」 ruling are retired.
 ///
 /// `WorkspaceScreen` is what listens and dispatches; see its
 /// `_dispatchHistoryFilter`.
 final ProviderFamily<HistoryFilterRequest, RepoIdentity>
 historyFilterRequestProvider =
     Provider.family<HistoryFilterRequest, RepoIdentity>(
-      (ref, identity) => HistoryFilterRequest.none,
+      (ref, identity) => historyFilterRequestFor(
+        ref.watch(graphBranchFilterProvider(identity)),
+        ref.watch(repoRefsProvider(identity)).refs,
+      ),
     );

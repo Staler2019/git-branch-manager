@@ -13,6 +13,7 @@ import '../../data/models/list_selection.dart';
 import '../../data/repositories/branch_filter_repository.dart';
 import '../../data/repositories/branch_selection_repository.dart';
 import '../../data/repositories/repo_session_repository.dart';
+import '../../data/repositories/sidebar_local_only_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_menu.dart';
@@ -22,6 +23,7 @@ import 'branch_row_actions.dart';
 import 'branch_selection_rules.dart';
 import 'branch_tree_builder.dart';
 import 'gone_marking.dart';
+import 'sidebar_branches_provider.dart';
 import 'widgets/branch_folder_menu_items.dart';
 import 'widgets/branch_folder_row.dart';
 import 'widgets/branch_selection_action_bar.dart';
@@ -188,9 +190,14 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
   /// resolution, as `WorkspaceScreen._syncHistoryFilter`, which needed a
   /// post-frame arm *alongside* its listener for exactly this reason.
   ///
-  /// The callback recomputes from the then-current refs rather than from
+  /// The callback recomputes from the then-current list rather than from
   /// [branches]: refs can change again between this frame and the callback,
   /// and a captured list would write a stale answer.
+  ///
+  /// "No longer exists" means no longer *drawn*: [branches] is
+  /// `sidebarBranchesProvider`'s list, so turning "Local branches only" on
+  /// also drops a selected remote-only row. A bulk Delete must never act on a
+  /// row the user cannot see (design R7).
   void _pruneSelection(List<RefInfo> branches) {
     if (_prunePending) return;
     final Set<String> names = branches.map((b) => b.shortName).toSet();
@@ -202,7 +209,10 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       if (!mounted) return;
       final ListSelection<String>? next = prunedSelection(
         _selection,
-        liveBranchNames(ref.read(repoRefsProvider(widget.identity))),
+        ref
+            .read(sidebarBranchesProvider(widget.identity))
+            .map((RefInfo b) => b.shortName)
+            .toSet(),
       );
       if (next == null) return;
       _selectionController.state = next;
@@ -367,9 +377,19 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     // provider and nothing would repaint.
     ref.watch(branchFilterQueryProvider(widget.identity));
     final GbmColors colors = context.gbmColors;
-    final List<RefInfo> branches = mergeLocalAndRemoteBranches(
+    final bool localOnly = ref.watch(sidebarLocalOnlyProvider(widget.identity));
+    // Every ref the repository has, local and remote-only. Read only by the
+    // pending-cleanup badge and the "no branches at all" check -- both facts
+    // about the repository, not about the view.
+    final List<RefInfo> allBranches = mergeLocalAndRemoteBranches(
       refs.localBranches,
       refs.remoteBranches,
+    );
+    // What the BRANCHES section draws from: [allBranches] narrowed by the
+    // "Local branches only" toggle. Shared with History's convergence, so
+    // both agree on what "one matching branch" is.
+    final List<RefInfo> branches = ref.watch(
+      sidebarBranchesProvider(widget.identity),
     );
     // Built once per build and read by every row below: gone marking, the
     // bulk-select set and the pending count all have to agree about which
@@ -400,7 +420,7 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     // is a fact about the repository, not about what the filter box happens
     // to be showing.
     final int pendingCleanup = gonePendingCount(
-      branches,
+      allBranches,
       gonePendingRefs,
       _remoteIndex.counterpartOf,
     );
@@ -512,6 +532,10 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
             onChanged: (String value) => _filterQuery = value,
             onClear: _clearFilter,
             onEnterFirstResult: _enterFirstResult,
+            localOnly: localOnly,
+            onToggleLocalOnly: () => ref
+                .read(sidebarLocalOnlyProvider(widget.identity).notifier)
+                .toggle(),
           ),
           // The selection bar's slot is laid out whether or not anything is
           // selected: inserting it on the first click pushed the whole tree
@@ -532,7 +556,11 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           ),
           // Branch tree list
           Expanded(
-            child: branches.isEmpty
+            // [allBranches], not [branches]: this replaces the whole column,
+            // tags and stashes included, so it is only for a repository with
+            // no branch of any kind. The toggle emptying the list is handled
+            // inside the column ('No local branches', below).
+            child: allBranches.isEmpty
                 ? Center(
                     child: Text(
                       'No branches',
@@ -565,6 +593,21 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
                           // tree would make it a fact about the rendering.
                           // A centred label swapped in for the whole tree is
                           // what once took the exempt row down with it.
+                          // Design R8: the toggle hid every branch there is
+                          // (a fresh clone with HEAD detached). Said in the
+                          // BRANCHES slot, with TAGS and STASH left drawn.
+                          if (localOnly && !isFiltering && branches.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(GbmSpacing.space3),
+                              child: Text(
+                                'No local branches',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.textTertiary,
+                                  fontSize: GbmTypography.textSm,
+                                ),
+                              ),
+                            ),
                           if (isFiltering &&
                               filteredBranches.isEmpty &&
                               filteredTags.isEmpty &&

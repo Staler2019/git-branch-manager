@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -34,6 +35,9 @@ import 'widgets/working_copy_row.dart';
 import 'widgets/graph_columns_selector.dart';
 import 'widgets/commit_row_layout.dart';
 import 'widgets/graph_ref_chips.dart';
+import 'widgets/graph_branch_filter_strip.dart';
+import '../../data/repositories/graph_branch_filter_repository.dart';
+import '../sidebar/branch_tree_builder.dart' show mergeLocalAndRemoteBranches;
 import '../../routing/dialog_route.dart';
 
 /// The Fork-style commit graph, rendered from the real packed
@@ -414,6 +418,9 @@ class _CommitGraphViewState extends ConsumerState<CommitGraphView> {
           .select((RepoSessionState state) => state.conflictActive),
     );
     final GbmColors colors = context.gbmColors;
+    final List<String> graphList = ref.watch(
+      graphBranchFilterProvider(widget.identity),
+    );
 
     final String query = ref.watch(commitSearchQueryProvider(widget.identity));
     final List<int> visibleRows = matchingRowIndices(
@@ -499,6 +506,7 @@ class _CommitGraphViewState extends ConsumerState<CommitGraphView> {
                 ),
               ),
             ),
+            if (graphList.isNotEmpty) _graphFilterStrip(graphList, refs),
             Expanded(
               child: visibleRows.isEmpty
                   ? Center(
@@ -515,6 +523,53 @@ class _CommitGraphViewState extends ConsumerState<CommitGraphView> {
           ],
         );
       },
+    );
+  }
+
+  /// History's graph filter strip (sidebar-graph-branch-filter-spec.html R6,
+  /// G3): one chip per listed branch, labelled and coloured from the live
+  /// refs. A listed name the refs no longer hold -- pruned, about to leave the
+  /// list (I8) -- still gets a chip, from its own name, so the strip never
+  /// says fewer than the count.
+  Widget _graphFilterStrip(List<String> graphList, RefSnapshot refs) {
+    final Map<String, RefInfo> byName = <String, RefInfo>{
+      for (final RefInfo r in refs.refs) r.fullName: r,
+    };
+    final GraphBranchFilterNotifier notifier = ref.read(
+      graphBranchFilterProvider(widget.identity).notifier,
+    );
+    return GraphBranchFilterStrip(
+      entries: <GraphFilterChipEntry>[
+        for (final String name in graphList) _chipEntry(name, byName[name]),
+      ],
+      // The sidebar's denominator too: every branch, a local one and its
+      // remote counted once (G8).
+      total: mergeLocalAndRemoteBranches(
+        refs.localBranches,
+        refs.remoteBranches,
+      ).length,
+      onRemove: (String name) => unawaited(notifier.toggle(name)),
+      onClear: () => unawaited(notifier.clear()),
+    );
+  }
+
+  static GraphFilterChipEntry _chipEntry(String fullName, RefInfo? info) {
+    if (info != null) {
+      return GraphFilterChipEntry(
+        fullName: fullName,
+        label: info.shortName,
+        kind: info.kind,
+        isCurrent: info.isHead,
+      );
+    }
+    const String remotes = 'refs/remotes/';
+    final bool remote = fullName.startsWith(remotes);
+    return GraphFilterChipEntry(
+      fullName: fullName,
+      label: remote
+          ? fullName.substring(remotes.length)
+          : fullName.replaceFirst('refs/heads/', ''),
+      kind: remote ? RefKind.remoteBranch : RefKind.localBranch,
     );
   }
 

@@ -31,6 +31,7 @@ import '../../data/repositories/panel_layout_repository.dart';
 import '../../data/repositories/deferred_prune_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
+import '../../data/repositories/sidebar_local_only_repository.dart';
 import '../../data/services/app_action_runner.dart';
 import '../../data/services/app_actions.dart';
 import '../../data/services/desktop_launcher.dart';
@@ -1047,6 +1048,10 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       ),
       GbmActionId.viewToggleSidebar: () =>
           setState(() => _sidebarVisible = !_sidebarVisible),
+      // The same per-repository preference as the toggle at the end of the
+      // sidebar's filter row; works with the sidebar hidden too.
+      GbmActionId.viewLocalBranchesOnly: () =>
+          ref.read(sidebarLocalOnlyProvider(widget.identity).notifier).toggle(),
       GbmActionId.viewStatusBar: () =>
           ref.read(chromeVisibilityProvider.notifier).toggleStatusBar(),
       // A view toggle, like View → Status bar beside it -- 使用者回報:

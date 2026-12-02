@@ -172,8 +172,9 @@ const List<GbmMenuModel> gbmMenus = <GbmMenuModel>[
     ],
   ),
 
-  // View (13 items -- 11 from the spec's MENUS table plus Refresh and Full
-  // file, which have no spec entry: see their GbmActionId doc comments.)
+  // View (14 items -- 11 from the spec's MENUS table plus Refresh, Full file
+  // and Local branches only, which have no spec entry: see their GbmActionId
+  // doc comments.)
   GbmMenuModel(
     title: 'View',
     items: <GbmMenuItemModel>[
@@ -197,6 +198,10 @@ const List<GbmMenuModel> gbmMenus = <GbmMenuModel>[
       GbmMenuItemModel(
         id: GbmActionId.viewToggleSidebar,
         label: 'Toggle sidebar',
+      ),
+      GbmMenuItemModel(
+        id: GbmActionId.viewLocalBranchesOnly,
+        label: 'Local branches only',
       ),
       GbmMenuItemModel(id: GbmActionId.viewStatusBar, label: 'Status bar'),
       GbmMenuItemModel(id: GbmActionId.viewLog, label: 'Log'),

@@ -3,6 +3,7 @@
 // kept-but-disabled. Catalog parity is asserted in
 // context_menu_parity_test.dart.
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/local_branch_menu_items.dart';
 import 'package:gbm_flutter/widgets/gbm_menu.dart';
@@ -111,6 +112,14 @@ void main() {
   group('More actions (G6; 使用者裁定 2026-12-03「show in graph 這個放進more內」)', () {
     List<GbmMenuItem> more(List<GbmMenuItem> items) =>
         _find(items, 'More actions').children;
+
+    test('carries the commit menu\'s more_horiz icon, so its label lines '
+        'up with every sibling\'s', () {
+      // Found by running the app (G3): without an icon the label starts in
+      // the icon column. commit_menu_items.dart's More actions is the
+      // precedent.
+      expect(_find(_items(), 'More actions').icon, Icons.more_horiz);
+    });
 
     test('holds Copy branch name and Show in graph, enabled', () {
       final List<GbmMenuItem> children = more(_items());

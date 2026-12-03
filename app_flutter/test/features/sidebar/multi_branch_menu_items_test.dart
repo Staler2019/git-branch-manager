@@ -2,6 +2,7 @@
 // covers spec page *05* only, so there is no parity test to lean on here --
 // these assertions are the acceptance baseline for this menu.
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/local_branch_menu_items.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/multi_branch_menu_items.dart';
@@ -59,6 +60,10 @@ void main() {
       ).children.map((GbmMenuItem i) => i.label).toList(),
       <String>['Copy branch names', 'Show in graph'],
     );
+  });
+
+  test('More actions carries the single-branch menu\'s more_horiz icon', () {
+    expect(_find(_items(), 'More actions').icon, Icons.more_horiz);
   });
 
   test('Show in graph calls onShowInGraph once, live mid-conflict', () {

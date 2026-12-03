@@ -100,6 +100,9 @@ List<GbmMenuItem> localBranchMenuItems({
     item('Compare with…', Icons.compare_arrows, onCompare, null),
     GbmMenuItem.submenu(
       label: 'More actions',
+      // commit_menu_items.dart's More actions: without an icon the label
+      // starts in the icon column, out of line with its siblings.
+      icon: Icons.more_horiz,
       children: <GbmMenuItem>[
         GbmMenuItem(
           label: 'Copy branch name',

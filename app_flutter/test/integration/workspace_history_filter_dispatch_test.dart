@@ -13,7 +13,7 @@ import 'package:gbm_flutter/data/repositories/branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/branch_repository.dart';
 import 'package:gbm_flutter/data/repositories/graph_branch_filter_repository.dart';
 import 'package:gbm_flutter/data/repositories/repo_identity.dart';
-import 'package:gbm_flutter/features/history_graph/graph_filter_convergence.dart';
+import 'package:gbm_flutter/features/history_graph/history_filter_request.dart';
 
 import '../support/fake_repo_session.dart';
 import '../support/pump_workspace.dart';

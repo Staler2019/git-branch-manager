@@ -5,6 +5,7 @@
 // the shipped multi-select bar, branch_selection_action_bar.dart, taken
 // whole). Rulings 2026-12-03.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/graph_branch_list_bar.dart';
 import 'package:gbm_flutter/theme/gbm_theme.dart';
@@ -117,6 +118,22 @@ void main() {
             as BoxDecoration;
     expect(box.color, _colors.surfacePanelRaised);
     expect(box.border, Border(top: BorderSide(color: _colors.borderSubtle)));
+  });
+
+  testWidgets('wide enough: Graph is drawn whole, not ellipsized', (
+    tester,
+  ) async {
+    // Found by running the app (G3, sidebar ~250 wide): `Graph`, the count
+    // and the Spacer were three flex children splitting what the buttons
+    // left, so `Graph` got a third and drew as `Gr…` beside room to spare.
+    // `find.text` matches the string, not what is painted; read the
+    // paragraph.
+    await _pump(tester, count: 1, total: 4, addCount: 1);
+
+    final RenderParagraph graph = tester.renderObject<RenderParagraph>(
+      find.text('Graph'),
+    );
+    expect(graph.didExceedMaxLines, isFalse);
   });
 
   testWidgets('wide enough: the full label, no tooltip', (tester) async {

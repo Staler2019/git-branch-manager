@@ -70,30 +70,42 @@ class GraphBranchListBar extends StatelessWidget {
                 _needed(context, style, full) > constraints.maxWidth;
             return Row(
               children: <Widget>[
-                // Flexible, like the multi-select bar's count: whatever is
-                // left after the buttons, ellipsized rather than overflowing.
-                Flexible(
-                  child: Text(
-                    'Graph',
-                    style: style,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                // One Expanded takes everything the buttons leave, and only
+                // `Graph` inside it may ellipsize. Two Flexibles beside a
+                // Spacer were three flex children splitting that space in
+                // thirds, which drew `Gr…` with room to spare (found by
+                // running the app, G3).
+                Expanded(
+                  child: Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          'Graph',
+                          style: style,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const SizedBox(width: GbmSpacing.space1),
+                      // Flexible too, so the 180px minimum ellipsizes
+                      // instead of overflowing. With no Spacer beside them
+                      // the two split the room evenly only once it is under
+                      // twice the wider label; above that both draw whole.
+                      Flexible(
+                        child: Text(
+                          '$count/$total',
+                          style: style.copyWith(
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: GbmSpacing.space1),
-                Flexible(
-                  child: Text(
-                    '$count/$total',
-                    style: style.copyWith(
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-                const Spacer(),
                 if (addCount > 0)
                   _maybeTooltip(
                     shorten ? full : null,

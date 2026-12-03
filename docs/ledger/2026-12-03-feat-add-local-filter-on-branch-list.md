@@ -101,7 +101,7 @@ be48a28f refactor  graph_filter_convergence.dart → history_filter_request.dart
 
 ## Result
 
-全套測試 +5129、略過 19，全綠；analyzer 0 個問題。每個 commit 的 G2 檢查都回報給使用者，逐一回「ok」。
+~~全套測試 +5129、略過 19，全綠；analyzer 0 個問題。~~ G3 前全套測試 +5129、略過 19，全綠，analyzer 0 個問題；G3 後的數字見下方 G3 段。每個 commit 的 G2 檢查都回報給使用者，逐一回「ok」。
 
 **被推翻或改寫的舊決定**
 - 上一輪的「search 命中一條分支時 graph 收斂成一條直線」與它的「一條直線」裁定：被「search只做查詢，不做filter」與「b，這才是我想要的樣子」取代，`historyFilterFor` 已刪除。
@@ -149,3 +149,25 @@ be48a28f refactor  graph_filter_convergence.dart → history_filter_request.dart
   - `_TrailingWrap` 的理由寫在它的 doc comment，並由測試鎖住；
   - 清單在 refs 未載入時不 prune 的陷阱，由 `workspace_graph_filter_prune_test.dart` 鎖住。
 - 這些都已經有測試或註解承載，依 CLAUDE.md 的 Memory filing，不再另寫成規則。
+
+**G3（2026-12-03）**
+
+```
+0ad1875d refactor  HistoryFilterRequest.noMerges 補註解（app 內不再設為 true）
+e560fb20 fix       sidebar graph 列的 Graph 被截成 Gr…
+27b6d539 fix       本機與多選選單的 More actions 補上 more_horiz 圖示
+```
+
+- 全套測試：+5132、略過 19，全綠（HEAD `27b6d539`）。
+- device 測試：27 個檔案在 macOS 上逐一跑過，全綠；兩個修正後重跑選單相關 5 個與 `history_filter_test`，全綠。
+- wiring-auditor：41 個符號都有 `lib/` 讀取端。`noMerges` 唯一的 `true` 來源是被刪掉的「一條直線」收斂（main 的 `graph_filter_convergence.dart:106`），使用者裁定「① 保留並補註解」，與 `firstParentOnly` 同樣處理。
+- 實際啟動 app（測試 repo 在 scratchpad，本機 4 條、remote-only 3 條、一個 merge commit），只截 app 視窗。Local 開關、graph 按鈕、`Add N to graph`、chip `×`、`Clear`、兩種右鍵選單、View 選單、重開後保存，都照設計稿運作。
+- 實際操作找到兩個本輪造成、測試沒抓到的 bug：
+  - `Graph`、計數、`Spacer` 是三個 flex 子項，平分按鈕剩下的寬度，sidebar 約 250 寬時 `Graph` 畫成 `Gr…`。測試用 `find.text('Graph')`，比對的是字串不是畫面（[TEST-fixture-cannot-disagree] 第 14 種），新測試改讀 `RenderParagraph.didExceedMaxLines`。
+  - C13 的 `More actions` 漏了圖示，文字落在圖示欄，與其他項目不對齊。commit 選單的 `More actions` 有 `Icons.more_horiz`，照著補上。
+- 使用者裁定「選①，保留現狀」：選取中的列上，graph 按鈕的亮起底色看不見。`accentSubtle` 與 `surfaceSelected` 在三套主題色值相同，只剩圖示的 accent 色區分。
+- 範圍外、沒改：`changed_files_panel.dart:649` 的 `More actions` 在 main 上就沒有圖示。
+- 我的錯：
+  - 第一次寫 recents 用 `defaults <domain>`，寫到 container 那份（app 沒開 sandbox，實際讀 `~/Library/Preferences`）。當下刪掉，container 回到只剩 `themeMode`。
+  - 調整視窗大小失敗後，截圖截到錯的區域，沒打開就刪掉了。
+  - 註解寫了一個沒量過的寬度（71.5），被我自己拿掉。

@@ -38,6 +38,12 @@ class HistoryFilterRequest {
   /// everything that landed through a merge (442 rows to 3 on this project's
   /// own `main`), which is why no filter here sets it.
   final bool firstParentOnly;
+
+  /// Kept for the same reason as [firstParentOnly]: nothing in the app sets it
+  /// to true. Its one setter was the retired single-match convergence (the
+  /// 「一條直線」 walk); with one ref it makes `HistoryQuery::isLinearWalk()`
+  /// bridge the graph into a line, which [historyFilterRequestFor] must never
+  /// do (使用者裁定 2026-12-03: keep the field, comment it).
   final bool noMerges;
 
   @override

@@ -115,7 +115,7 @@ void main() {
       expect(find.text('New branch from here…'), findsOneWidget);
       expect(find.text('Rename…'), findsOneWidget);
       expect(find.text('Merge into current'), findsOneWidget);
-      expect(find.text('Copy branch name'), findsOneWidget);
+      expect(find.text('More actions'), findsOneWidget);
       expect(find.text('Delete branch…'), findsOneWidget);
     },
   );
@@ -426,7 +426,7 @@ void main() {
       expect(find.text('Merge into current'), findsOneWidget);
       expect(find.text('Rebase current onto here'), findsOneWidget);
       expect(find.text('Compare with…'), findsOneWidget);
-      expect(find.text('Copy branch name'), findsOneWidget);
+      expect(find.text('More actions'), findsOneWidget);
       expect(find.text('Delete branch…'), findsOneWidget);
     });
 

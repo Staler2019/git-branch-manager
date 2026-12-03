@@ -235,6 +235,13 @@ void main() {
           .map((GbmMenuItem i) => i.label)
           .toList();
       expect(actual, _specLabels(GbmContextMenuTarget.localBranch));
+      final GbmMenuItem more = items.firstWhere(
+        (GbmMenuItem i) => i.label == 'More actions',
+      );
+      expect(
+        more.children.map((GbmMenuItem i) => i.label).toList(),
+        _specSubLabels(GbmContextMenuTarget.localBranch, 'More actions'),
+      );
     });
 
     testWidgets('a BranchTreeItem right-click really renders that catalog', (
@@ -280,6 +287,7 @@ void main() {
       expect(_specLabels(GbmContextMenuTarget.remoteOnlyOrGoneBranch), <String>[
         'Checkout as new local…',
         'Fetch this branch',
+        'Show in graph',
         'Copy branch name',
         'Delete remote branch…',
       ]);

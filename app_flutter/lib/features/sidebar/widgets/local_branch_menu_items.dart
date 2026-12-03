@@ -12,8 +12,12 @@ const String kBranchConflictTooltip =
 const String kSingleBranchOnlyTooltip = 'Only works on a single branch';
 
 /// `ctxItemsFor('branch')` from gbm_context_menus.dart's 05-B (Local
-/// branch) -- 8 top-level items, at the spec's own ceiling, danger last, no
-/// submenu.
+/// branch) -- 8 top-level items, at the spec's own ceiling, danger last.
+/// ~~no submenu.~~ `More actions` holds `Copy branch name` and the graph
+/// branch list toggle ([inGraph], [onToggleGraph]): G6 added the toggle to an
+/// already-full menu, so the spec's 「要塞第 9 項時，作法是把同族動作收成一個
+/// flyout」 applies (使用者裁定 2026-12-03:「show in graph 這個放進more內」).
+/// Neither moves a ref, so both stay live mid-conflict.
 ///
 /// Extracted from `branch_tree_item.dart`'s hand-written list, which had
 /// drifted from the catalog in three ways at once: "Rebase current onto
@@ -54,6 +58,8 @@ List<GbmMenuItem> localBranchMenuItems({
   VoidCallback? onRebaseOntoHere,
   VoidCallback? onCompare,
   VoidCallback? onDelete,
+  bool inGraph = false,
+  VoidCallback? onToggleGraph,
 }) {
   GbmMenuItem item(
     String label,
@@ -92,10 +98,16 @@ List<GbmMenuItem> localBranchMenuItems({
       conflict(),
     ),
     item('Compare with…', Icons.compare_arrows, onCompare, null),
-    GbmMenuItem(
-      label: 'Copy branch name',
-      icon: Icons.copy,
-      onTap: () => Clipboard.setData(ClipboardData(text: branchName)),
+    GbmMenuItem.submenu(
+      label: 'More actions',
+      children: <GbmMenuItem>[
+        GbmMenuItem(
+          label: 'Copy branch name',
+          icon: Icons.copy,
+          onTap: () => Clipboard.setData(ClipboardData(text: branchName)),
+        ),
+        graphToggleMenuItem(inGraph: inGraph, onToggle: onToggleGraph),
+      ],
     ),
     const GbmMenuItem.separator(),
     item(
@@ -107,3 +119,17 @@ List<GbmMenuItem> localBranchMenuItems({
     ),
   ];
 }
+
+/// `Show in graph` / `Remove from graph`: the menu form of the branch row's
+/// graph button (sidebar-graph-branch-filter-spec.html G6), so the keyboard
+/// and the menus reach the History graph's branch list too. Kept and greyed
+/// when there is nothing to call, never hidden.
+GbmMenuItem graphToggleMenuItem({
+  required bool inGraph,
+  required VoidCallback? onToggle,
+}) => GbmMenuItem(
+  label: inGraph ? 'Remove from graph' : 'Show in graph',
+  icon: Icons.commit,
+  enabled: onToggle != null,
+  onTap: onToggle,
+);

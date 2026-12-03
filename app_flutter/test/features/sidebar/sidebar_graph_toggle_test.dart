@@ -327,4 +327,76 @@ void main() {
       expect(find.byType(GraphBranchListBar), findsOneWidget);
     });
   });
+
+  group('menus (G6, G7)', () {
+    Future<void> rightClick(WidgetTester tester, String name) async {
+      final TestGesture g = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      addTearDown(g.removePointer);
+      await g.down(tester.getCenter(find.text(name)));
+      await g.up();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a local row: More actions → Show in graph adds it', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pump(tester);
+      await rightClick(tester, 'wip');
+      await tapText(tester, 'More actions');
+      await tapText(tester, 'Show in graph');
+
+      expect(_list(c), <String>['refs/heads/wip']);
+    });
+
+    testWidgets('a listed local row: More actions → Remove from graph', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        graph: <String>['refs/heads/wip'],
+      );
+      await rightClick(tester, 'wip');
+      await tapText(tester, 'More actions');
+      await tapText(tester, 'Remove from graph');
+
+      expect(_list(c), isEmpty);
+    });
+
+    testWidgets('a remote-only row: Show in graph on the top level adds the '
+        'remote ref', (tester) async {
+      final ProviderContainer c = await _pump(tester);
+      await rightClick(tester, 'askpass');
+      await tapText(tester, 'Show in graph');
+
+      expect(_list(c), <String>['refs/remotes/origin/askpass']);
+    });
+
+    testWidgets('a multi-selection: More actions → Show in graph adds every '
+        'selected branch, joining the list', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        graph: <String>['refs/remotes/origin/askpass'],
+      );
+      c.read(branchSelectionProvider(_identity).notifier).state =
+          const ListSelection<String>().selectAll(<String>['main', 'wip']);
+      await tester.pumpAndSettle();
+      await rightClick(tester, 'wip');
+      await tapText(tester, 'More actions');
+      await tapText(tester, 'Show in graph');
+
+      expect(_list(c), <String>[
+        'refs/remotes/origin/askpass',
+        'refs/heads/main',
+        'refs/heads/wip',
+      ]);
+    });
+  });
 }

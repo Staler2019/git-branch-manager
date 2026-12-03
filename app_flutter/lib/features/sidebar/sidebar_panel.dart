@@ -322,6 +322,13 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       pushBlockedReason: bulk.pushBlockedReason(),
       onCompare: names.length == 2 ? () => bulk.compare(context) : null,
       onDelete: () => _rowActions.deleteSelected(context, names),
+      // The selection holds local short names only (remote-only rows are not
+      // bulk-selectable), so each is its own `refs/heads/` ref.
+      onShowInGraph: () => unawaited(
+        ref.read(graphBranchFilterProvider(widget.identity).notifier).addAll(
+          <String>[for (final String n in names) 'refs/heads/$n'],
+        ),
+      ),
     );
   }
 

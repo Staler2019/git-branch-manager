@@ -467,6 +467,9 @@ class BranchTreeItem extends StatelessWidget {
         enabled: onFetchRef != null,
         onTap: onFetchRef,
       ),
+      // G6, on the top level: five items leave room under the 8 cap
+      // (使用者裁定 2026-12-03:「直接放最上層」).
+      graphToggleMenuItem(inGraph: inGraph, onToggle: onToggleGraph),
       GbmMenuItem(
         label: 'Copy branch name',
         icon: Icons.copy,
@@ -531,6 +534,8 @@ class BranchTreeItem extends StatelessWidget {
       onRebaseOntoHere: onRebaseOntoHere,
       onCompare: onCompareRef,
       onDelete: onDelete,
+      inGraph: inGraph,
+      onToggleGraph: onToggleGraph,
     );
   }
 

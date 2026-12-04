@@ -8,8 +8,9 @@ namespace gbm {
 
 void reserveCrashStack() noexcept {
 #if defined(_WIN32)
-    // A smaller value than the thread already has is refused and leaves it unchanged, so a
-    // second call, or a thread given more by someone else, is harmless.
+    // "If the specified size is less than the current size, the function succeeds but ignores
+    // this request" (SetThreadStackGuarantee, Microsoft Learn), so a second call, or a thread
+    // given more by someone else, keeps what it has.
     ULONG size = static_cast<ULONG>(kCrashStackReserveBytes);
     ::SetThreadStackGuarantee(&size);
 #endif

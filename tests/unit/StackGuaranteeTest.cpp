@@ -36,6 +36,29 @@ TEST(ReserveCrashStack, EveryGuardedThreadHasItWithoutAsking) {
     EXPECT_GE(size, kCrashStackReserveBytes);
 }
 
+// SetThreadStackGuarantee: "If the specified size is less than the current size, the function
+// succeeds but ignores this request." A thread already given more keeps it.
+TEST(ReserveCrashStack, NeverLowersALargerGuarantee) {
+    ULONG size = 0;
+    guardedThread("larger", [&size] {
+        ULONG larger = static_cast<ULONG>(kCrashStackReserveBytes * 2);
+        ::SetThreadStackGuarantee(&larger);
+        reserveCrashStack();
+        size = currentGuarantee();
+    }).join();
+    EXPECT_EQ(size, kCrashStackReserveBytes * 2);
+}
+
+TEST(ReserveCrashStack, ASecondCallLeavesTheSameGuarantee) {
+    ULONG size = 0;
+    guardedThread("twice", [&size] {
+        reserveCrashStack();
+        reserveCrashStack();
+        size = currentGuarantee();
+    }).join();
+    EXPECT_EQ(size, kCrashStackReserveBytes);
+}
+
 #endif
 
 TEST(ReserveCrashStack, IsSafeToCallTwice) {

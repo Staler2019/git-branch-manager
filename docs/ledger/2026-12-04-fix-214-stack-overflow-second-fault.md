@@ -56,7 +56,7 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
 | 修正前（#214 留言，本機） | 723 | 0 | 全部 `0xC00000FD` | 最少 10,672 |
 | 修正後（本機） | 250 | 0 | 全部 `0xC00000FD` | **68,016 – 75,696** |
 
-剩餘 stack 的下限從約 10 KB 提高到約 66 KB，而且是保證的，不再取決於 overflow 剛好停在 guard page 的哪個位置。
+~~剩餘 stack 的下限從約 10 KB 提高到約 66 KB，而且是保證的，不再取決於 overflow 剛好停在 guard page 的哪個位置。~~ **更正（2026-12-04）**：剩餘 stack 的下限在這 250 次裡從約 10 KB 提高到約 66 KB。「保證」說得太滿：`SetThreadStackGuarantee` 文件寫的是「the application can safely use the specified number of bytes during exception handling」，但這只是 x64 模擬環境 250 次的量測，沒有在原生 x64 上驗證過。已驗證的是「預留確實生效」，沒有驗證的是「修法有效」。
 
 **還沒證實的事**：
 
@@ -78,3 +78,23 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
   | 把 `SetThreadStackGuarantee` 換成 no-op | 1.67 |
 
   沒有預留時一樣過不了門檻，所以這是這台 x64 模擬 VM 本來就有的狀況，跟這次修改無關。CI 用的是原生 x64，以 CI 的結果為準。
+
+**64 KB 的依據（事後補量）**：第一版的 64 KB 沒有量測、也沒有可以引用的來源，是憑印象挑的。使用者問到之後才補量。
+
+做法：在 fixture 的 sentinel 加一段暫時的 probe（量完已從備份還原，沒有 commit）。
+
+- fault 時剩餘 stack：`ContextRecord->Rsp` 減去最低一個已 commit、非 guard 的位址。
+- handler 最深用量：`ContextRecord->Rsp` 減去最低一個非零的位置。這是 dispatch、crashFilter、sentinel 和 probe 本身合計的 high-water mark。
+
+條件：frame 256..8192，每 64 bytes 一組，每組 2 次，x64 模擬。
+
+| | 次數 | guarantee | fault 時剩餘 stack | handler 最深用量 | 餘裕 |
+|---|---|---|---|---|---|
+| 沒有預留 | 250 | 0 | 12,240 – 20,440 | 10,704 – 10,760 | **1,536** – 9,728 |
+| 預留 64 KB | 250 | 65,536 | 69,600 – 77,608 | 10,712 – 10,760 | 58,880 – 66,880 |
+
+- handler 路徑大約用掉 10.7 KB，而且很穩定。沒有預留時，最差只剩 1.5 KB 的餘裕。這支持 #214 的推論：原生 x64 的 dispatch 或 filter 只要多用約 1.5 KB 就會第二次 fault。不過這是模擬環境的數字，沒有在原生 x64 上量過。
+- 64 KB 大約是量到的最深用量的 6 倍。保留這個值的理由：原生 x64、`describeModule` 失敗走 `snprintf("unknown")` 的分支、askpass 的分支，這些路徑的用量都還沒量過。代價是載入 library 的 Dart thread 可用的 stack 少 64 KB。
+- 量測過程中的意外：probe 第一版在 stack 上放了 `wchar_t path[32768 + 8]`（64 KB）。結果有預留時 250 次裡 200 次、沒有預留時 250 次全部，都以 `0xC0000005` 結束，沒有 log 也沒有 marker，跟 CI 的症狀一樣。改成 static buffer 後才是上面那組數字。這組作廢的數據只能當旁證，說明「handler 用掉的 stack 超過剩下的量」會產生跟 CI 一樣的症狀。
+
+**測試的更正**：`StackGuarantee.cpp` 的註解原本寫「比現有值小會被拒絕」(refused)，但我沒有查文件。文件原文是「the function succeeds but ignores this request」，註解已改成引用原文。另外補了兩個檢查值的測試：`NeverLowersALargerGuarantee` 和 `ASecondCallLeavesTheSameGuarantee`。這兩個測試描述的是 OS 的行為，一開始就是綠的，沒有紅燈階段。

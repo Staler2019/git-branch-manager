@@ -171,3 +171,11 @@ e560fb20 fix       sidebar graph 列的 Graph 被截成 Gr…
   - 第一次寫 recents 用 `defaults <domain>`，寫到 container 那份（app 沒開 sandbox，實際讀 `~/Library/Preferences`）。當下刪掉，container 回到只剩 `themeMode`。
   - 調整視窗大小失敗後，截圖截到錯的區域，沒打開就刪掉了。
   - 註解寫了一個沒量過的寬度（71.5），被我自己拿掉。
+
+**PR 與合併（2026-12-04）**
+
+- PR #228，head `20a69aff`，由使用者合併進 main（`f3742813`）。
+- CI run 47113299087：attempt 1 只有 `capi (FFI) - Windows` 紅，macOS capi 被取消；紅的是 `CrashFilterApiTest.AStackOverflowIsLoggedWithNoBox`（1231 個裡 1 個）。本 PR 對 main 沒有改 `src/`、`tests/`。只重跑失敗的 job，attempt 2 13 項全綠。
+- 這是 #214 第二次發生，也是 `describeExit()` 加上之後第一次失敗：`exit code 0xC0000005, marker missing, stack left`（空），失敗 0.28 s、通過 0.02 s。依 `describeExit()` 的分類這是處理 overflow 時的第二次 fault，支持 #214 本文的推測；#214 第 1 步留言「第二次 fault 會很快結束」的論點因此不成立，已在該留言就地劃掉更正。
+- 使用者裁定：#214 這一輪不做，只留言記錄（[#214 留言](https://github.com/Staler2019/git-branch-manager/issues/214#issuecomment-7412276141)）。判斷第二次 fault 在 `crashFilter` 之前還是之內的 dump 分析，使用者在另一個 Windows ARM session 進行。
+- 我的錯：向使用者回報 CI 紅時，說「和 #214 同樣症狀」，當時還沒讀失敗訊息裡的 exit code；log 與 marker 都缺這點相同，exit code 是新證據。

@@ -15,6 +15,9 @@ class GbmIconButton extends StatelessWidget {
     required this.onPressed,
     this.active = false,
     this.tooltip,
+    this.dimension = 28,
+    this.radius = GbmSpacing.radiusMd,
+    this.idleIconColor,
   });
 
   final Widget icon;
@@ -22,21 +25,32 @@ class GbmIconButton extends StatelessWidget {
   final bool active;
   final String? tooltip;
 
+  /// Side of the square. 28 is `.gbm-iconbtn`; the sidebar row's graph
+  /// button is 22 so it fits a 26px row (sidebar-graph-branch-filter-spec.html
+  /// I1).
+  final double dimension;
+
+  /// Corner radius. `--radius-md` for `.gbm-iconbtn`; `--radius-sm` inside a
+  /// row (I1).
+  final double radius;
+
+  /// Icon colour at rest; `textSecondary` (`.gbm-iconbtn`) when null. Hover
+  /// and [active] are unchanged.
+  final Color? idleIconColor;
+
   @override
   Widget build(BuildContext context) {
     final GbmColors colors = context.gbmColors;
     final Widget button = SizedBox(
-      width: 28,
-      height: 28,
+      width: dimension,
+      height: dimension,
       child: IconButton(
         onPressed: onPressed,
         icon: icon,
         padding: EdgeInsets.zero,
         style: ButtonStyle(
           shape: WidgetStatePropertyAll<OutlinedBorder>(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(GbmSpacing.radiusMd),
-            ),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (active) return colors.accentSubtle;
@@ -54,7 +68,7 @@ class GbmIconButton extends StatelessWidget {
                 states.contains(WidgetState.pressed)) {
               return colors.textPrimary;
             }
-            return colors.textSecondary;
+            return idleIconColor ?? colors.textSecondary;
           }),
           overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
         ),

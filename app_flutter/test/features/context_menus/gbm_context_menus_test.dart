@@ -27,10 +27,11 @@ void main() {
       const expectedCounts = <GbmContextMenuTarget, int>{
         GbmContextMenuTarget.repository: 7, // 05-A
         GbmContextMenuTarget.localBranch: 8, // 05-B
-        // 05-C. Four, not the spec's five: 「Prune this ref」 is a
-        // user-ratified removal (選單不再出現 prune 這個字), see
-        // gbm_context_menus.dart's own doc comment on this group.
-        GbmContextMenuTarget.remoteOnlyOrGoneBranch: 4,
+        // 05-C. ~~Four,~~ Five, not the spec's five by the same count:
+        // 「Prune this ref」 is a user-ratified removal (選單不再出現 prune 這個
+        // 字), and `Show in graph` a user-ratified addition (2026-12-03
+        // 「直接放最上層」); see gbm_context_menus.dart's doc comment.
+        GbmContextMenuTarget.remoteOnlyOrGoneBranch: 5,
         GbmContextMenuTarget.branchFolder:
             3, // 05-J (Delete merged removed 2026-10-21)
         GbmContextMenuTarget.tag: 5, // 05-D
@@ -140,7 +141,7 @@ void main() {
         'Merge into current',
         'Rebase current onto here',
         'Compare with…',
-        'Copy branch name',
+        'More actions',
         'Delete branch…',
       ];
 

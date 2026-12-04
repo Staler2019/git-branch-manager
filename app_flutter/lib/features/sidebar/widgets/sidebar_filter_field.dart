@@ -3,8 +3,17 @@ import 'package:flutter/services.dart';
 
 import '../../../theme/gbm_theme.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/gbm_icon_button.dart';
+import '../../../widgets/lucide_icon.dart';
 
-/// P02-14's filter box and its 命中/總數 readout.
+/// P02-14's filter box, its 命中/總數 readout, and the "Local branches only"
+/// toggle at the end of the row.
+///
+/// Row order is field | count | toggle (design
+/// docs/claude-design-demo/sidebar-local-only-filter-spec.html, I2): the
+/// count appears only while a query is typed, so putting it *left* of the
+/// toggle keeps the toggle at the right edge instead of jumping on the first
+/// keystroke.
 ///
 /// Cmd/Ctrl+Shift+E (`editFilterBranches`) focuses this via the [focusNode]
 /// the panel passes down. Matching itself lives in `branch_filter.dart` and
@@ -26,6 +35,8 @@ class SidebarFilterField extends StatelessWidget {
     required this.onChanged,
     required this.onClear,
     required this.onEnterFirstResult,
+    required this.localOnly,
+    required this.onToggleLocalOnly,
   });
 
   final TextEditingController controller;
@@ -54,6 +65,14 @@ class SidebarFilterField extends StatelessWidget {
 
   /// P02-14 rule 9: 「↓ 直接跳進第一個結果」.
   final VoidCallback onEnterFirstResult;
+
+  /// Whether remote-only branches are hidden. Drawn as `.gbm-iconbtn.active`;
+  /// the state lives in `sidebarLocalOnlyProvider`, not here.
+  final bool localOnly;
+
+  /// Flips [localOnly]. Not wired to Esc or [onClear]: Esc clears the query
+  /// only, the toggle is a standing preference (ruling D4, 2026-12-02).
+  final VoidCallback onToggleLocalOnly;
 
   static const BoxConstraints _iconSlot = BoxConstraints(
     minWidth: 28,
@@ -156,6 +175,17 @@ class SidebarFilterField extends StatelessWidget {
                 ),
               ),
             ),
+          const SizedBox(width: GbmSpacing.space2),
+          // Ruling D1: the icon every local row carries, so "active" reads as
+          // "only these". No colour of its own -- GbmIconButton's iconColor
+          // (textSecondary / textPrimary on hover / accent when active)
+          // reaches it through the IconTheme.
+          GbmIconButton(
+            icon: const LucideIcon('git-branch', size: 14),
+            tooltip: 'Local branches only',
+            active: localOnly,
+            onPressed: onToggleLocalOnly,
+          ),
         ],
       ),
     );

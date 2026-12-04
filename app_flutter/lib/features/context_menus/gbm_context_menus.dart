@@ -138,7 +138,12 @@ const GbmContextMenuGroupSpec _repo = GbmContextMenuGroupSpec(
 );
 
 /// 05-B: Local branch (right-click branch row in sidebar -- EXISTS)
-/// 8 top-level items (at ceiling). No submenu.
+/// 8 top-level items (at ceiling). ~~No submenu.~~ One `More actions`
+/// submenu since the graph branch filter: G6 wanted `Show in graph` on this
+/// menu and it was already at 8, so per the spec's own 「要塞第 9 項時，作法是
+/// 把同族動作收成一個 flyout」 `Copy branch name` moved under it with
+/// `Show in graph` (使用者裁定 2026-12-03:「show in graph 這個放進more內」).
+/// The listed row reads `Remove from graph` there instead.
 const GbmContextMenuGroupSpec _localBranch = GbmContextMenuGroupSpec(
   id: '05-B',
   target: GbmContextMenuTarget.localBranch,
@@ -150,14 +155,22 @@ const GbmContextMenuGroupSpec _localBranch = GbmContextMenuGroupSpec(
     GbmContextMenuItemSpec(label: 'Merge into current'),
     GbmContextMenuItemSpec(label: 'Rebase current onto here'),
     GbmContextMenuItemSpec(label: 'Compare with…'),
-    GbmContextMenuItemSpec(label: 'Copy branch name'),
+    GbmContextMenuItemSpec(
+      label: 'More actions',
+      isSubmenuTrigger: true,
+      children: <GbmContextMenuItemSpec>[
+        GbmContextMenuItemSpec(label: 'Copy branch name'),
+        GbmContextMenuItemSpec(label: 'Show in graph'),
+      ],
+    ),
     GbmContextMenuItemSpec(label: 'Delete branch…', isDanger: true),
   ],
 );
 
 /// 05-C: Remote-only branch (right-click a cloud row -- EXISTS,
 /// `BranchTreeItem._buildRemoteOnlyMenuItems`)
-/// 4 top-level items.
+/// ~~4~~ 5 top-level items: `Show in graph` (G6) sits on the top level here,
+/// with room to spare under the 8 cap (使用者裁定 2026-12-03:「直接放最上層」).
 ///
 /// **Two user-ratified deviations from the spec's own 05-C, both deliberate
 /// and neither to be "fixed" back on the spec's authority:**
@@ -184,6 +197,7 @@ const GbmContextMenuGroupSpec _remoteOnlyBranch = GbmContextMenuGroupSpec(
   items: <GbmContextMenuItemSpec>[
     GbmContextMenuItemSpec(label: 'Checkout as new local…'),
     GbmContextMenuItemSpec(label: 'Fetch this branch'),
+    GbmContextMenuItemSpec(label: 'Show in graph'),
     GbmContextMenuItemSpec(label: 'Copy branch name'),
     GbmContextMenuItemSpec(label: 'Delete remote branch…', isDanger: true),
   ],

@@ -1,6 +1,5 @@
 import '../../data/models/list_selection.dart';
 import '../../data/models/ref_snapshot.dart';
-import 'branch_tree_builder.dart';
 import 'gone_marking.dart';
 
 /// The pure rules behind spec page 13's branch selection: which rows a bulk
@@ -63,16 +62,6 @@ bool isGoneAndBulkSelectable(
     !branch.isHead &&
     branch.worktreePath.isEmpty;
 
-/// Every branch name a selection may legitimately still hold: the merged
-/// local + remote-only list, by short name.
-///
-/// The same keys the selection uses, which is why it is the merged list and
-/// not `refs.localBranches` -- a remote-only row is selectable too.
-Set<String> liveBranchNames(RefSnapshot refs) => mergeLocalAndRemoteBranches(
-  refs.localBranches,
-  refs.remoteBranches,
-).map((RefInfo b) => b.shortName).toSet();
-
 /// [current] with names that no longer exist dropped, or null when every
 /// selected name is still live.
 ///
@@ -80,8 +69,8 @@ Set<String> liveBranchNames(RefSnapshot refs) => mergeLocalAndRemoteBranches(
 /// provider from a post-frame callback, so returning an equal-but-new value
 /// on every build would rebuild forever.
 ///
-/// [names] is the *short* names of the merged local + remote-only list, the
-/// same keys the selection itself uses.
+/// [names] is the *short* names of the rows the sidebar draws
+/// (`sidebarBranchesProvider`), the same keys the selection itself uses.
 ListSelection<String>? prunedSelection(
   ListSelection<String> current,
   Set<String> names,

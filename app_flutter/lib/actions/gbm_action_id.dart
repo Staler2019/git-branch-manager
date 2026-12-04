@@ -46,6 +46,13 @@ enum GbmActionId {
   viewGraphColumns,
   viewCommitDetail,
   viewToggleSidebar,
+
+  /// Not from spec page 04's MENUS table: the sidebar's "Local branches
+  /// only" toggle (G1 design `sidebar-local-only-filter-spec.html`, rulings
+  /// D1-D4 of 2026-12-02). Beside Toggle sidebar because both act on the
+  /// sidebar; no shortcut. Same preference as the button at the end of the
+  /// filter row.
+  viewLocalBranchesOnly,
   viewStatusBar,
   viewLog,
   viewResetPanelSizes,

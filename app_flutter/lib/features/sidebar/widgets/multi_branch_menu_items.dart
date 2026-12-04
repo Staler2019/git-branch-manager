@@ -49,6 +49,7 @@ List<GbmMenuItem> multiBranchMenuItems({
   String? pushBlockedReason,
   VoidCallback? onCompare,
   VoidCallback? onDelete,
+  VoidCallback? onShowInGraph,
 }) {
   GbmMenuItem item(
     String label,
@@ -96,10 +97,23 @@ List<GbmMenuItem> multiBranchMenuItems({
       onCompare,
       count == 2 ? null : 'Compare takes exactly two branches',
     ),
-    GbmMenuItem(
-      label: 'Copy branch names',
-      icon: Icons.copy,
-      onTap: onCopyNames,
+    // With Compare this menu is already at the 8-item cap, so the graph
+    // list entry (G7) joins Copy under `More actions` -- the single-branch
+    // menu's shape (使用者裁定 2026-12-03:「同本機選單做 More」). Adds every
+    // selected branch; it never removes.
+    GbmMenuItem.submenu(
+      label: 'More actions',
+      // commit_menu_items.dart's More actions: without an icon the label
+      // starts in the icon column, out of line with its siblings.
+      icon: Icons.more_horiz,
+      children: <GbmMenuItem>[
+        GbmMenuItem(
+          label: 'Copy branch names',
+          icon: Icons.copy,
+          onTap: onCopyNames,
+        ),
+        graphToggleMenuItem(inGraph: false, onToggle: onShowInGraph),
+      ],
     ),
     const GbmMenuItem.separator(),
     item(

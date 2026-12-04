@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 import '../../actions/gbm_action_availability.dart';
 import '../../actions/gbm_action_id.dart';
 import '../../actions/workspace_log_scope.dart';
+import '../../data/repositories/branch_repository.dart';
+import '../../data/repositories/graph_branch_filter_repository.dart';
 import '../../data/repositories/working_copy_draft_repository.dart';
 import '../../data/repositories/working_copy_repository.dart' as wc;
 import '../diff/temporary_scope_provider.dart';
@@ -31,6 +33,7 @@ import '../../data/repositories/panel_layout_repository.dart';
 import '../../data/repositories/deferred_prune_repository.dart';
 import '../../data/repositories/repo_identity.dart';
 import '../../data/repositories/repo_session_repository.dart';
+import '../../data/repositories/sidebar_local_only_repository.dart';
 import '../../data/services/app_action_runner.dart';
 import '../../data/services/app_actions.dart';
 import '../../data/services/desktop_launcher.dart';
@@ -41,7 +44,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/gbm_banner.dart';
 import '../../widgets/split_pane.dart';
 import '../history_graph/commit_search.dart';
-import '../history_graph/graph_filter_convergence.dart';
+import '../history_graph/history_filter_request.dart';
 import '../history_graph/commit_selection_summary.dart';
 import '../history_graph/widgets/graph_columns_selector.dart';
 import '../log_drawer/log_drawer.dart';
@@ -169,14 +172,16 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     _logDrawerController.onCollapsed = () {
       if (mounted) setState(() => _logFocus = null);
     };
-    // branchFilterQueryProvider outlives the session it was typed into (it is
-    // not autoDispose), but a freshly opened C++ session is always unfiltered
-    // and `ref.listen` never fires for the value already present when it
-    // registers. So leaving a repository with a filter set and coming back
-    // showed one branch in the sidebar and every branch in the graph. Sync
-    // after the first frame rather than here, so the dispatch does not land
-    // mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncHistoryFilter());
+    // The graph filter outlives the session it was set in (the branch list is
+    // persisted), but a freshly opened C++ session is always unfiltered and
+    // `ref.listen` never fires for the value already present when it
+    // registers. Sync after the first frame rather than here, so the dispatch
+    // does not land mid-build. The prune first: a branch deleted while the
+    // app was closed must leave the list before it is sent.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pruneGraphFilter(widget.identity);
+      _syncHistoryFilter();
+    });
     // Same reason for an outstanding commit: the draft outlives this shell, so
     // HEAD may have moved while it was gone (`_settleOutstandingCommit`).
     WidgetsBinding.instance.addPostFrameCallback(
@@ -227,6 +232,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         if (!mounted) return;
         refreshRepoStatus(ref, identity);
         _settleOutstandingCommit(identity);
+        _pruneGraphFilter(identity);
       });
     }
   }
@@ -294,6 +300,21 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
             noMerges: next.noMerges,
           );
     });
+  }
+
+  /// Drops branches that no longer exist from the graph list (spec
+  /// sidebar-graph-branch-filter-spec.html I8). Skipped while the refs are
+  /// still [RefSnapshot.empty] -- a session starts there, and pruning to it
+  /// would wipe the stored list on every launch.
+  void _pruneGraphFilter(RepoIdentity identity) {
+    if (!mounted) return;
+    final RefSnapshot refs = ref.read(repoRefsProvider(identity));
+    if (refs.refs.isEmpty) return;
+    unawaited(
+      ref
+          .read(graphBranchFilterProvider(identity).notifier)
+          .pruneTo(refs.refs.map((RefInfo r) => r.fullName).toSet()),
+    );
   }
 
   /// Makes the core agree with the filter currently in force, immediately and
@@ -448,10 +469,14 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       },
     );
 
-    // The graph converges on the sidebar's branch filter: exactly one match
-    // collapses it to a single line with no merge rows (see
-    // historyFilterFor). Listened here rather than in SidebarPanel because
-    // the sidebar is hideable and the graph is not.
+    // Sends the graph filter to the core whenever it changes (see
+    // historyFilterRequestProvider). Listened here rather than in SidebarPanel
+    // because the sidebar is hideable and the graph is not.
+    ref.listen<RefSnapshot>(
+      repoRefsProvider(identity),
+      (RefSnapshot? previous, RefSnapshot next) => _pruneGraphFilter(identity),
+    );
+
     ref.listen<HistoryFilterRequest>(
       historyFilterRequestProvider(identity),
       (HistoryFilterRequest? previous, HistoryFilterRequest next) =>
@@ -1047,6 +1072,10 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       ),
       GbmActionId.viewToggleSidebar: () =>
           setState(() => _sidebarVisible = !_sidebarVisible),
+      // The same per-repository preference as the toggle at the end of the
+      // sidebar's filter row; works with the sidebar hidden too.
+      GbmActionId.viewLocalBranchesOnly: () =>
+          ref.read(sidebarLocalOnlyProvider(widget.identity).notifier).toggle(),
       GbmActionId.viewStatusBar: () =>
           ref.read(chromeVisibilityProvider.notifier).toggleStatusBar(),
       // A view toggle, like View → Status bar beside it -- 使用者回報:

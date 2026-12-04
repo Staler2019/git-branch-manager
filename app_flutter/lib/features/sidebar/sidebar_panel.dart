@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,8 +13,10 @@ import '../../data/repositories/repo_identity.dart';
 import '../../actions/gbm_selection_gesture.dart';
 import '../../data/models/list_selection.dart';
 import '../../data/repositories/branch_filter_repository.dart';
+import '../../data/repositories/graph_branch_filter_repository.dart';
 import '../../data/repositories/branch_selection_repository.dart';
 import '../../data/repositories/repo_session_repository.dart';
+import '../../data/repositories/sidebar_local_only_repository.dart';
 import '../../theme/gbm_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/gbm_menu.dart';
@@ -22,9 +26,11 @@ import 'branch_row_actions.dart';
 import 'branch_selection_rules.dart';
 import 'branch_tree_builder.dart';
 import 'gone_marking.dart';
+import 'sidebar_branches_provider.dart';
 import 'widgets/branch_folder_menu_items.dart';
 import 'widgets/branch_folder_row.dart';
 import 'widgets/branch_selection_action_bar.dart';
+import 'widgets/graph_branch_list_bar.dart';
 import 'widgets/branch_selection_shortcuts.dart';
 import 'widgets/branches_section_header.dart';
 import 'widgets/sidebar_filter_field.dart';
@@ -105,9 +111,8 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
   final TextEditingController _filterController = TextEditingController();
 
   /// P02-14's one filter box. The value lives in
-  /// [branchFilterQueryProvider], not here, because the History graph
-  /// converges on it -- see that provider's doc comment. `build()` watches it
-  /// explicitly so this stays a plain read.
+  /// [branchFilterQueryProvider], not here -- see that provider's doc
+  /// comment. `build()` watches it explicitly so this stays a plain read.
   String get _filterQuery =>
       ref.read(branchFilterQueryProvider(widget.identity));
 
@@ -188,9 +193,14 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
   /// resolution, as `WorkspaceScreen._syncHistoryFilter`, which needed a
   /// post-frame arm *alongside* its listener for exactly this reason.
   ///
-  /// The callback recomputes from the then-current refs rather than from
+  /// The callback recomputes from the then-current list rather than from
   /// [branches]: refs can change again between this frame and the callback,
   /// and a captured list would write a stale answer.
+  ///
+  /// "No longer exists" means no longer *drawn*: [branches] is
+  /// `sidebarBranchesProvider`'s list, so turning "Local branches only" on
+  /// also drops a selected remote-only row. A bulk Delete must never act on a
+  /// row the user cannot see (design R7).
   void _pruneSelection(List<RefInfo> branches) {
     if (_prunePending) return;
     final Set<String> names = branches.map((b) => b.shortName).toSet();
@@ -202,7 +212,10 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       if (!mounted) return;
       final ListSelection<String>? next = prunedSelection(
         _selection,
-        liveBranchNames(ref.read(repoRefsProvider(widget.identity))),
+        ref
+            .read(sidebarBranchesProvider(widget.identity))
+            .map((RefInfo b) => b.shortName)
+            .toSet(),
       );
       if (next == null) return;
       _selectionController.state = next;
@@ -309,6 +322,13 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       pushBlockedReason: bulk.pushBlockedReason(),
       onCompare: names.length == 2 ? () => bulk.compare(context) : null,
       onDelete: () => _rowActions.deleteSelected(context, names),
+      // The selection holds local short names only (remote-only rows are not
+      // bulk-selectable), so each is its own `refs/heads/` ref.
+      onShowInGraph: () => unawaited(
+        ref.read(graphBranchFilterProvider(widget.identity).notifier).addAll(
+          <String>[for (final String n in names) 'refs/heads/$n'],
+        ),
+      ),
     );
   }
 
@@ -367,9 +387,18 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     // provider and nothing would repaint.
     ref.watch(branchFilterQueryProvider(widget.identity));
     final GbmColors colors = context.gbmColors;
-    final List<RefInfo> branches = mergeLocalAndRemoteBranches(
+    final bool localOnly = ref.watch(sidebarLocalOnlyProvider(widget.identity));
+    // Every ref the repository has, local and remote-only. Read only by the
+    // pending-cleanup badge and the "no branches at all" check -- both facts
+    // about the repository, not about the view.
+    final List<RefInfo> allBranches = mergeLocalAndRemoteBranches(
       refs.localBranches,
       refs.remoteBranches,
+    );
+    // What the BRANCHES section draws from: [allBranches] narrowed by the
+    // "Local branches only" toggle (sidebarBranchesProvider).
+    final List<RefInfo> branches = ref.watch(
+      sidebarBranchesProvider(widget.identity),
     );
     // Built once per build and read by every row below: gone marking, the
     // bulk-select set and the pending count all have to agree about which
@@ -387,6 +416,25 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
       branches,
       _filterQuery,
     );
+    // The graph bar (sidebar-graph-branch-filter-spec.html R9, R10): shown
+    // while the sidebar is narrowed -- a query, or Local branches only (ruling
+    // 2026-12-03 「local 開關打開可見沒問題」) -- or while the list has
+    // anything in it. Add takes every row the filters leave that is not
+    // listed yet -- rows inside a collapsed folder included, since collapsing
+    // is display state (ruling 2026-12-03 「都照建議」). filterBranches does
+    // not pin HEAD, so a HEAD row that does not match is not counted
+    // (「s4只顯示wip」).
+    final List<String> graphList = ref.watch(
+      graphBranchFilterProvider(widget.identity),
+    );
+    final bool sidebarNarrowed = _filterQuery.trim().isNotEmpty || localOnly;
+    final List<String> graphAddable = sidebarNarrowed
+        ? <String>[
+            for (final RefInfo b in filteredBranches)
+              if (!graphList.contains(b.fullName)) b.fullName,
+          ]
+        : const <String>[];
+    final bool showGraphBar = sidebarNarrowed || graphList.isNotEmpty;
     final Set<String> gonePendingRefs = session.gonePendingRefs;
     final bool anyGoneSelectable = filteredBranches.any(
       (RefInfo b) => isGoneAndBulkSelectable(
@@ -400,7 +448,7 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     // is a fact about the repository, not about what the filter box happens
     // to be showing.
     final int pendingCleanup = gonePendingCount(
-      branches,
+      allBranches,
       gonePendingRefs,
       _remoteIndex.counterpartOf,
     );
@@ -512,6 +560,10 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
             onChanged: (String value) => _filterQuery = value,
             onClear: _clearFilter,
             onEnterFirstResult: _enterFirstResult,
+            localOnly: localOnly,
+            onToggleLocalOnly: () => ref
+                .read(sidebarLocalOnlyProvider(widget.identity).notifier)
+                .toggle(),
           ),
           // The selection bar's slot is laid out whether or not anything is
           // selected: inserting it on the first click pushed the whole tree
@@ -520,8 +572,33 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           SizedBox(
             key: SidebarPanel.selectionSlotKey,
             height: GbmSpacing.space6,
+            // Shared with the graph bar (G10-A, 「A，共用那一格」): a
+            // multi-selection takes the slot over, and the graph bar comes
+            // back when it clears.
             child: selection.isEmpty
-                ? null
+                ? (showGraphBar
+                      ? GraphBranchListBar(
+                          count: graphList.length,
+                          total: allBranches.length,
+                          addCount: graphAddable.length,
+                          onAdd: () => unawaited(
+                            ref
+                                .read(
+                                  graphBranchFilterProvider(widget.identity)
+                                      .notifier,
+                                )
+                                .addAll(graphAddable),
+                          ),
+                          onClear: () => unawaited(
+                            ref
+                                .read(
+                                  graphBranchFilterProvider(widget.identity)
+                                      .notifier,
+                                )
+                                .clear(),
+                          ),
+                        )
+                      : null)
                 : BranchSelectionActionBar(
                     count: selection.length,
                     onClear: () => _selectionController.state =
@@ -532,7 +609,11 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           ),
           // Branch tree list
           Expanded(
-            child: branches.isEmpty
+            // [allBranches], not [branches]: this replaces the whole column,
+            // tags and stashes included, so it is only for a repository with
+            // no branch of any kind. The toggle emptying the list is handled
+            // inside the column ('No local branches', below).
+            child: allBranches.isEmpty
                 ? Center(
                     child: Text(
                       'No branches',
@@ -565,6 +646,21 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
                           // tree would make it a fact about the rendering.
                           // A centred label swapped in for the whole tree is
                           // what once took the exempt row down with it.
+                          // Design R8: the toggle hid every branch there is
+                          // (a fresh clone with HEAD detached). Said in the
+                          // BRANCHES slot, with TAGS and STASH left drawn.
+                          if (localOnly && !isFiltering && branches.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(GbmSpacing.space3),
+                              child: Text(
+                                'No local branches',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.textTertiary,
+                                  fontSize: GbmTypography.textSm,
+                                ),
+                              ),
+                            ),
                           if (isFiltering &&
                               filteredBranches.isEmpty &&
                               filteredTags.isEmpty &&
@@ -624,6 +720,9 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
     if (node is BranchTreeLeaf) {
       final bool isRemoteOnly = node.ref.kind == RefKind.remoteBranch;
       final BranchRowActions actions = _rowActions;
+      // Full ref names, so a remote-only row and a local one of the same short
+      // name are different entries (sidebar-graph-branch-filter-spec.html R2).
+      final String fullName = node.ref.fullName;
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: GbmSpacing.space1),
         child: BranchTreeItem(
@@ -636,6 +735,14 @@ class _SidebarPanelState extends ConsumerState<SidebarPanel> {
           // leaned on to keep the hierarchy readable -- see its doc comment.
           // Shortening those rows too would leave them with neither indent
           // nor prefix.
+          inGraph: ref
+              .watch(graphBranchFilterProvider(widget.identity))
+              .contains(fullName),
+          onToggleGraph: () => unawaited(
+            ref
+                .read(graphBranchFilterProvider(widget.identity).notifier)
+                .toggle(fullName),
+          ),
           displayName: depth > _kMaxIndentedDepth
               ? node.ref.shortName
               : node.displayLabel,

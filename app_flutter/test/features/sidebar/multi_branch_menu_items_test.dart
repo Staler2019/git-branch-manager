@@ -1,6 +1,8 @@
 // Spec page 13's MULTIBRANCHMENU. The catalog in gbm_context_menus.dart
 // covers spec page *05* only, so there is no parity test to lean on here --
 // these assertions are the acceptance baseline for this menu.
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/local_branch_menu_items.dart';
 import 'package:gbm_flutter/features/sidebar/widgets/multi_branch_menu_items.dart';
@@ -12,6 +14,7 @@ List<GbmMenuItem> _items({
   bool fetchable = true,
   bool pushable = true,
   bool comparable = false,
+  VoidCallback? onShowInGraph,
 }) => multiBranchMenuItems(
   count: count,
   conflictActive: conflictActive,
@@ -22,6 +25,7 @@ List<GbmMenuItem> _items({
   pushBlockedReason: pushable ? null : 'no remote',
   onCompare: comparable ? () {} : null,
   onDelete: () {},
+  onShowInGraph: onShowInGraph ?? () {},
 );
 
 GbmMenuItem _find(List<GbmMenuItem> items, String label) =>
@@ -41,10 +45,39 @@ void main() {
         'Rename…',
         'Set upstream…',
         'Compare',
-        'Copy branch names',
+        'More actions',
         'Delete 3 branches…',
       ],
     );
+  });
+
+  test('More actions holds Copy branch names and Show in graph (G7; '
+      '使用者裁定 2026-12-03: same shape as the single-branch menu)', () {
+    expect(
+      _find(
+        _items(),
+        'More actions',
+      ).children.map((GbmMenuItem i) => i.label).toList(),
+      <String>['Copy branch names', 'Show in graph'],
+    );
+  });
+
+  test('More actions carries the single-branch menu\'s more_horiz icon', () {
+    expect(_find(_items(), 'More actions').icon, Icons.more_horiz);
+  });
+
+  test('Show in graph calls onShowInGraph once, live mid-conflict', () {
+    int calls = 0;
+    final GbmMenuItem item = _find(
+      _find(
+        _items(conflictActive: true, onShowInGraph: () => calls++),
+        'More actions',
+      ).children,
+      'Show in graph',
+    );
+    expect(item.enabled, isTrue);
+    item.onTap!();
+    expect(calls, 1);
   });
 
   test('the menu is a valid GbmMenu (8-item cap, danger last)', () {
@@ -91,7 +124,10 @@ void main() {
       expect(item.tooltip, kBranchConflictTooltip, reason: label);
     }
     expect(_find(items, 'Fetch 3 branches').enabled, isTrue);
-    expect(_find(items, 'Copy branch names').enabled, isTrue);
+    expect(
+      _find(_find(items, 'More actions').children, 'Copy branch names').enabled,
+      isTrue,
+    );
   });
 
   test(

@@ -16,6 +16,7 @@ add_executable(gbm_core_tests
     unit/CrashFilterTest.cpp
     unit/ExceptionDiagnosticTest.cpp
     unit/ProcessTempDirTest.cpp
+    unit/StackGuaranteeTest.cpp
     unit/DelayTimerTest.cpp
     unit/DiscoveryTest.cpp
     unit/DirLinkTest.cpp

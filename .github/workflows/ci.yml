@@ -61,6 +61,20 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
+      # #214: a stack overflow in CrashFilterApiTest's child once in a few hundred runs ends in a
+      # second fault (0xC0000005) that leaves no log line, and nothing short of a dump says
+      # where. WER writes one per crash of gbm_crash_now (the child crashes on purpose, so most
+      # are of passing runs); they are uploaded only when the job fails.
+      - name: Keep a dump of every gbm_crash_now crash
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\gbm_crash_now.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\crash-dumps" -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 20 -Force | Out-Null
+
       # Qt-free, like the sanitizer jobs above: capi-only links no Qt, so this
       # job needs no GUI-toolkit setup at all, and stays fast.
       - name: Build and test gbm_capi
@@ -99,6 +113,27 @@ jobs:
           path: |
             build/capi-only/Testing/**/*.log
           if-no-files-found: ignore
+
+      # Every run, so a green job still shows whether WER wrote the dumps at all.
+      - name: List crash dumps
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -ErrorAction SilentlyContinue | Format-Table Name, Length
+
+      # With the binaries and their .pdb, so WinDbg can name the frames (`.ecxr`, `k`, `!teb`).
+      - name: Upload crash dumps
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: capi-crash-dumps-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/crash-dumps/*.dmp
+            build/capi-only/tests/gbm_crash_now.exe
+            build/capi-only/tests/gbm_crash_now.pdb
+            build/capi-only/src/capi/gbm_capi.dll
+            build/capi-only/src/capi/gbm_capi.pdb
+          if-no-files-found: ignore
+          retention-days: 14
 
   flutter-ci:
     name: Flutter UI - ${{ matrix.name }}

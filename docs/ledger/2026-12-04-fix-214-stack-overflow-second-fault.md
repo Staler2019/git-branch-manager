@@ -133,3 +133,23 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
 2. runner 上的 WER 被停用了。
 
 使用者裁定（2026-12-04）：「先做 B 探測，再決定要不要走 A」。B 是在 CI 上探測 WER 的狀態；A 是改用 procdump 當 debugger 來抓 dump。
+
+**B 探測的結果（`7cbdac91`，run 47358373800，job 145128909995；讀完後已用 `be0aed37` revert）**：
+
+- **runner 上的 WER 是可以運作的。**
+  - `WerSvc`：Manual，探測時是 Stopped，需要時才會被叫起來；
+  - `HKLM\...\Windows Error Reporting`：`DontShowUI=1`、`ForceQueue=1`；
+  - 沒有 policy 停用 WER；`AeDebug` 沒有設 debugger；
+  - `LocalDumps\gbm_crash_now.exe` 有寫進去。
+- 用最小的 crash 程式 `wer_probe.exe` 做對照：
+
+  | 條件 | exit | dump | event 1000 |
+  |---|---|---|---|
+  | 有 `SEM_NOGPFAULTERRORBOX` | `0xC0000005` | 無 | 無 |
+  | 沒有這個 flag | `0xC0000005` | `wer_probe.exe.6764.dmp` | 有 |
+
+  兩種都沒有卡住。
+- 直接跑 `gbm_crash_now`：沒有 dump。fixture 在 `crash_now_win.cpp:148` 自己設了 `SEM_NOGPFAULTERRORBOX`。
+- **結論：原因 1 成立。** 這個 flag 讓 WER 完全不會被觸發，連 event log 都沒有紀錄。原因 2（WER 被停用）不成立。
+- 附帶推翻一個猜測：#214 留言把失敗時的 0.28 s 猜成「kernel 走了 WER 的路徑」。但 fixture 有設這個 flag，WER 根本不會跑，所以 0.28 s 不是 WER 造成的。原因還不知道。
+- 還沒驗證：拿掉這個 flag 之後，WER 能不能抓到「stack 用完、第二次 fault」那一次的 dump。

@@ -81,6 +81,9 @@ jobs:
       # job needs no GUI-toolkit setup at all, and stays fast.
       - name: Build and test gbm_capi
         run: cmake --workflow --preset capi-only
+        env:
+          # gbm_crash_now leaves WER on, so the dump step above gets its dumps (#214).
+          GBM_CRASH_ALLOW_WER: '1'
 
       # In this job because the library it needs is the one just built: `flutter-ci`'s is built
       # without tests, and a job of its own would add only a wait and a transfer to the same

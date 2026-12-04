@@ -63,8 +63,10 @@ jobs:
 
       # #214: a stack overflow in CrashFilterApiTest's child once in a few hundred runs ends in a
       # second fault (0xC0000005) that leaves no log line, and nothing short of a dump says
-      # where. WER writes one per crash of gbm_crash_now (the child crashes on purpose, so most
-      # are of passing runs); they are uploaded only when the job fails.
+      # where. Corrected 2026-12-04: this was written as "WER writes one per crash of
+      # gbm_crash_now", but run 47353484275 crashed it at least 7 times and wrote no dump at all;
+      # why is being probed (ledger: fix/214-stack-overflow-second-fault). Uploaded only when the
+      # job fails.
       - name: Keep a dump of every gbm_crash_now crash
         if: runner.os == 'Windows'
         shell: pwsh

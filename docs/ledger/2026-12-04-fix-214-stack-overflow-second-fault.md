@@ -124,3 +124,12 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
 - `Scanner` 用 work queue 而不是遞迴，深度受 `maxDepth` 限制（`Scanner.cpp:113`，預設 1），symlink 迴圈由 `state.visited` 擋下。
 - `src/` 沒有使用 `std::regex`。
 - 限制：腳本只檢查直接的自我呼叫。2–3 個函式互相呼叫的遞迴，只靠 Explore 讀過部分檔案，沒有機械式證明。Dart 端沒有查：Dart 的 stack overflow 是 `StackOverflowError`，不會走 SEH，跟 crash filter 無關。
+
+**CI 收 dump 沒有作用（PR #230，run 47353484275）**：capi Windows job 全綠，新增的 6 個測試在原生 x64 上都通過。但「List crash dumps」什麼都沒列出來：這個 job 至少讓 `gbm_crash_now` crash 了 7 次，WER 一份 dump 都沒寫。`ci.yml` 註解裡「WER writes one per crash of gbm_crash_now」是錯的，已經在原處更正。
+
+可能的原因（都還沒驗證）：
+
+1. fixture 呼叫了 `SetErrorMode(SEM_NOGPFAULTERRORBOX)`；
+2. runner 上的 WER 被停用了。
+
+使用者裁定（2026-12-04）：「先做 B 探測，再決定要不要走 A」。B 是在 CI 上探測 WER 的狀態；A 是改用 procdump 當 debugger 來抓 dump。

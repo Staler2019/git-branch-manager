@@ -98,3 +98,29 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
 - 量測過程中的意外：probe 第一版在 stack 上放了 `wchar_t path[32768 + 8]`（64 KB）。結果有預留時 250 次裡 200 次、沒有預留時 250 次全部，都以 `0xC0000005` 結束，沒有 log 也沒有 marker，跟 CI 的症狀一樣。改成 static buffer 後才是上面那組數字。這組作廢的數據只能當旁證，說明「handler 用掉的 stack 超過剩下的量」會產生跟 CI 一樣的症狀。
 
 **測試的更正**：`StackGuarantee.cpp` 的註解原本寫「比現有值小會被拒絕」(refused)，但我沒有查文件。文件原文是「the function succeeds but ignores this request」，註解已改成引用原文。另外補了兩個檢查值的測試：`NeverLowersALargerGuarantee` 和 `ASecondCallLeavesTheSameGuarantee`。這兩個測試描述的是 OS 的行為，一開始就是綠的，沒有紅燈階段。
+
+**擴充 stack 總容量對 #214 無效**：overflow 一定發生在 stack 的最底端。總容量從 1 MB 加到 8 MB，只會讓 overflow 晚一點發生，發生時 handler 能用的仍然是同樣的 12–20 KB。能改善 handler 空間的只有三種做法：預留（`SetThreadStackGuarantee`，本輪採用）、降低 handler 的用量（方向 4）、改由另一條 thread 處理（方向 2）。
+
+**thread 模型（查證，不是推測）**：
+
+- Dart 那一側：同步的 FFI 呼叫都在 Dart 主 isolate 的 thread 上。這條 thread 也是 `DynamicLibrary.open` 載入 library 的 thread（`native_library.dart:42`）。
+- C++ 那一側：有很多條 thread，全部經過 `guardedThread`。包括：
+  - `sharedReadPool`，`hardware_concurrency` 條（`Session.cpp:450`）；
+  - 每個 session 一條 `OperationRunner`；
+  - 每個 git process 的 stderr／stdin／deadline thread；
+  - `CatFileBatch` watchdog、`DelayTimer`、`Scanner`、`CloneJob`、`AskpassPoller`、crash dialog thread。
+- 事件從 C++ thread 回到 Dart，走的是 `NativeCallable.listener`。
+- `update_installer.dart` 的 `Isolate.spawn` 沒有使用 gbm 的 FFI。
+- 沒有預留 stack 的 thread：Dart VM／Flutter engine 自己的 thread，以及 Windows 或其他程式庫起的 thread。方向 2（log 交給預先起好的 thread 來寫）的價值就在這些 thread 上。crash filter 載入時已經會起一條 helper thread（目前用來顯示對話框），所以方向 2 在架構上可行。
+
+**C++ 遞迴稽核（風險 ①：產品裡真的發生 overflow）**：
+
+- 用腳本機械式檢查 `src/core`、`src/capi` 所有函式「函式本體有沒有呼叫自己的名字」，共 25 筆命中，逐一看過後全部是對不同型別的 overload：
+  - `toJson(vector<T>)` 呼叫 `toJson(T)`；
+  - 兩個參數的 `guardedThread` 呼叫三個參數的版本；
+  - `throwIfArmedForTest` 的兩個 overload。
+  
+  沒有任何深度取決於使用者資料的遞迴。
+- `Scanner` 用 work queue 而不是遞迴，深度受 `maxDepth` 限制（`Scanner.cpp:113`，預設 1），symlink 迴圈由 `state.visited` 擋下。
+- `src/` 沒有使用 `std::regex`。
+- 限制：腳本只檢查直接的自我呼叫。2–3 個函式互相呼叫的遞迴，只靠 Explore 讀過部分檔案，沒有機械式證明。Dart 端沒有查：Dart 的 stack overflow 是 `StackOverflowError`，不會走 SEH，跟 crash filter 無關。

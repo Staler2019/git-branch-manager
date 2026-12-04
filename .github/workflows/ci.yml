@@ -116,11 +116,18 @@ jobs:
             build/capi-only/Testing/**/*.log
           if-no-files-found: ignore
 
-      # Every run, so a green job still shows whether WER wrote the dumps at all.
-      - name: List crash dumps
+      # Every run, and red when there is none: CrashFilterApiTest crashes gbm_crash_now on
+      # purpose, so an empty folder means the dumps stopped reaching it, which once went unseen.
+      - name: Require crash dumps
         if: always() && runner.os == 'Windows'
         shell: pwsh
-        run: Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -ErrorAction SilentlyContinue | Format-Table Name, Length
+        run: |
+          $dumps = @(Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -Filter *.dmp -ErrorAction SilentlyContinue)
+          $dumps | Format-Table Name, Length
+          if ($dumps.Count -eq 0) {
+            Write-Error 'no gbm_crash_now dump: WER is not reaching LocalDumps'
+            exit 1
+          }
 
       # With the binaries and their .pdb, so WinDbg can name the frames (`.ecxr`, `k`, `!teb`).
       - name: Upload crash dumps

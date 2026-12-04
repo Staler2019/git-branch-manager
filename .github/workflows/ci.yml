@@ -122,6 +122,76 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -ErrorAction SilentlyContinue | Format-Table Name, Length
 
+      # TEMPORARY (#214 probe B): why WER wrote no dump. Read once, then reverted.
+      - name: Probe WER (temporary)
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          '== WerSvc'
+          Get-Service WerSvc | Format-List Name, Status, StartType
+          '== WER registry'
+          foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting',
+                         'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting',
+                         'HKCU:\SOFTWARE\Microsoft\Windows\Windows Error Reporting',
+                         'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps',
+                         'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\gbm_crash_now.exe') {
+            "-- $k"
+            Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Select-Object * -ExcludeProperty PS* | Format-List
+          }
+          '== AeDebug'
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AeDebug' -ErrorAction SilentlyContinue | Select-Object * -ExcludeProperty PS* | Format-List
+
+          $dir = Join-Path $env:RUNNER_TEMP 'wer-probe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          @'
+          #include <windows.h>
+          #include <cwchar>
+          int wmain(int argc, wchar_t** argv) {
+              if (argc > 1 && std::wcscmp(argv[1], L"--nobox") == 0) {
+                  ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+              }
+              volatile int* nowhere = nullptr;
+              *nowhere = 1;
+              return 0;
+          }
+          '@ | Set-Content (Join-Path $dir 'wer_probe.cpp')
+          Push-Location $dir
+          cl /nologo /EHsc wer_probe.cpp /Fe:wer_probe.exe | Out-Null
+          Pop-Location
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\wer_probe.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$dir\dumps" -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+
+          $since = Get-Date
+          foreach ($mode in '--nobox', '--box') {
+            $p = Start-Process (Join-Path $dir 'wer_probe.exe') -ArgumentList $mode -PassThru
+            $done = $p.WaitForExit(60000)
+            if (-not $done) { Stop-Process -Id $p.Id -Force; "wer_probe $mode : HUNG 60 s, killed" }
+            else { 'wer_probe {0} : exit 0x{1:X8}' -f $mode, $p.ExitCode }
+            Start-Sleep -Seconds 5
+            "  dumps now: " + ((Get-ChildItem "$dir\dumps" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')
+          }
+
+          '== gbm_crash_now direct (null write, its own SEM_NOGPFAULTERRORBOX)'
+          $env:GBM_CRASH_MARKER = Join-Path $dir 'marker'
+          $env:GBM_NATIVE_ERROR_LOG_DIR = $dir
+          $env:GBM_CRASH_LOG = Join-Path $dir 'gbm-native-errors.log'
+          $env:GBM_CAPI_LIBRARY_PATH = "$env:GITHUB_WORKSPACE\build\capi-only\src\capi\gbm_capi.dll"
+          $env:GBM_CRASH_NO_DIALOG = '1'
+          $p = Start-Process "$env:GITHUB_WORKSPACE\build\capi-only\tests\gbm_crash_now.exe" -PassThru
+          if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force; 'gbm_crash_now: HUNG' } else { 'gbm_crash_now: exit 0x{0:X8}' -f $p.ExitCode }
+          Start-Sleep -Seconds 5
+          "  crash-dumps: " + ((Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')
+
+          '== Application log since probe start (1000 Application Error, 1001 WER)'
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Id -in 1000, 1001 } |
+            ForEach-Object { '{0} {1} {2}' -f $_.Id, $_.ProviderName, (($_.Message -split "`n")[0..3] -join ' | ') }
+          '== WER ReportQueue / ReportArchive'
+          Get-ChildItem 'C:\ProgramData\Microsoft\Windows\WER' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $since } | ForEach-Object FullName
+
       # With the binaries and their .pdb, so WinDbg can name the frames (`.ecxr`, `k`, `!teb`).
       - name: Upload crash dumps
         if: failure() && runner.os == 'Windows'

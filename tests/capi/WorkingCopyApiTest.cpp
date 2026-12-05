@@ -905,8 +905,10 @@ TEST_F(WorkingCopyApiTest, TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval) 
     std::ofstream(repo_ / "same.txt") << "same\n";
     ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
-    gbm_working_copy_refresh(session_);
+    // Dirty first, then refresh: refreshUntilStatClean only polls, so a refresh queued
+    // before the file was aged could run first and leave nothing to clean it (#231).
     makeStatDirty("same.txt", std::chrono::hours(1));
+    gbm_working_copy_refresh(session_);
     ASSERT_TRUE(refreshUntilStatClean("same.txt"));
 
     makeStatDirty("same.txt", std::chrono::hours(2));

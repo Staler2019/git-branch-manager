@@ -59,10 +59,15 @@ struct WriteCommitGraphRequest {
 /// mid-flight.
 std::unique_ptr<Operation> makeWriteCommitGraphOperation(WriteCommitGraphRequest request);
 
-/// How often the index's stat cache may be refreshed. 5000 stat-dirty files in a
-/// 100k-file repository cost 604 ms to refresh once and 3597 ms on every status
-/// until something does; a clean refresh costs 106 ms.
-inline constexpr std::chrono::seconds kIndexRefreshMinInterval{30};
+/// How soon after one stat-cache refresh a read that finds a stale path may queue
+/// another. A refresh runs only when a read found one (statOnlyStalePaths()), so
+/// this bounds how much of the time it holds index.lock while another git client
+/// keeps touching files: 506 ms for 5000 stale files in a 100k-file repository
+/// (Windows, 2026-12-05), so at most about a quarter. Until it runs, each status
+/// costs 501 ms there against 133 ms after; on macOS #194 measured 3597 against
+/// 205. ~~30 s, refreshing on every trigger whether or not anything was stale~~
+/// (#194); 使用者裁定 2026-12-05 「C」, at 2 s.
+inline constexpr std::chrono::seconds kIndexRefreshMinInterval{2};
 
 /// Whether enough time has passed since `last` to refresh the stat cache again.
 /// Pure for the same reason as shouldOfferCommitGraph().

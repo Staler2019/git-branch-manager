@@ -875,13 +875,15 @@ TEST_F(WorkingCopyApiTest, AnIndexRefreshThatCannotBeQueuedDoesNotStartTheInterv
     std::ofstream(repo_ / "same.txt") << "same\n";
     ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+    // Stale first: the refresh is handed off only when a read finds a stale path.
+    makeStatDirty("same.txt", std::chrono::hours(1));
     gbm_test_fail_submit("Session::maybeRefreshIndex");
     gbm_working_copy_refresh(session_);
-    // Lets an index refresh that did get queued finish before the file is aged, so
-    // it cannot be what cleans it below.
+    // Lets the failed hand-off happen before the second read is posted, so the
+    // second read cannot be the one the armed failure lands on.
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    ASSERT_TRUE(isStatDirty("same.txt")) << "the failed hand-off refreshed anyway";
 
-    makeStatDirty("same.txt", std::chrono::hours(1));
     gbm_working_copy_refresh(session_);
 
     EXPECT_TRUE(refreshUntilStatClean("same.txt")) << "the failed hand-off started the interval";
@@ -902,13 +904,57 @@ TEST_F(WorkingCopyApiTest, TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval) 
     EXPECT_TRUE(isStatDirty("same.txt")) << "the second refresh is inside the interval";
 }
 
+// What another git client does: VS Code or an IDE touches a file without changing
+// it, after this session's last refresh. The next read finds it and refreshes once
+// the short interval is over, instead of leaving every read to compare it by
+// content until a fixed 30 s interval has passed.
+TEST_F(WorkingCopyApiTest, AStatTouchedAfterTheLastRefreshIsCleanedByTheNextRead) {
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+    makeStatDirty("same.txt", std::chrono::hours(1));
+    gbm_working_copy_refresh(session_);
+    ASSERT_TRUE(refreshUntilStatClean("same.txt"));
+    // A fixed wait, not kIndexRefreshMinInterval: what is pinned is that a few
+    // seconds are enough, and a wait read off the constant would pass at any value.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+
+    makeStatDirty("same.txt", std::chrono::hours(2));
+    gbm_working_copy_refresh(session_);
+
+    EXPECT_TRUE(refreshUntilStatClean("same.txt"));
+}
+
+// The refresh takes index.lock, which another git client may want at that moment;
+// with nothing stale it has nothing to clean, so it must not run at all.
+TEST_F(WorkingCopyApiTest, NothingStaleMeansNoIndexRefresh) {
+    gbm_working_copy_refresh(session_);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return std::any_of(events.begin(), events.end(), [](const auto& event) {
+            return event.first == GBM_EVENT_WORKING_COPY_STATUS_UPDATED;
+        });
+    }));
+    // The stale check runs after the status is published; give it, and a refresh
+    // it might wrongly queue, time to show up in the log.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
+    for (const std::string& payload : log_.payloadsOfType(GBM_EVENT_OPERATION_LOG_RECORD)) {
+        EXPECT_EQ(payload.find("update-index"), std::string::npos) << payload;
+    }
+}
+
 TEST_F(WorkingCopyApiTest, TheIndexRefreshOnAnUnmergedIndexIsNotLoggedAsAnError) {
     // A stash pop conflict: unmerged entries with no MERGE_HEAD, so no sequencer
     // state stops the refresh, and update-index answers 1.
     ASSERT_EQ(runGit({"stash", "push", "--quiet"}), 0);
     std::ofstream(repo_ / "committed.txt") << "other\n";
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-am", "Conflicting change"}), 0);
     ASSERT_NE(runGit({"stash", "pop", "--quiet"}), 0);
+    // The conflicted path alone is no reason to refresh (statOnlyStalePaths), so
+    // the refresh needs a stale path beside it.
+    makeStatDirty("same.txt", std::chrono::hours(1));
 
     gbm_working_copy_refresh(session_);
 

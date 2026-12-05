@@ -684,9 +684,11 @@ private:
     void publishOperationLogRecord(const OperationRecord& record);
 
     /// Queues a stat-cache refresh at most every kIndexRefreshMinInterval. Reads
-    /// never write the index (#194), so this is what keeps them fast. A foreground
-    /// operation can cancel the queued one; the next trigger after the interval
-    /// makes up for it. Nothing reads the result: the user asked for none of this.
+    /// never write the index (#194), so this is what keeps them fast; it is called
+    /// only when refreshWorkingCopy()'s read found a stale path, so a repository
+    /// with none never takes index.lock for it. A foreground operation can cancel
+    /// the queued one; the next read that still finds the path makes up for it.
+    /// Nothing reads the result: the user asked for none of this.
     void maybeRefreshIndex();
 
     /// Copies operations_->undoJournal() into undoJournalCache_ under
@@ -787,7 +789,7 @@ private:
     WorkingCopyStatusPtr workingCopyStatus_;
 
     /// When maybeRefreshIndex() last submitted, under its own lock because
-    /// refreshWorkingCopy() is called from both the FFI and the operation thread.
+    /// refreshWorkingCopy()'s reads run on sharedReadPool()'s several workers.
     std::mutex indexRefreshMutex_;
     std::optional<std::chrono::steady_clock::time_point> lastIndexRefresh_;
 

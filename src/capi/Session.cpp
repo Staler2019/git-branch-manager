@@ -1123,7 +1123,6 @@ void Session::maybeRefreshIndex() {
 }
 
 void Session::refreshWorkingCopy() {
-    maybeRefreshIndex();
     postRead(
         ReadLane::Back,
         "Session::refreshWorkingCopy",
@@ -1139,6 +1138,17 @@ void Session::refreshWorkingCopy() {
                 workingCopyStatus_ = result.value();
             }
             callbacks_.emitEmpty(GBM_EVENT_WORKING_COPY_STATUS_UPDATED);
+
+            // After the publish, so the user waits for none of it. Another git
+            // client (an IDE, VS Code) can touch files between two reads; this
+            // read has then compared them by content, and so will every read
+            // until the stat cache is refreshed. A failed check refreshes
+            // nothing, which costs only the speed it exists to win back.
+            const GitResult<std::vector<std::string>> stale =
+                workingCopyStatusReader_->statOnlyStalePaths(*result.value(), readCancel_.token());
+            if (stale && !stale.value().empty()) {
+                maybeRefreshIndex();
+            }
         },
         errorReply());
 }

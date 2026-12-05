@@ -618,4 +618,44 @@ GitResult<WorkingCopyStatusPtr> WorkingCopyStatusReader::read(CancellationToken 
     return WorkingCopyStatusPtr(status);
 }
 
+std::vector<std::string> statOnlyStalePaths(const std::vector<WorkingCopyEntry>& entries,
+                                            const std::vector<std::string>& statDifferingPaths) {
+    std::unordered_set<std::string_view> changed;
+    for (const WorkingCopyEntry& entry : entries) {
+        if (entry.hasUnstagedChange || entry.isConflicted()) {
+            changed.insert(entry.path);
+        }
+    }
+    std::vector<std::string> stale;
+    for (const std::string& path : statDifferingPaths) {
+        if (!changed.contains(path)) {
+            stale.push_back(path);
+        }
+    }
+    return stale;
+}
+
+GitResult<std::vector<std::string>> WorkingCopyStatusReader::statOnlyStalePaths(
+    const WorkingCopyStatus& status, CancellationToken token) {
+    GBM_ASSERT_NOT_UI_THREAD();
+
+    // A work-tree-vs-index read, like the unstaged numstat pass:
+    // [GIT-worktree-reads-need-fsmonitor-off].
+    std::vector<std::string> args = GitCommand::worktreeReadFlags();
+    args.insert(args.end(), {"diff-files", "--name-only", "-z"});
+    GitCommand command(paths_.commandDir(), std::move(args));
+
+    std::vector<std::string> listed;
+    const LineSink sink = [&listed](std::string_view record) {
+        listed.emplace_back(record);
+        return true;
+    };
+    auto result =
+        runner_.streamSeparated(command, IProcessRunner::Separator::Nul, sink, nullptr, token);
+    if (!result) {
+        return fail(std::move(result).error());
+    }
+    return gbm::statOnlyStalePaths(status.entries, listed);
+}
+
 }  // namespace gbm

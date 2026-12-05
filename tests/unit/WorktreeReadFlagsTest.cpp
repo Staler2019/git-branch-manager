@@ -89,6 +89,18 @@ TEST(WorktreeReadFlags, UnstagedNumstatPassCarriesThem) {
         carriesNoFsmonitor(soleInvocationWith(runner, {"diff", "--numstat"}, {"--cached"})));
 }
 
+// The stat-only check after every status read: `diff-files` compares the work
+// tree against the index, so it is the same shape of read as the unstaged
+// numstat pass.
+TEST(WorktreeReadFlags, StatOnlyStaleCheckCarriesThem) {
+    FakeProcessRunner runner;
+
+    WorkingCopyStatusReader reader(runner, testPaths());
+    ASSERT_TRUE(reader.statOnlyStalePaths(WorkingCopyStatus{}, CancellationToken{}));
+
+    EXPECT_TRUE(carriesNoFsmonitor(soleInvocationWith(runner, {"diff-files"}, {})));
+}
+
 TEST(WorktreeReadFlags, StagedNumstatPassDoesNotPayForThem) {
     FakeProcessRunner runner;
     runner.whenArgsContain({"status", "--porcelain=v2"}, statusWithOneModifiedFile());

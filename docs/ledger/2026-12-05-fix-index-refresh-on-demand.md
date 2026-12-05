@@ -67,3 +67,5 @@ refreshWorkingCopy()（讀取池）
 **追加：2 秒寫死成測試**。使用者指出 2 秒沒有測試釘住（`MaintenanceOpsTest` 原本的兩個測試讀的都是常數本身）後，新增 `TheIndexRefreshIntervalIsTwoSeconds`，用字面值 1999 ms／2 s 斷言。它加進來時就是綠的（常數本來就是 2），所以沒有先紅再綠，改用 mutation 證明它有效：常數改成 30、1、3 秒，各跑 1 次，每次都只紅它一個。
 
 **規則 `[GIT-reads-never-refresh-the-index]`** 照 memory-steward 的處置改了 4 處，使用者已裁定：Rule 補上 on-demand 條件；Consequence 的 3597／205 ms 標明是 macOS（#194）；兩行 Do 合成一行，因為這個區塊原本有 5 個欄位，超過上限的 4 個；Evidence 加上這一輪的連結。加 Evidence 時區塊到了 1,210 字元，超過 1,200 的上限，所以照 memory-steward 事先給的備案，刪掉 Do 裡的「, because it hides the race」。我原本想加的刪除線「~~every 30 s~~」被否決了，因為規則原文從來沒有寫過 30 秒。
+
+**追加：#232 併入本 PR**。我原本建議先單獨合併 #232，使用者質疑：「所以232把本來可以測出DIRTY READ 的問題處理掉了 這樣不該合併吧」。單獨合併的話，偶發紅燈指向的產品問題（refresh 之後才被碰到的檔案要等 30 秒）確實會從測試裡消失，而且沒有任何東西取代它。依使用者裁定（「是」），#232 的兩個 commit（測試改成先弄髒 stat、#231 的 ledger）cherry-pick 進本分支，#232 關閉，#231 改由本 PR 關閉。同一個情境改由 `AStatTouchedAfterTheLastRefreshIsCleanedByTheNextRead` 用確定的時序釘住（舊程式碼上每次都紅）。在按需 refresh 之下，舊的順序仍然有 race，只是方向反過來：讀取比 `makeStatDirty` 早跑，就不會 refresh。cherry-pick 之後，`TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval` 重複 20 次全綠，`WorkingCopyApiTest` 34/34 綠。

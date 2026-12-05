@@ -243,6 +243,18 @@ protected:
         return GitCli::capture(repo_, {"diff-files", "--name-only", "--", file}).out == file;
     }
 
+    /// How many of the session's `diff-files` stale checks have finished. Takes the
+    /// events EventLog::waitFor() hands its predicate, under the log's own lock.
+    static std::size_t finishedStaleChecks(
+        const std::vector<std::pair<int32_t, std::string>>& events) {
+        return static_cast<std::size_t>(
+            std::count_if(events.begin(), events.end(), [](const auto& event) {
+                return event.first == GBM_EVENT_OPERATION_LOG_RECORD &&
+                       event.second.find("\"running\":false") != std::string::npos &&
+                       event.second.find("\"diff-files\"") != std::string::npos;
+            }));
+    }
+
     bool refreshUntilStatClean(const std::string& file) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
@@ -927,6 +939,48 @@ TEST_F(WorkingCopyApiTest, AStatTouchedAfterTheLastRefreshIsCleanedByTheNextRead
 
 // The refresh takes index.lock, which another git client may want at that moment;
 // with nothing stale it has nothing to clean, so it must not run at all.
+// A user write cancels a refresh still queued behind another operation. Nothing was
+// refreshed, so the interval must not have started: the next read refreshes at
+// once instead of finding the path stale and being turned away.
+TEST_F(WorkingCopyApiTest, ACancelledIndexRefreshDoesNotStartTheInterval) {
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+
+    // A live lock holds the first stage in preflight's wait, so the refresh queues
+    // behind it, and the second stage, a user write, cancels it there.
+    const std::filesystem::path lock = repo_ / ".git" / "index.lock";
+    std::ofstream(lock) << "";
+    const char* paths[] = {"committed.txt"};
+    gbm_stage_files(session_, paths, 1);
+    makeStatDirty("same.txt", std::chrono::hours(1));
+    std::size_t checksBefore = 0;
+    log_.waitFor([&](const auto& events) {
+        checksBefore = finishedStaleChecks(events);
+        return true;
+    });
+    gbm_working_copy_refresh(session_);
+    // The read is on the shared pool and may run late; a sleep cannot order it
+    // before the second stage. Its stale check finishing is what the refresh's
+    // hand-off follows, on the same thread.
+    ASSERT_TRUE(log_.waitFor(
+        [&](const auto& events) { return finishedStaleChecks(events) > checksBefore; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    gbm_stage_files(session_, paths, 1);
+    std::filesystem::remove(lock);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return std::count_if(events.begin(), events.end(), [](const auto& event) {
+                   return event.first == GBM_EVENT_WORKING_COPY_OPERATION_FINISHED;
+               }) >= 2;
+    }));
+    // No assertion that it is still stale here: each stage's own refresh may find it
+    // first. What is pinned is that some read within the interval refreshes it.
+
+    gbm_working_copy_refresh(session_);
+
+    EXPECT_TRUE(refreshUntilStatClean("same.txt")) << "the cancelled refresh started the interval";
+}
+
 TEST_F(WorkingCopyApiTest, NothingStaleMeansNoIndexRefresh) {
     gbm_working_copy_refresh(session_);
     ASSERT_TRUE(log_.waitFor([](const auto& events) {

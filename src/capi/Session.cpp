@@ -1100,25 +1100,40 @@ void Session::resetTo(ResetRequest request) {
 }
 
 void Session::maybeRefreshIndex() {
-    decltype(lastIndexRefresh_) previous;
+    const std::shared_ptr<IndexRefreshClock> clock = indexRefreshClock_;
+    const auto now = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> previous;
     {
-        const auto now = std::chrono::steady_clock::now();
-        std::lock_guard<std::mutex> lock(indexRefreshMutex_);
-        if (!shouldRefreshIndex(lastIndexRefresh_, now)) {
+        std::lock_guard<std::mutex> lock(clock->mutex);
+        if (!shouldRefreshIndex(clock->last, now)) {
             return;
         }
-        previous = lastIndexRefresh_;
-        lastIndexRefresh_ = now;
+        previous = clock->last;
+        clock->last = now;
     }
+    // Nothing was refreshed, so the interval has not started: the next read that
+    // finds the path stale refreshes instead of being turned away for
+    // kIndexRefreshMinInterval. Only if no later submit has moved the time since.
+    const auto windBack = [clock, now, previous]() {
+        std::lock_guard<std::mutex> lock(clock->mutex);
+        if (clock->last == now) {
+            clock->last = previous;
+        }
+    };
     try {
         submitToRunner(
-            *operations_, makeRefreshIndexOperation(), nullptr, "Session::maybeRefreshIndex");
+            *operations_,
+            makeRefreshIndexOperation(),
+            [windBack](OperationOutcome outcome) {
+                // A user write cancels a queued refresh (OperationRunner::submit).
+                if (outcome.error && outcome.error->code == GitError::Code::Cancelled) {
+                    windBack();
+                }
+            },
+            "Session::maybeRefreshIndex");
     } catch (...) {
-        // Nothing was refreshed, so the interval has not started: the next refresh
-        // tries again instead of being suppressed for kIndexRefreshMinInterval.
         reportCurrentException("Session::maybeRefreshIndex");
-        std::lock_guard<std::mutex> lock(indexRefreshMutex_);
-        lastIndexRefresh_ = previous;
+        windBack();
     }
 }
 

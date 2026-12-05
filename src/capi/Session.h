@@ -790,8 +790,14 @@ private:
 
     /// When maybeRefreshIndex() last submitted, under its own lock because
     /// refreshWorkingCopy()'s reads run on sharedReadPool()'s several workers.
-    std::mutex indexRefreshMutex_;
-    std::optional<std::chrono::steady_clock::time_point> lastIndexRefresh_;
+    /// Shared, not a member pair: a refresh cancelled while queued winds the time
+    /// back from its completion callback, which a refresh submitted during
+    /// ~Session() can run after this object's members are gone.
+    struct IndexRefreshClock {
+        std::mutex mutex;
+        std::optional<std::chrono::steady_clock::time_point> last;
+    };
+    std::shared_ptr<IndexRefreshClock> indexRefreshClock_ = std::make_shared<IndexRefreshClock>();
 
     /// Guards refreshCoalescer_ and historyCancel_ below. refreshHistory() is
     /// reached from at least two threads in the shipping app --

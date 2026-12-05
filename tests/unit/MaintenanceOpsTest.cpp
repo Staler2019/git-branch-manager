@@ -109,6 +109,15 @@ TEST(MaintenanceOps, RefreshesTheIndexOnceTheIntervalHasPassed) {
     EXPECT_TRUE(shouldRefreshIndex(last, last + kIndexRefreshMinInterval));
 }
 
+// The two above read the constant, so they pass at any value. This one is written
+// in literals: 2 s is the user's ruling (2026-12-05, 「C」), and a change to it is a
+// decision to make here, not a side effect of editing MaintenanceOps.h.
+TEST(MaintenanceOps, TheIndexRefreshIntervalIsTwoSeconds) {
+    const auto last = std::chrono::steady_clock::now();
+    EXPECT_FALSE(shouldRefreshIndex(last, last + std::chrono::milliseconds(1999)));
+    EXPECT_TRUE(shouldRefreshIndex(last, last + std::chrono::seconds(2)));
+}
+
 // --- makeRefreshIndexOperation ----------------------------------------------
 
 class RefreshIndexOperation : public CommitGraphDetection {

@@ -253,11 +253,27 @@ private:
 /// this is shared rather than reimplemented.
 std::vector<WorkingCopyEntry> parsePorcelainV2Records(const std::vector<std::string>& records);
 
+/// The paths a stat-cache refresh can clean: listed by `git diff-files`, whose
+/// comparison is stat only, but not changed in the work tree by `git status`,
+/// which compares content. A conflicted path is left out too:
+/// `update-index --refresh` answers "needs merge" for it and cleans nothing.
+///
+/// Reads never write the index (#194), so a path a tool touched without
+/// changing its content stays stat-dirty, and is compared by content on every
+/// read, until something refreshes it. This is how the session knows to.
+std::vector<std::string> statOnlyStalePaths(const std::vector<WorkingCopyEntry>& entries,
+                                            const std::vector<std::string>& statDifferingPaths);
+
 class WorkingCopyStatusReader {
 public:
     WorkingCopyStatusReader(IProcessRunner& runner, RepoPaths paths);
 
     GitResult<WorkingCopyStatusPtr> read(CancellationToken token);
+
+    /// statOnlyStalePaths() for `status`, from one `git diff-files --name-only -z`.
+    /// It reads the index and never writes it, so it takes no lock.
+    GitResult<std::vector<std::string>> statOnlyStalePaths(const WorkingCopyStatus& status,
+                                                           CancellationToken token);
 
     /// The untracked-line-count cache this reader reuses across reads.
     ///

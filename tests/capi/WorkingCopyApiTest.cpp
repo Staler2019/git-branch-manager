@@ -243,6 +243,18 @@ protected:
         return GitCli::capture(repo_, {"diff-files", "--name-only", "--", file}).out == file;
     }
 
+    /// How many of the session's `diff-files` stale checks have finished. Takes the
+    /// events EventLog::waitFor() hands its predicate, under the log's own lock.
+    static std::size_t finishedStaleChecks(
+        const std::vector<std::pair<int32_t, std::string>>& events) {
+        return static_cast<std::size_t>(
+            std::count_if(events.begin(), events.end(), [](const auto& event) {
+                return event.first == GBM_EVENT_OPERATION_LOG_RECORD &&
+                       event.second.find("\"running\":false") != std::string::npos &&
+                       event.second.find("\"diff-files\"") != std::string::npos;
+            }));
+    }
+
     bool refreshUntilStatClean(const std::string& file) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
@@ -875,13 +887,15 @@ TEST_F(WorkingCopyApiTest, AnIndexRefreshThatCannotBeQueuedDoesNotStartTheInterv
     std::ofstream(repo_ / "same.txt") << "same\n";
     ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+    // Stale first: the refresh is handed off only when a read finds a stale path.
+    makeStatDirty("same.txt", std::chrono::hours(1));
     gbm_test_fail_submit("Session::maybeRefreshIndex");
     gbm_working_copy_refresh(session_);
-    // Lets an index refresh that did get queued finish before the file is aged, so
-    // it cannot be what cleans it below.
+    // Lets the failed hand-off happen before the second read is posted, so the
+    // second read cannot be the one the armed failure lands on.
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    ASSERT_TRUE(isStatDirty("same.txt")) << "the failed hand-off refreshed anyway";
 
-    makeStatDirty("same.txt", std::chrono::hours(1));
     gbm_working_copy_refresh(session_);
 
     EXPECT_TRUE(refreshUntilStatClean("same.txt")) << "the failed hand-off started the interval";
@@ -891,8 +905,10 @@ TEST_F(WorkingCopyApiTest, TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval) 
     std::ofstream(repo_ / "same.txt") << "same\n";
     ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
-    gbm_working_copy_refresh(session_);
+    // Dirty first, then refresh: refreshUntilStatClean only polls, so a refresh queued
+    // before the file was aged could run first and leave nothing to clean it (#231).
     makeStatDirty("same.txt", std::chrono::hours(1));
+    gbm_working_copy_refresh(session_);
     ASSERT_TRUE(refreshUntilStatClean("same.txt"));
 
     makeStatDirty("same.txt", std::chrono::hours(2));
@@ -902,13 +918,99 @@ TEST_F(WorkingCopyApiTest, TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval) 
     EXPECT_TRUE(isStatDirty("same.txt")) << "the second refresh is inside the interval";
 }
 
+// What another git client does: VS Code or an IDE touches a file without changing
+// it, after this session's last refresh. The next read finds it and refreshes once
+// the short interval is over, instead of leaving every read to compare it by
+// content until a fixed 30 s interval has passed.
+TEST_F(WorkingCopyApiTest, AStatTouchedAfterTheLastRefreshIsCleanedByTheNextRead) {
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+    makeStatDirty("same.txt", std::chrono::hours(1));
+    gbm_working_copy_refresh(session_);
+    ASSERT_TRUE(refreshUntilStatClean("same.txt"));
+    // A fixed wait, not kIndexRefreshMinInterval: what is pinned is that a few
+    // seconds are enough, and a wait read off the constant would pass at any value.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+
+    makeStatDirty("same.txt", std::chrono::hours(2));
+    gbm_working_copy_refresh(session_);
+
+    EXPECT_TRUE(refreshUntilStatClean("same.txt"));
+}
+
+// The refresh takes index.lock, which another git client may want at that moment;
+// with nothing stale it has nothing to clean, so it must not run at all.
+// A user write cancels a refresh still queued behind another operation. Nothing was
+// refreshed, so the interval must not have started: the next read refreshes at
+// once instead of finding the path stale and being turned away.
+TEST_F(WorkingCopyApiTest, ACancelledIndexRefreshDoesNotStartTheInterval) {
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
+    ASSERT_EQ(runGit({"commit", "--quiet", "-m", "Add same"}), 0);
+
+    // A live lock holds the first stage in preflight's wait, so the refresh queues
+    // behind it, and the second stage, a user write, cancels it there.
+    const std::filesystem::path lock = repo_ / ".git" / "index.lock";
+    std::ofstream(lock) << "";
+    const char* paths[] = {"committed.txt"};
+    gbm_stage_files(session_, paths, 1);
+    makeStatDirty("same.txt", std::chrono::hours(1));
+    std::size_t checksBefore = 0;
+    log_.waitFor([&](const auto& events) {
+        checksBefore = finishedStaleChecks(events);
+        return true;
+    });
+    gbm_working_copy_refresh(session_);
+    // The read is on the shared pool and may run late; a sleep cannot order it
+    // before the second stage. Its stale check finishing is what the refresh's
+    // hand-off follows, on the same thread.
+    ASSERT_TRUE(log_.waitFor(
+        [&](const auto& events) { return finishedStaleChecks(events) > checksBefore; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    gbm_stage_files(session_, paths, 1);
+    std::filesystem::remove(lock);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return std::count_if(events.begin(), events.end(), [](const auto& event) {
+                   return event.first == GBM_EVENT_WORKING_COPY_OPERATION_FINISHED;
+               }) >= 2;
+    }));
+    // No assertion that it is still stale here: each stage's own refresh may find it
+    // first. What is pinned is that some read within the interval refreshes it.
+
+    gbm_working_copy_refresh(session_);
+
+    EXPECT_TRUE(refreshUntilStatClean("same.txt")) << "the cancelled refresh started the interval";
+}
+
+TEST_F(WorkingCopyApiTest, NothingStaleMeansNoIndexRefresh) {
+    gbm_working_copy_refresh(session_);
+    ASSERT_TRUE(log_.waitFor([](const auto& events) {
+        return std::any_of(events.begin(), events.end(), [](const auto& event) {
+            return event.first == GBM_EVENT_WORKING_COPY_STATUS_UPDATED;
+        });
+    }));
+    // The stale check runs after the status is published; give it, and a refresh
+    // it might wrongly queue, time to show up in the log.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
+    for (const std::string& payload : log_.payloadsOfType(GBM_EVENT_OPERATION_LOG_RECORD)) {
+        EXPECT_EQ(payload.find("update-index"), std::string::npos) << payload;
+    }
+}
+
 TEST_F(WorkingCopyApiTest, TheIndexRefreshOnAnUnmergedIndexIsNotLoggedAsAnError) {
     // A stash pop conflict: unmerged entries with no MERGE_HEAD, so no sequencer
     // state stops the refresh, and update-index answers 1.
     ASSERT_EQ(runGit({"stash", "push", "--quiet"}), 0);
     std::ofstream(repo_ / "committed.txt") << "other\n";
+    std::ofstream(repo_ / "same.txt") << "same\n";
+    ASSERT_EQ(runGit({"add", "same.txt"}), 0);
     ASSERT_EQ(runGit({"commit", "--quiet", "-am", "Conflicting change"}), 0);
     ASSERT_NE(runGit({"stash", "pop", "--quiet"}), 0);
+    // The conflicted path alone is no reason to refresh (statOnlyStalePaths), so
+    // the refresh needs a stale path beside it.
+    makeStatDirty("same.txt", std::chrono::hours(1));
 
     gbm_working_copy_refresh(session_);
 

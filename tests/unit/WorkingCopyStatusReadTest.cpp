@@ -164,5 +164,69 @@ TEST(WorkingCopyStatusRead, OnlyUntrackedDirectoriesAreExpandedInOneLsFiles) {
     EXPECT_EQ(untracked, (std::vector<std::string>{"nest/", "top.txt", "u/v/y", "u/x"}));
 }
 
+// --- statOnlyStalePaths -------------------------------------------------------
+//
+// `git diff-files` lists every path whose stat differs from the index, whether
+// or not its content did. What a refresh can clean is the rest: listed there,
+// but not changed in the work tree by `git status`, which compares content.
+
+WorkingCopyEntry entryWithUnstagedChange(const std::string& path) {
+    WorkingCopyEntry entry;
+    entry.path = path;
+    entry.hasUnstagedChange = true;
+    return entry;
+}
+
+TEST(StatOnlyStalePaths, KeepsAListedPathStatusDoesNotReportAsChanged) {
+    const std::vector<WorkingCopyEntry> entries{entryWithUnstagedChange("edited.txt")};
+
+    EXPECT_EQ(statOnlyStalePaths(entries, {"edited.txt", "touched.txt"}),
+              (std::vector<std::string>{"touched.txt"}));
+}
+
+TEST(StatOnlyStalePaths, IsEmptyWhenEveryListedPathReallyChanged) {
+    const std::vector<WorkingCopyEntry> entries{entryWithUnstagedChange("a.txt"),
+                                                entryWithUnstagedChange("b.txt")};
+
+    EXPECT_TRUE(statOnlyStalePaths(entries, {"a.txt", "b.txt"}).empty());
+}
+
+// diff-files lists an unmerged path, and update-index --refresh cannot clean it:
+// it answers "needs merge" and exits 1. A refresh for it alone would take the lock
+// for nothing.
+TEST(StatOnlyStalePaths, LeavesOutAConflictedPath) {
+    WorkingCopyEntry conflicted;
+    conflicted.path = "shared.txt";
+    conflicted.conflict = ConflictKind::BothModified;
+
+    EXPECT_TRUE(statOnlyStalePaths({conflicted}, {"shared.txt"}).empty());
+}
+
+// A staged-only entry has the index differ from HEAD, not the work tree from the
+// index, so a stat change on it is still only a stat change.
+TEST(StatOnlyStalePaths, KeepsAPathThatIsOnlyStaged) {
+    WorkingCopyEntry staged;
+    staged.path = "staged.txt";
+    staged.staged = true;
+
+    EXPECT_EQ(statOnlyStalePaths({staged}, {"staged.txt"}),
+              (std::vector<std::string>{"staged.txt"}));
+}
+
+TEST(WorkingCopyStatusReader, StatOnlyStalePathsComesFromDiffFiles) {
+    FakeProcessRunner runner;
+    FakeProcessRunner::Response listed;
+    listed.out = std::string("edited.txt") + '\0' + "touched.txt" + '\0';
+    runner.whenArgsContain({"diff-files", "--name-only", "-z"}, listed);
+    WorkingCopyStatus status;
+    status.entries.push_back(entryWithUnstagedChange("edited.txt"));
+
+    WorkingCopyStatusReader reader(runner, RepoPaths("/repo", "/repo/.git", "/repo/.git"));
+    const auto stale = reader.statOnlyStalePaths(status, CancellationToken{});
+
+    ASSERT_TRUE(stale);
+    EXPECT_EQ(stale.value(), (std::vector<std::string>{"touched.txt"}));
+}
+
 }  // namespace
 }  // namespace gbm

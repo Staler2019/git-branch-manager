@@ -144,8 +144,13 @@ int wmain(int argc, wchar_t** argv) {
         ::SetProcessAffinityMask(::GetCurrentProcess(), 1);
         ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     }
-    // No Windows Error Reporting dialog to sit on the CI machine.
-    ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // SEM_NOGPFAULTERRORBOX keeps Windows Error Reporting out entirely: no dialog to sit on a
+    // developer's machine, but no LocalDumps dump either (#214 probe, run 47358373800). CI's
+    // runner has DontShowUI=1, so its capi step sets GBM_CRASH_ALLOW_WER=1 to get the dump.
+    wchar_t allowWer[4];
+    const bool wer =
+        ::GetEnvironmentVariableW(L"GBM_CRASH_ALLOW_WER", allowWer, 4) == 1 && allowWer[0] == L'1';
+    ::SetErrorMode(SEM_FAILCRITICALERRORS | (wer ? 0u : SEM_NOGPFAULTERRORBOX));
     wchar_t library[32768];
     if (::GetEnvironmentVariableW(L"GBM_CRASH_MARKER", g_marker, 32768) == 0 ||
         ::GetEnvironmentVariableW(L"GBM_CRASH_LOG", g_log, 32768) == 0 ||

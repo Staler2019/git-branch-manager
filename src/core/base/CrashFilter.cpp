@@ -2,6 +2,7 @@
 
 #if defined(_WIN32)
 #include "core/base/ExceptionDiagnostic.h"
+#include "core/base/StackGuarantee.h"
 
 #include <atomic>
 #include <cstdio>
@@ -230,6 +231,9 @@ LONG WINAPI crashFilter(EXCEPTION_POINTERS* pointers) {
 }  // namespace
 
 void installCrashFilter() noexcept {
+    // The loading thread is the one that makes the FFI calls (Handle.cpp); our own threads
+    // reserve theirs in guardedThread.
+    reserveCrashStack();
     try {
         const std::filesystem::path log = nativeErrorLogPath();
         if (copyPath(log, g_logPath)) {

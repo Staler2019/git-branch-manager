@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/base/StackGuarantee.h"
+
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -82,6 +84,7 @@ std::thread guardedThread(std::string name, Body body, OnException onException) 
     return std::thread([name = std::move(name),
                         body = std::move(body),
                         onException = std::move(onException)]() mutable {
+        reserveCrashStack();
         installTerminateHandler();
         try {
 #if defined(GBM_TEST_FAULT_HOOKS)

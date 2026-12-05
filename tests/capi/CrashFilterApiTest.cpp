@@ -2,6 +2,7 @@
 // whose load-time initializer installs the filter, and then crashes. Nothing here installs a
 // filter itself, so this goes red if the library stops installing one.
 #include "core/base/ExceptionDiagnostic.h"
+#include "core/base/StackGuarantee.h"
 
 #include <gtest/gtest.h>
 
@@ -121,6 +122,8 @@ public:
     std::string marker() const { return readFile(marker_); }
     bool markerExists() const { return std::filesystem::exists(marker_); }
     std::wstring logPath() const { return log_.wstring(); }
+    /// The sentinel's remaining stack in bytes, as decimal text; empty when it never ran.
+    std::string stackLeft() const { return readFile(stackLeftPath()); }
 
     /// What a failure needs to say which fault ended the child: 0xC00000FD alone is the
     /// overflow; anything else is a fault while handling it. `stack left` is what the
@@ -300,6 +303,20 @@ TEST(CrashFilterApiTest, AStackOverflowIsLoggedWithNoBox) {
     EXPECT_NE(text.find("code=0xc00000fd"), std::string::npos) << text << "\n"
                                                                << run.describeExit();
     EXPECT_EQ(run.marker(), "after") << run.describeExit();
+}
+
+// #214: the dispatch and the filters ran on whatever the overflow happened to leave, so a
+// rare run faulted a second time (0xC0000005) and logged nothing. The library reserves
+// kCrashStackReserveBytes on the thread that loads it; the sentinel, which runs after the
+// library's filter, measures what is left of that reserve.
+TEST(CrashFilterApiTest, AStackOverflowLeavesTheFiltersTheReservedStack) {
+    const CrashRun run(L"--stack-overflow", {{L"GBM_CRASH_NO_DIALOG", nullptr}});
+    ASSERT_TRUE(run.started());
+
+    ASSERT_TRUE(run.exitsWithin(15000)) << "a box held the process";
+    const std::string left = run.stackLeft();
+    ASSERT_FALSE(left.empty()) << run.describeExit();
+    EXPECT_GE(std::stoull(left), kCrashStackReserveBytes / 2) << run.describeExit();
 }
 
 }  // namespace

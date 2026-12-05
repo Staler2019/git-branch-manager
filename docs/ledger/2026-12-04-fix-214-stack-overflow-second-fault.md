@@ -153,3 +153,18 @@ reserveCrashStack()  (base/StackGuarantee.{h,cpp}, 64 KB)
 - **結論：原因 1 成立。** 這個 flag 讓 WER 完全不會被觸發，連 event log 都沒有紀錄。原因 2（WER 被停用）不成立。
 - 附帶推翻一個猜測：#214 留言把失敗時的 0.28 s 猜成「kernel 走了 WER 的路徑」。但 fixture 有設這個 flag，WER 根本不會跑，所以 0.28 s 不是 WER 造成的。原因還不知道。
 - 還沒驗證：拿掉這個 flag 之後，WER 能不能抓到「stack 用完、第二次 fault」那一次的 dump。
+
+**B'（使用者裁定：「B'：用環境變數控制」）**：`crash_now_win.cpp` 只在 `GBM_CRASH_ALLOW_WER=1` 時不設 `SEM_NOGPFAULTERRORBOX`；CI 的 capi step 會設這個變數。本機沒有設這個變數時，行為跟原本一樣。
+
+TDD 的做法是把「List crash dumps」改成「Require crash dumps」：沒有任何 `.dmp` 就讓 job 失敗。
+
+| commit | run | 結果 |
+|---|---|---|
+| `89ff9c08`（只加檢查） | 47362066197 | 1237/1237 通過，只有 Require crash dumps 紅：「no gbm_crash_now dump: WER is not reaching LocalDumps」 |
+| `03dfeed7`（fixture 加上環境變數） | 47365976643 | capi Windows 1237/1237 通過，Require crash dumps 綠，WER 寫出 8 份 `gbm_crash_now.exe.<pid>.dmp`（27.9–73.1 MB） |
+
+- 同一個 run（47365976643）的 Linux ASan 紅了一次：`WorkingCopyApiTest.TheIndexStatCacheIsRefreshedAtMostOnceInTheInterval`，`WorkingCopyApiTest.cpp:896` 的 `refreshUntilStatClean` 在 10 秒內沒有等到結果。
+  - 判斷跟這次修改無關：跟上一輪（ASan 綠）相比，Linux 要編譯的程式碼完全相同，差別只有 Windows 專用的 fixture 和 Windows step 的 env。這個 PR 前 3 輪的 ASan 也都是綠的。
+  - 只重跑失敗的 job 就轉綠。
+  - 這是一個時間相依的 flaky test，目前沒有 issue 追蹤；開不開 issue 由使用者決定。
+- 還沒驗證：WER 能不能抓到「stack 用完、第二次 fault」那一次的 dump。要等下一次真的失敗才知道。如果到時候沒有拿到 dump，就走 A（procdump）。

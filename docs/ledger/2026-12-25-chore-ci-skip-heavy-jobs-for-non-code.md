@@ -40,3 +40,8 @@
 
 - #234 的改動前量測（ci.yml run 51785628075，head `d1a06c5d`，`gh run view 51785628075 --json jobs,createdAt,updatedAt,headSha`）：總時間 22.3 分鐘；8 個 job 合計 6,075 秒，即 101.2 job-分鐘；最長為 Flutter UI - Windows 1,336 秒、Flutter UI - macOS 1,322 秒。只改 `.gitignore` 與 `.iml` 的 PR 付出的就是這些。
 - 主 session 的 G2 覆核：`check-ci-scope.py` 跑 4 個 mutation（加上 all→any），4 個都轉紅，合計 5 個測試紅；ci.yml 的 `Classify changed paths` 跑 3 個 mutation（加上 diff 兩端同為 head），3 個都轉紅，A2b 案例紅 3 個。
+
+- merge 後的驗收（U2 補記，2026-12-25）：
+  - A4（PR #235，ci.yml run 51792265971，head `89bc1226`）：base `9a87746c` 上沒有 `scripts/check-ci-scope.py`，`Change scope` 走 `heavy=true` 分支；ci.yml 9 個 job 與 cq.yml 4 個 job 共 13 項全綠（另有 GitGuardian 1 項，`gh pr checks 235` 共 14 項皆 pass），Flutter UI - macOS 1,296 秒；ci.yml 9 個 job 合計 5,218 秒 = 87.0 job-分鐘。
+  - A5（#235 merge 後把 main 合進 #234 的分支，merge commit `72806750`，parents `d1a06c5d`、`ede8a46f`；ci.yml run 51796360131，event `pull_request`）：11 個 required check 中 9 個 pass、2 個 skipping（ASan、TSan）；ci.yml 的 6 個 matrix job 各 3–9 秒，建置與測試 step 全部 `skipped`；PR 為 `CLEAN MERGEABLE`，量測當時 #234 尚未 merge（之後於 2026-12-25T14:34:35Z merge，`93338f8f`）；cq.yml 4 個 job 照常執行。ci.yml 9 個 job 合計 40 秒 = 0.7 job-分鐘，改動前同一個 PR 是 101.2。
+  - E1 成立：被 job 層 `if:` 跳過的 job（`skipping`）滿足 required check；`[CI-required-checks-need-a-run]` 的「unverified」以刪除線改為「true」。E2 未測：設計不在 job 層跳過 matrix job，沒有走到。

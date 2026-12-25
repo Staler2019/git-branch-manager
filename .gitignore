@@ -251,3 +251,7 @@ app_flutter/test/goldens/failures/
 
 # Claude Code session worktrees (EnterWorktree / isolation: worktree)
 .claude/worktrees/
+
+# Python bytecode cache (scripts/*.py tests)
+__pycache__/
+*.pyc

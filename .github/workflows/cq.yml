@@ -72,6 +72,11 @@ jobs:
           python3 scripts/test_check_instruction_budget.py
           python3 scripts/check-instruction-budget.py
 
+      # ci.yml's `changes` job runs scripts/check-ci-scope.py from the PR's base;
+      # this keeps its rules tested on every PR.
+      - name: ci change scope
+        run: python3 scripts/test_check_ci_scope.py
+
       # The Flutter template ships a default icon in every runner; the build
       # bundles whatever is there, so a drift from resources/branding/ ships
       # an app with no brand icon and nothing else goes red.

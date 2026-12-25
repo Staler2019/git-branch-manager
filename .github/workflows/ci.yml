@@ -4,6 +4,15 @@ on:
   pull_request:
     branches: [main]
 
+# Heavy jobs run unless the `changes` job says `false`, and only that exact
+# value skips them: a failed or empty `changes` means the full matrix (fail-safe).
+# The classifier is read from the PR's base commit, so a PR cannot rewrite the
+# rule that judges it. The two non-matrix jobs skip at job level; the matrix jobs
+# always start and gate each step instead, because a job-level skip of a matrix
+# job may leave its check unexpanded (`${{ matrix.name }}`), unverified, and a
+# required check that never reports blocks the PR. A workflow-level `paths:`
+# filter is out for the same reason ([CI-required-checks-need-a-run]).
+#
 # Without this the matrix queues for hours on a busy repository, and stale runs
 # keep burning minutes after a force-push.
 concurrency:
@@ -11,8 +20,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Change scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      heavy: ${{ steps.scope.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD_SHA")
+          if git cat-file -e "$BASE:scripts/check-ci-scope.py" 2>/dev/null; then
+            git show "$BASE:scripts/check-ci-scope.py" > "$RUNNER_TEMP/check-ci-scope.py"
+            heavy=$(printf '%s\n' "$paths" | python3 "$RUNNER_TEMP/check-ci-scope.py")
+          else
+            heavy=true
+          fi
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+
   sanitizers:
     name: Sanitizers (asan+ubsan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
     runs-on: ubuntu-22.04
     # Every job carries one, and it is deliberately the same number for all of
     # them. A Windows capi run hung for 81 minutes here on a test that never
@@ -41,6 +79,10 @@ jobs:
 
   capi-build:
     name: capi (FFI) - ${{ matrix.name }}
+    needs: changes
+    if: ${{ !cancelled() }}
+    env:
+      HEAVY: ${{ needs.changes.outputs.heavy != 'false' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -52,13 +94,15 @@ jobs:
           - { name: Windows, os: windows-latest, lib: gbm_capi.dll }
     steps:
       - uses: actions/checkout@v4
+        if: env.HEAVY == 'true'
         with:
           fetch-depth: 0
 
       - uses: lukka/get-cmake@latest
+        if: env.HEAVY == 'true'
 
       - name: Set up MSVC environment
-        if: runner.os == 'Windows'
+        if: env.HEAVY == 'true' && runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
       # #214: a stack overflow in CrashFilterApiTest's child once in a few hundred runs ends in a
@@ -68,7 +112,7 @@ jobs:
       # why is being probed (ledger: fix/214-stack-overflow-second-fault). Uploaded only when the
       # job fails.
       - name: Keep a dump of every gbm_crash_now crash
-        if: runner.os == 'Windows'
+        if: env.HEAVY == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\gbm_crash_now.exe'
@@ -80,6 +124,7 @@ jobs:
       # Qt-free, like the sanitizer jobs above: capi-only links no Qt, so this
       # job needs no GUI-toolkit setup at all, and stays fast.
       - name: Build and test gbm_capi
+        if: env.HEAVY == 'true'
         run: cmake --workflow --preset capi-only
         env:
           # gbm_crash_now leaves WER on, so the dump step above gets its dumps (#214).
@@ -89,15 +134,18 @@ jobs:
       # without tests, and a job of its own would add only a wait and a transfer to the same
       # Flutter setup. It is the only place a real library meets Dart on Linux and Windows.
       - uses: subosito/flutter-action@v2
+        if: env.HEAVY == 'true'
         with:
           channel: stable
           flutter-version: '3.47.4'
 
       - name: flutter pub get
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         run: flutter pub get
 
       - name: Real library reports across FFI
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         # The second file injects read failures through the same test-only exports.
         run: >-
@@ -122,7 +170,7 @@ jobs:
       # Every run, and red when there is none: CrashFilterApiTest crashes gbm_crash_now on
       # purpose, so an empty folder means the dumps stopped reaching it, which once went unseen.
       - name: Require crash dumps
-        if: always() && runner.os == 'Windows'
+        if: always() && env.HEAVY == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $dumps = @(Get-ChildItem "$env:RUNNER_TEMP\crash-dumps" -Filter *.dmp -ErrorAction SilentlyContinue)
@@ -149,6 +197,10 @@ jobs:
 
   flutter-ci:
     name: Flutter UI - ${{ matrix.name }}
+    needs: changes
+    if: ${{ !cancelled() }}
+    env:
+      HEAVY: ${{ needs.changes.outputs.heavy != 'false' }}
     # No `needs: capi-build`: this job consumes nothing that job produces
     # (`flutter build` compiles gbm_capi itself), so waiting on it only put
     # Windows capi's ~9-10 minutes in front of this job (#151 round).
@@ -179,20 +231,23 @@ jobs:
           - { name: Windows,       os: windows-latest, target: windows }
     steps:
       - uses: actions/checkout@v4
+        if: env.HEAVY == 'true'
         with:
           fetch-depth: 0
 
       - uses: lukka/get-cmake@latest
+        if: env.HEAVY == 'true'
 
       # Mandatory, not cosmetic: the GitHub Windows images ship a MinGW g++
       # on PATH as well as MSVC, and with no toolchain step CMake's compiler
       # probe takes whichever it finds first -- a job that omits this is not
       # "the same as the others", it is a different toolchain.
       - name: Set up MSVC environment
-        if: runner.os == 'Windows'
+        if: env.HEAVY == 'true' && runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
       - uses: subosito/flutter-action@v2
+        if: env.HEAVY == 'true'
         with:
           channel: stable
           # Pinned rather than left to float on `stable` alone -- see the
@@ -203,6 +258,7 @@ jobs:
           flutter-version: '3.47.4'
 
       - name: flutter pub get
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         run: flutter pub get
 
@@ -210,17 +266,19 @@ jobs:
       # alternative is an `if:` whose premise ("the analyzer never varies by
       # host") nothing in this repo checks.
       - name: flutter analyze
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         run: flutter analyze
 
       # Pure-Dart tests: no native library needed, which is why this runs
       # before the gbm_capi build below rather than after it.
       - name: flutter test
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         run: flutter test
 
       - name: Install Linux desktop build dependencies
-        if: runner.os == 'Linux'
+        if: env.HEAVY == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev
@@ -233,11 +291,14 @@ jobs:
       # copy was read by nothing after `flutter test`, and on Linux/Windows
       # it was a second full compile (59s / 127s measured, #151 round).
       - name: flutter build ${{ matrix.target }}
+        if: env.HEAVY == 'true'
         working-directory: app_flutter
         run: flutter build ${{ matrix.target }} --debug
 
   thread-sanitizer:
     name: Thread sanitizer
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
     # ubuntu-24.04, not ubuntu-22.04 like the other sanitizer jobs: 22.04's
     # default GCC 11 + libtsan has a confirmed false-positive "double lock of
     # a mutex" on plain std::condition_variable::wait_for() usage -- reduced

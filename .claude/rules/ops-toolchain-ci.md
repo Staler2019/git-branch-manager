@@ -24,7 +24,7 @@ or test now enforces live at that site, with the reason in its comment; history 
 ## [CI-dart-sdk-floor] Dart ≥ 3.13.0
 
 - **Rule**: `app_flutter/pubspec.yaml` has `sdk: ^3.13.0`; Flutter 3.47.4 ships Dart 3.13.3.
-- **Do**: ~~four pins~~ the pins move together — `ci.yml`, `cq.yml`, `release.yml` (`flutter-version` and the arm64 leg's `git clone --branch`), `.claude/hooks/session-start.sh` (all 3.47.4); `cq.yml` ~~lints only that a pin exists, not that they agree~~ fails when they disagree (step "every Flutter pin names the same version"). The floor sets the language version `dart format` styles by, so raising it reformats the tree: do it in the pin's round.
+- **Do**: ~~four pins~~ the pins move together (all 3.47.4); `cq.yml` ~~lints only that a pin exists, not that they agree~~ fails when they disagree (step "every Flutter pin names the same version"). The floor sets the language version `dart format` styles by, so raising it reformats the tree: do it in the pin's round.
 - **Evidence**: [ledger: flutter-upgrade](../../docs/ledger/2026-10-04-flutter-upgrade.md)
 
 ## [CI-formatter-version-drift] Both formatters drift by version, in both directions
@@ -37,7 +37,7 @@ or test now enforces live at that site, with the reason in its comment; history 
 ## [CI-no-ctest-timeout] `enable_testing()` without `include(CTest)` means there is **no** per-test timeout
 
 - **Rule**: root `CMakeLists.txt` calls `enable_testing()` only, so ctest has no default deadline and a hanging test runs to GitHub's 6-hour cap.
-- **Do**: the deadline is `tbase.execution.timeout` in `CMakePresets.json` (all five test presets inherit it; an explicit `TIMEOUT` property still wins) plus `timeout-minutes: 60` on every `ci.yml`/`cq.yml` job (user ruling 2026-11-15, overruling 25, which cancelled a green job at 25m04s, and then none). Only the ctest timeout leaves a named `***Timeout`; a job timeout cancels, so `if: failure()` log upload never runs (`perf-nightly.yml` still sets 30).
+- **Do**: the deadline is `tbase.execution.timeout` in `CMakePresets.json` (all five test presets inherit it; an explicit `TIMEOUT` property still wins) plus `timeout-minutes: 60` on every `ci.yml`/`cq.yml` job (user ruling 2026-11-15). Only the ctest timeout leaves a named `***Timeout`; a job timeout cancels, so `if: failure()` log upload never runs.
 - **Do not**: `include(CTest)` (its `BUILD_TESTING` fights `GBM_BUILD_TESTS`; adds CDash targets) or `gtest_discover_tests(PROPERTIES TIMEOUT)` (misses `add_test()` fixtures).
 - **Evidence**: [ledger: 追加，Windows CI 卡 81 分鐘](../../docs/ledger/2026-09-05-fix-benign-exit-not-logged-as-error.md)
 
@@ -59,5 +59,5 @@ or test now enforces live at that site, with the reason in its comment; history 
 
 - **Rule**: `main`'s protection is a ruleset, not branch protection: `gh api repos/{owner}/{repo}/rules/branches/main` shows it and `branches/main/protection` returns 404.
 - **Consequence**: `[skip ci]` on the PR head, or a workflow-level `paths:` filter that excludes it, leaves required checks missing and the PR `BLOCKED`; every push to the PR, force-push included, reruns the whole matrix.
-- **Do**: put a docs-only commit in the same push as the code it describes, before CI runs; skip jobs with a job-level `if:` so the required check still reports.
+- **Do**: put a docs-only commit in the same push as the code it describes, before CI runs~~; skip jobs with a job-level `if:` so the required check still reports~~; skip a matrix job by gating its steps, not the job, so its expanded check name still reports; that a job-level skip satisfies a required check is unverified ([ledger: ci-skip-heavy-jobs](../../docs/ledger/2026-12-25-chore-ci-skip-heavy-jobs-for-non-code.md)).
 - **Evidence**: [ledger: feat/native-error-channel](../../docs/ledger/2026-11-05-feat-native-error-channel.md)

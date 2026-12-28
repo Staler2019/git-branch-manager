@@ -138,6 +138,10 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.4'
+          # SDK and pub cache in one switch: `cache: true` restores both, the pub key
+          # carrying hashFiles('**/pubspec.lock'). Exact-key only, no restore-keys, and a PR
+          # reads only its own and main's caches.
+          cache: true
 
       - name: flutter pub get
         if: env.HEAVY == 'true'
@@ -256,6 +260,10 @@ jobs:
           # so an unpinned channel flaps files between two valid
           # formattings depending on which CI run last touched them.
           flutter-version: '3.47.4'
+          # SDK and pub cache in one switch: `cache: true` restores both, the pub key
+          # carrying hashFiles('**/pubspec.lock'). Exact-key only, no restore-keys, and a PR
+          # reads only its own and main's caches.
+          cache: true
 
       - name: flutter pub get
         if: env.HEAVY == 'true'

@@ -69,6 +69,13 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      # Compiler cache. A PR restores the newest entry under this key from its own runs or
+      # main's; the post step saves a new timestamped one. Only the translation units a
+      # change reaches recompile. The launcher env below is what routes the compiler through it.
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+        with:
+          key: asan-ubsan
+
       # Core only: no Qt needed, so this job stays fast. The interesting races and
       # lifetime bugs all live in the data layer anyway.
       - name: Build and test with sanitizers
@@ -76,6 +83,8 @@ jobs:
         env:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
           ASAN_OPTIONS: detect_leaks=1
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
   capi-build:
     name: capi (FFI) - ${{ matrix.name }}
@@ -105,6 +114,14 @@ jobs:
         if: env.HEAVY == 'true' && runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
+      # Compiler cache. A PR restores the newest entry under this key from its own runs or
+      # main's; the post step saves a new timestamped one. Only the translation units a
+      # change reaches recompile. The launcher env below is what routes the compiler through it.
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+        if: env.HEAVY == 'true'
+        with:
+          key: capi-${{ runner.os }}
+
       # #214: a stack overflow in CrashFilterApiTest's child once in a few hundred runs ends in a
       # second fault (0xC0000005) that leaves no log line, and nothing short of a dump says
       # where. Corrected 2026-12-04: this was written as "WER writes one per crash of
@@ -129,6 +146,8 @@ jobs:
         env:
           # gbm_crash_now leaves WER on, so the dump step above gets its dumps (#214).
           GBM_CRASH_ALLOW_WER: '1'
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
       # In this job because the library it needs is the one just built: `flutter-ci`'s is built
       # without tests, and a job of its own would add only a wait and a transfer to the same
@@ -323,6 +342,13 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      # Compiler cache. A PR restores the newest entry under this key from its own runs or
+      # main's; the post step saves a new timestamped one. Only the translation units a
+      # change reaches recompile. The launcher env below is what routes the compiler through it.
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+        with:
+          key: tsan
+
       # Snapshot publishing between the worker pool and the UI thread is exactly
       # where a data race would hide, and it would be near-impossible to reproduce
       # from a bug report.
@@ -330,3 +356,5 @@ jobs:
         run: cmake --workflow --preset tsan
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache

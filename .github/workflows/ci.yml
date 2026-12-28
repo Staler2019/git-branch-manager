@@ -364,3 +364,22 @@ jobs:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+  # The one check main's ruleset requires from this workflow, so the matrix jobs above can skip
+  # without their expanded names having to report. `if: always()` because the ruleset counts a
+  # skipped job as passed: without it, a failure upstream would skip this job and let the PR
+  # merge. scripts/check-ci-needs.py fails unless `needs` names every other job here and each
+  # one passed, skipped allowed only on a non-code PR. Add a new job to `needs` or it goes red.
+  ci-result:
+    name: CI result
+    needs: [changes, sanitizers, capi-build, flutter-ci, thread-sanitizer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/check-ci-needs.py .github/workflows/ci.yml ci-result

@@ -77,6 +77,10 @@ jobs:
       - name: ci change scope
         run: python3 scripts/test_check_ci_scope.py
 
+      # ci.yml's `CI result` job runs scripts/check-ci-needs.py as the workflow's only gate.
+      - name: ci result gate
+        run: python3 scripts/test_check_ci_needs.py
+
       # The Flutter template ships a default icon in every runner; the build
       # bundles whatever is there, so a drift from resources/branding/ ships
       # an app with no brand icon and nothing else goes red.

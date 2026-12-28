@@ -9,10 +9,10 @@ on:
 # The classifier is read from the PR's base commit, so a PR cannot rewrite the
 # rule that judges it. Every heavy job skips at job level, so a non-code PR waits
 # on no runner (a macOS one once took 15 minutes to be cancelled unassigned). A
-# matrix job skipped that way may report its check unexpanded (`${{ matrix.name }}`);
-# main's ruleset requires only `CI result` from this workflow, at the end, so that
-# no longer blocks. A workflow-level `paths:` filter is still out: `CI result`
-# would never report ([CI-required-checks-need-a-run]).
+# matrix job skipped that way reports one unexpanded check (`${{ matrix.name }}`,
+# PR #239), so main's ruleset requires only `CI result` from this workflow, at the
+# end, never a matrix leg's name. A workflow-level `paths:` filter is still out:
+# `CI result` would never report ([CI-required-checks-need-a-run]).
 #
 # Without this the matrix queues for hours on a busy repository, and stale runs
 # keep burning minutes after a force-push.

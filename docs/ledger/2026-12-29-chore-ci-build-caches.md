@@ -71,7 +71,7 @@
   - capi Linux、capi Windows、asan-ubsan、tsan 成功，main 上存下 `ccache-capi-Linux-…`（113 MB）、`ccache-capi-Windows-…`（102 MB）、`ccache-asan-ubsan-…`（90 MB）、`ccache-tsan-…`（72 MB），以及 Linux 與 Windows 的 Flutter SDK（1,641 MB、1,836 MB）與 pub 快取（43 MB、42 MB）。
   - capi macOS 被取消：job 161886692190 runner 空白、0 個 step，16:55:25 建立、17:10:26 取消，和 PR 上的情況相同。main 上沒有 macOS 的快取。
   - 未查證：新 PR 的第一次 push 能命中 main 的快取。要等下一個改到程式碼的 PR；本 ledger 的 PR 只改 `docs/`，重量級 job 不會建置。
-- 快取用量：merge 前 8.28 GB、32 份；cache-warm 之後 9.21 GB、23 份，上限 10 GB，超過後依 LRU 淘汰。~~其中 `refs/pull/237/merge` 的 11 份約 4.6 GB，PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取約 2.1 GB，補進去後會超過 10 GB。~~ 其中 `refs/pull/237/merge` 的 11 份共 4,605 MiB（約 4.8 GB），PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取 2,117 MiB（約 2.2 GB），補進去後會超過 10 GB。
+- 快取用量：merge 前 8.28 GB、32 份；cache-warm 之後 9.21 GB、23 份，上限 10 GB，超過後依 LRU 淘汰。其中 `refs/pull/237/merge` 的 11 份共 4,605 MiB（約 4.8 GB），PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取 2,117 MiB（約 2.2 GB），補進去後會超過 10 GB。
 
 - G4 收尾（2026-12-29）：
   - 刪除 `refs/pull/237/merge` 的 11 份快取（使用者裁示「刪除+重跑」）。快取用量從 9.21 GB、23 份降到 4.38 GB、12 份（`gh api .../actions/cache/usage`）。
@@ -80,3 +80,14 @@
   - Microsoft 文件（`/Z7, /Zi, /ZI (Debug Information Format)`）：/Z7 時「No PDB file is produced by the compiler. However, a PDB file can still be generated from these object files or libraries if the linker is passed the /DEBUG option.」；/Zi 時「Use of /Zi doesn't affect optimizations.」。文件沒有說 /Z7 會不會影響最佳化，所以 /Z7 與 /Zi 的機器碼相同：未查證，本機沒有 MSVC 可以比對二進位。
   - 已知差異：/Z7 的 .obj 與 .lib 較大（文件：「can be substantially larger」）。
   - 如果有人把 `/Z7` 改回 `/Zi`，後果是 Windows 的 ccache 失效，CI 變慢，建置結果不會壞。
+
+- 只改文件的 PR 仍要等 macOS runner（使用者問「那個ci skip一定要排到runner才能skip嗎」）：
+  - 原因：capi-build、flutter-ci 是 matrix job，原本用 step 層閘門，讓展開後的 check 名稱一定回報，因為 main 的 ruleset 逐一要求這些名稱。空 job 也得先分到 runner。PR #238 的兩個 macOS 空 job 因此被取消（run 52344806828，0 個 step）。
+  - 使用者裁示：採彙總 job（方案 B），而且就在 #238 做（「這個pr直接改 等不到下個feature branch了」）。
+  - `b02bf774`：ci.yml 新增 `ci-result`（name `CI result`），`needs` 列出其他 5 個 job，`if: always()`，執行 `scripts/check-ci-needs.py`。cq.yml 加步驟跑它的測試。測試 11 個；mutation 6 個全部轉紅，共 8 個測試紅。
+  - `09940d33`：4 個重量級 job 都改在 job 層跳過，拿掉 HEAVY env 與 19 處 step 閘門。跳過的 matrix job 名稱會不會展開仍未查證；ruleset 改成只要求 `CI result` 之後，這件事就不影響合併。
+  - ruleset 由使用者在 GitHub 改：ci.yml 原本的 8 項換成 `CI result`，cq.yml 的 3 項保留。
+- 規則改寫方式（使用者裁示「要留刪除線=>只留正確的」「memory全交給memory agent處理，不需要再問我」）：
+  - `~/.claude/CLAUDE.md` 第 4 條、memory-steward checklist §5、`.claude/skills/round-close/SKILL.md` §5 改成就地重寫、只留正確的內容。
+  - memory-steward 清掉 ops-toolchain-ci.md、drift-open.md、arch-actions.md 與本 ledger 的刪除線，並改寫 `[CI-required-checks-need-a-run]`。ops-toolchain-ci.md 從 5,996 降到 5,917 字元，L0 從 24,456 降到 24,399。
+  - `docs/ledger/README.md:33` 的刪除線沒有改：memory.py 只接受 STAR 格式的內容寫入，那份說明文件不是 STAR。

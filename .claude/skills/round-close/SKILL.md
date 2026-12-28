@@ -57,7 +57,8 @@ covers it gets its lines edited, not a second rule. New or migrated entries go t
 ## 5. Correct what the round proved wrong
 
 Grep rules, records and source comments for every claim the round contradicted. Correct it where it
-stands: `~~old text~~` followed by the new text. Never silently rewrite, and never delete a pin.
+stands, keeping only the correct text (no `~~old text~~`); the commit message says what changed.
+Never delete a pin.
 
 ## 6. Run the checks
 

@@ -16,7 +16,7 @@ Format: [README.md](../../docs/rules/README.md). Run steps and which native libr
 
 ## [TEST-stale-process-blocks-tier] A stale `gbm_flutter` process blocks the tier and looks exactly like a broken test
 
-- **Do**: ~~`pkill -f "gbm_flutter.app/Contents/MacOS/gbm_flutter"`~~ `pgrep -lf "gbm_flutter.app/Contents/MacOS/gbm_flutter"`, confirm each match, then `kill <PID>` (a name-matching kill is refused by the user's `block-fuzzy-kill.py`), then run one pre-existing test as a control; for a hang, also run the *parent commit*. A hang that does not reproduce after that is 「not reproducible」, not a cause.
+- **Do**: `pgrep -lf "gbm_flutter.app/Contents/MacOS/gbm_flutter"`, confirm each match, then `kill <PID>` (a name-matching kill is refused by the user's `block-fuzzy-kill.py`), then run one pre-existing test as a control; for a hang, also run the *parent commit*. A hang that does not reproduce after that is 「not reproducible」, not a cause.
 - **Do**: a manual on-screen check has the same hazard: `/Applications/gbm_flutter.app` runs beside a fresh build and `osascript` fronts either. `ps aux | grep gbm_flutter`, front by PID, and confirm the binary carries the fix (`strings <dylib> | grep <string only the fix adds>`).
 
 ## [TEST-device-tier-not-in-ci] The device tier is in no CI job and is not part of `flutter test`
@@ -39,7 +39,7 @@ Format: [README.md](../../docs/rules/README.md). Run steps and which native libr
 ## [TEST-grep-misses-intent-driven-device-tests] Grepping `integration_test/` for the strings you changed cannot find a test that enters through an action id
 
 - **Rule**: [TEST-device-tier-not-in-ci]'s grep is necessary, not sufficient: a device test may reach the surface through `Actions.invoke(GbmActionIntent(...))` ([ACT-intent-layer] dispatch path 1; a macOS `PlatformMenuBar` cannot be tapped) and walk down fixture data, naming no widget or label the round edited.
-- **Do**: also grep the **`GbmActionId`** that opens the surface and its `GbmPanelKind`; then run the candidate (`worktree_pending_counts_test.dart` matched none of six label greps and runs 1/1 in 4 seconds) rather than argue it is unaffected.
+- **Do**: also grep the **`GbmActionId`** that opens the surface and its `GbmPanelKind`; then run the candidate rather than argue it is unaffected.
 - **Evidence**: [ledger: worktree 五個回報](../../docs/ledger/2026-09-03-feat-p19-panel-template-conformance-review.md)
 
 ## [TEST-no-dart-process-while-core-runs-git] A dart:io `Process` alive while the app's core runs git makes that git fail with exitCode -1
@@ -52,6 +52,5 @@ Format: [README.md](../../docs/rules/README.md). Run steps and which native libr
 ## [TEST-device-keys-via-binding] A device test presses an action's binding, never a hand-written modifier
 
 - **Rule**: `pressActionShortcut(tester, GbmActionId)` (`support/key_shortcuts.dart`) reads `gbmActionShortcuts(Platform.isMacOS)`; a literal `metaLeft` presses the Windows key on Windows and the shortcut never fires.
-- **Do**: fixture repos also switch `commit.gpgsign`/`tag.gpgsign` off locally (`createTempGitRepo`) — a global signing setting reaches every commit the test and the app make.
 - **Evidence**: [ledger: fix/windows-device-tier](../../docs/ledger/2026-10-14-fix-windows-device-tier.md)
 

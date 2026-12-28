@@ -24,9 +24,9 @@ Pin prefix `DRIFT-`. Format: [README.md](../../docs/rules/README.md). Open spec 
 - **Rule**: `features/context_menus/gbm_context_menus.dart` declares spec page 05's 11 groups as `context_menu_parity_test.dart`'s baseline; nothing under `lib/` imports it, so each render site hand-writes its list (**#71**).
 - **Do**: keep extracting pure `*_menu_items.dart` functions checked against it; 05-A, 05-C, 05-K keep private builders (reasons in their matrix rows).
 
-## [DRIFT-auto-fetch-unwired] ~~Preferences → General AUTOMATIC FETCH has nothing behind it~~ Auto fetch has no metered-network pause
+## [DRIFT-auto-fetch-unwired] Auto fetch has no metered-network pause
 
-- **Rule**: ~~`autoFetchEnabled` / `autoFetchMinutes` are stored and drawn (`_GeneralSection`) and read by no timer, so P11 item 9's 「預設每 10 分鐘一次」 has no implementation~~ `AutoFetchHost` reads both now (2026-10-24); what stays open is P11 item 9's 「計量網路暫停」, absent rather than faked by user ruling 「這輪不做，記成 drift」 (**#102**; `autoFetchPrune` was deleted, see [REF-fetch-auto-prunes]).
+- **Rule**: `AutoFetchHost` reads `autoFetchEnabled` and `autoFetchMinutes` (2026-10-24); what stays open is P11 item 9's 「計量網路暫停」, absent rather than faked by user ruling 「這輪不做，記成 drift」 (**#102**; `autoFetchPrune` was deleted, see [REF-fetch-auto-prunes]).
 - **Do**: Preferences copy is phrased to what runs, never to the spec's as-if-working prose: it promises no metered pause.
 - **Evidence**: [ledger: feature/auto-fetch-implementation](../../docs/ledger/2026-10-24-feature-auto-fetch-implementation.md)
 
@@ -35,10 +35,10 @@ Pin prefix `DRIFT-`. Format: [README.md](../../docs/rules/README.md). Open spec 
 - **Rule**: P17's 「選單的 Pull… 或 Alt + 點工具列才開」 has nothing to open; `ActionToolbar`'s Pull runs `pullChanges()` with the configured default (**#109**).
 - **Do**: `DLGS`'s "Pull blocked" entry has no dialog either; why its choices were deleted: [ACT-recovery-choice-wire].
 
-## [DRIFT-updater-windows-untested] The updater script's Windows half is parsed, never executed
+## [DRIFT-updater-windows-untested] The updater script's Windows half is parsed in CI, run end to end only once by hand
 
 - **Rule**: `update_installer_script_test.dart` executes the `sh` half; PowerShell is only syntax-checked on `windows-latest` (`cq.yml`'s `powershell-parse` job). The device test stops at `readyToInstall`, so no tier runs the real install-and-restart.
-- **Rule**: ~~never executed~~ the MSI script ran end to end once on real Windows 11 (2026-10-14); no CI tier runs msiexec.
+- **Rule**: the MSI script ran end to end once on real Windows 11 (2026-10-14); no CI tier runs msiexec.
 - **Do**: diagnose from `<systemTemp>/gbm-update.log` (`updateLogPath()`) and `gbm-update-msi.log` beside it; the app truncates the first (`update_log_test.dart`), the script appends.
 - **Evidence**: [ledger: Install and restart 卡在 Installing…](../../docs/ledger/2026-09-01-claude-windows-app-update-install-irloo0.md); [ledger: Release 改發 MSI](../../docs/ledger/2026-10-14-feat-release-msi-installer.md)
 

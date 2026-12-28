@@ -1,0 +1,74 @@
+# chore/ci-build-caches — C++ 建置加 ccache，Flutter SDK 與 pub 加快取
+
+## Situation
+
+- 使用者問：「reference epubImageExtractor,add or use same pub get cache to reduce time ? is that practical?」，後續擴大成整個 ci.yml 的時間檢查。
+- 改動前量測（ci.yml run 51801683419，head `91587ec0`，attempt 2，無任何快取）：
+  - flutter-action 每個 job 44–85 秒，`flutter pub get` 7–28 秒。
+  - C++ 建置 189–294 秒；ctest 逐一執行，Windows 368 秒、macOS 204 秒、Linux 93 秒。
+  - job 時間：capi Linux 451 秒、capi Windows 771 秒、capi macOS 520 秒、ASan 463 秒、TSan 326 秒、Flutter UI Linux 856 秒、Windows 804 秒、macOS 1,415 秒。
+- 最近 30 次 merge 中 13 次沒有改 C++；17 次有改的，重建 212 個 object 中的 1–126 個。所以 C++ 建置大多是重複編譯沒變的檔案。
+- macOS Flutter UI（run 47475966150）：`flutter test` 1,204 秒、`flutter build macos` 156 秒。5,123 個測試、456 個檔案，testWidgets 佔 930 秒（87%）；最慢的單一檔案是 `selection_edge_scroll_test.dart`，101 秒。
+- GitHub Actions 的快取範圍：PR 只能還原自己 ref（`refs/pull/N/merge`）或 default branch 的快取。ci.yml 只在 `pull_request` 觸發，所以 main 上從來沒有快取，每個新 PR 的第一次 push 都是冷建置。
+
+## Task
+
+- 使用者裁示：不把測試分片到新的 runner；不加 `-j`（「之前試過受限於 runner cpu數量 沒有太大效果」）；不看單一慢測試檔。
+- 使用者裁示：「開分支做 ccache （main branch ok)和 Flutter SDK、pub 快取」。「main branch ok」允許在 push 到 main 時預熱快取。
+- 使用者裁示：選項 a，三個 OS 都開 Flutter SDK 與 pub 快取。
+- 使用者裁示：「我先核准，你寫ledger時順便驗」，cache-warm 在 main 上的驗證併入本 ledger。
+
+## Action
+
+1. `87139b01`：`CMakePresets.json` 的 base cacheVariables 加 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>`，把 MSVC 的除錯資訊從 `/Zi` 改成 `/Z7`。
+   - 原因：`/Zi` 會讓編譯時共用一個 PDB，ccache 無法快取（ccache wiki：「Do not use `/Zi` debugging (`/Z7` is okay)」）。`/Z7` 把除錯資訊放進各個 .obj，最後的 PDB 仍由 linker 的 `/debug` 產生（CMake 4.5.2 `Windows-MSVC.cmake:338-342`，RelWithDebInfo 的 linker flags 含 `/debug`）。
+   - 這個變數要 CMP0141 為 NEW；本機以 `cmake_minimum_required(VERSION 3.25)` 測過，CMP0141 為 NEW。
+2. `0941c9d9`：sanitizers、capi-build、thread-sanitizer 三個 job 加上 `hendrikmuhs/ccache-action@d13549f8`（v1.2.28），key 分別是 `asan-ubsan`、`capi-${{ runner.os }}`、`tsan`；建置 step 的 env 設 `CMAKE_C_COMPILER_LAUNCHER`、`CMAKE_CXX_COMPILER_LAUNCHER` 為 `ccache`。
+   - 這個 action 還原時以 `ccache-<key>-` 為前綴找最新的一份，儲存時在 key 後面加時間戳，所以改了 C++ 的 PR 也能還原到舊的快取，只重編改到的檔案。
+3. `6ddc6096`：新增 `.github/workflows/cache-warm.yml`，在 push 到 main 與 `workflow_dispatch` 時建置同樣 5 組設定（capi ×3 OS、asan-ubsan、tsan），並在 capi 的 3 個 OS 上跑 `flutter pub get`，讓 main 上有快取可給 PR 還原。pub get 一定要跑，否則存下的 pub 快取是空的。
+4. `98224b8e`：ci.yml 的兩處、cq.yml 的一處 flutter-action 加 `cache: true`，同時還原 SDK 與 pub 快取。pub 快取的 key 含 `hashFiles('**/pubspec.lock')`，只比對完整 key、沒有 restore-keys。
+5. `e20f243f` → `911aad78`：曾改成 SDK 快取只留 Linux、pub 快取三個 OS 都開，量測後改回三個 OS 都開。e20f243f 的 commit message 第 3 點把 pub get 變快歸因給 pub 快取，這是錯的；911aad78 的 message 與 ci.yml 的註解已更正，PR #237 內文以刪除線改寫。
+6. PR #237 於 2026-12-28T16:55:22Z merge（`63ab8de1`）。
+
+## Result
+
+- ccache，同一個 commit 冷建置與熱建置（run 52293673592，attempt 1 → attempt 3）：
+
+  | job | 建置+測試 step | ccache 命中 |
+  |---|---|---|
+  | capi Linux | 320 → 100 秒 | 216/217 |
+  | capi Windows | 828 → 536 秒 | 219/223，全部為 direct hit；`/Z7` 生效，224 個中 223 個可快取 |
+  | ASan | 404 → 156 秒 | 216/217 |
+  | TSan | 326 → 150 秒 | 216/217 |
+
+  每份 ccache 72–114 MB。Windows 用的是 runner 預裝的 Strawberry ccache 4.9.1。
+- capi macOS（run 52309369949，job 161877320217）：還原 `ccache-capi-macOS-2026-12-28T12:35:10.734Z`，命中 216/217。從 log 時間戳看，configure 加建置約 15 秒（16:45:35 → 16:45:50），ctest 203.63 秒（`Total Test time (real)`），1241 個測試全過。
+- Flutter 在 Windows 上，flutter-action 加 `flutter pub get` 的時間：
+
+  | 設定 | 秒 | run |
+  |---|---|---|
+  | 無快取 | 68–95 | 51801683419 |
+  | SDK + pub | 70–82 | 52293673592 attempt 3、52309369949 |
+  | 只開 pub | 113–148 | 52305081479 |
+
+  只開 pub 反而更慢。在 run 52305081479，pub 快取還原 21 秒（其中 tar 20 秒），SDK 下載 65 秒，pub get 23 秒。新下載的 SDK 會在第一次 `flutter pub get` 時建置 flutter tool；SDK 有快取時 pub get 只要 2–4 秒。所以 pub get 變快是 SDK 快取的效果，不是 pub 快取的。
+- 最終 head `911aad78`（run 52309369949，attempt 7）與改動前（run 51801683419）的 job 時間，單位秒：
+
+  | job | 改動前 | 改動後 |
+  |---|---|---|
+  | capi Linux | 451 | 161 |
+  | capi Windows | 771 | 513 |
+  | capi macOS | 520 | 350 |
+  | ASan | 463 | 225 |
+  | TSan | 326 | 172 |
+  | Flutter UI Linux | 856 | 486 |
+  | Flutter UI Windows | 804 | 1,193 |
+  | Flutter UI macOS | 1,415 | 1,318 |
+
+  Flutter UI 的時間大多花在 `flutter test`，這次沒有處理。Flutter UI Windows 慢了 389 秒，但同一個 run 的 setup 加 pub get 是 70–82 秒，所以變慢的不是快取的步驟。是哪一步、為什麼變慢：未查證，沒有逐 step 比較。
+- macOS runner：PR #237 的 macOS job 多次沒分到 runner，滿 15 分鐘被取消，0 個 step。2026-12-28 這個 repo 排了 12 次 macOS job，只有 3 次分到 runner；同一段時間帳號內其他 repo 沒有 macOS job，所以不是免費方案 5 個 macOS 並行的額度用完。被取消的原因：未查證；repo 內沒有會取消排隊中 job 的設定。
+- cache-warm 在 main 上的驗證（run 52341782547，head `63ab8de1`，`gh run view 52341782547 --json jobs`、`gh api .../actions/caches?ref=refs/heads/main`）：
+  - capi Linux、capi Windows、asan-ubsan、tsan 成功，main 上存下 `ccache-capi-Linux-…`（113 MB）、`ccache-capi-Windows-…`（102 MB）、`ccache-asan-ubsan-…`（90 MB）、`ccache-tsan-…`（72 MB），以及 Linux 與 Windows 的 Flutter SDK（1,641 MB、1,836 MB）與 pub 快取（43 MB、42 MB）。
+  - capi macOS 被取消：job 161886692190 runner 空白、0 個 step，16:55:25 建立、17:10:26 取消，和 PR 上的情況相同。main 上沒有 macOS 的快取。
+  - 未查證：新 PR 的第一次 push 能命中 main 的快取。要等下一個改到程式碼的 PR；本 ledger 的 PR 只改 `docs/`，重量級 job 不會建置。
+- 快取用量：merge 前 8.28 GB、32 份；cache-warm 之後 9.21 GB、23 份，上限 10 GB，超過後依 LRU 淘汰。~~其中 `refs/pull/237/merge` 的 11 份約 4.6 GB，PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取約 2.1 GB，補進去後會超過 10 GB。~~ 其中 `refs/pull/237/merge` 的 11 份共 4,605 MiB（約 4.8 GB），PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取 2,117 MiB（約 2.2 GB），補進去後會超過 10 GB。

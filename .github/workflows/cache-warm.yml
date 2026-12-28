@@ -1,0 +1,78 @@
+name: cache-warm
+
+# ci.yml runs on pull_request only, and a PR can restore only caches saved by its own runs or
+# by main. Without this workflow main saves none, so every new PR's first push compiles C++
+# from scratch and downloads the Flutter SDK. This one runs after a merge, builds only (no
+# tests), and saves under exactly the keys ci.yml and cq.yml restore:
+#   ccache      `key:` here must equal the matching ccache-action `key:` in ci.yml
+#   Flutter     flutter-action derives its keys from os/channel/version/arch and
+#               hashFiles('**/pubspec.lock'), so the same pin gives the same key
+# It takes no PR's runner slots: it runs on main, after the merge.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer merge's caches supersede an older one's, so an older run still going is waste.
+concurrency:
+  group: cache-warm
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    name: warm - ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    # Same 60 as every ci.yml job ([CI-no-ctest-timeout]).
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ccache keys mirror ci.yml: sanitizers -> asan-ubsan, thread-sanitizer -> tsan,
+          # capi-build -> capi-<runner.os>. `flutter` marks the three OSes ci.yml/cq.yml run
+          # Flutter on; their runner images match capi-build's and flutter-ci's.
+          - { name: capi Linux,   os: ubuntu-22.04,   preset: capi-only,  key: capi-Linux,   flutter: true }
+          - { name: capi macOS,   os: macos-26,       preset: capi-only,  key: capi-macOS,   flutter: true }
+          - { name: capi Windows, os: windows-latest, preset: capi-only,  key: capi-Windows, flutter: true }
+          - { name: asan-ubsan,   os: ubuntu-22.04,   preset: asan-ubsan, key: asan-ubsan,   flutter: false }
+          - { name: tsan,         os: ubuntu-24.04,   preset: tsan,       key: tsan,         flutter: false }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: lukka/get-cmake@latest
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+        with:
+          key: ${{ matrix.key }}
+
+      # Configure + build only: the tests are ci.yml's job, and the cache is filled by compiling.
+      - name: Build ${{ matrix.preset }}
+        run: |
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+      - uses: subosito/flutter-action@v2
+        if: matrix.flutter
+        with:
+          channel: stable
+          # Must equal ci.yml's and cq.yml's pin, or the SDK key differs and nothing is shared
+          # (cq.yml's "every Flutter pin names the same version" step holds them together).
+          flutter-version: '3.47.4'
+          cache: true
+
+      # Fills ~/.pub-cache before flutter-action's post step saves it: saved empty, the key
+      # would still match in every PR, which would then restore nothing and never save.
+      - name: flutter pub get
+        if: matrix.flutter
+        working-directory: app_flutter
+        run: flutter pub get

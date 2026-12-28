@@ -72,3 +72,11 @@
   - capi macOS 被取消：job 161886692190 runner 空白、0 個 step，16:55:25 建立、17:10:26 取消，和 PR 上的情況相同。main 上沒有 macOS 的快取。
   - 未查證：新 PR 的第一次 push 能命中 main 的快取。要等下一個改到程式碼的 PR；本 ledger 的 PR 只改 `docs/`，重量級 job 不會建置。
 - 快取用量：merge 前 8.28 GB、32 份；cache-warm 之後 9.21 GB、23 份，上限 10 GB，超過後依 LRU 淘汰。~~其中 `refs/pull/237/merge` 的 11 份約 4.6 GB，PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取約 2.1 GB，補進去後會超過 10 GB。~~ 其中 `refs/pull/237/merge` 的 11 份共 4,605 MiB（約 4.8 GB），PR 關閉後只有 PR #237 自己能用。main 的 macOS SDK 快取 2,117 MiB（約 2.2 GB），補進去後會超過 10 GB。
+
+- G4 收尾（2026-12-29）：
+  - 刪除 `refs/pull/237/merge` 的 11 份快取（使用者裁示「刪除+重跑」）。快取用量從 9.21 GB、23 份降到 4.38 GB、12 份（`gh api .../actions/cache/usage`）。
+  - `/Z7` 不寫成規則，只記在 ledger（使用者裁示「記log就行 這只是效能優化吧？」）。memory-steward 建議過另一個做法：寫一支 CI 檢查，擋住 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT` 被移除。沒有採用。
+  - 這個 flag 不影響發布的產物。`release.yml:196-200` 用 `flutter build windows --release` 建置，走的是 `app_flutter/windows/CMakeLists.txt`，不讀 `CMakePresets.json`；`app_flutter/windows/` 底下也沒有任何 `MSVC_DEBUG`、`/Z7`、`/Zi` 設定。用 `cmake --preset` 的只有 ci.yml、cache-warm.yml、perf-nightly.yml。generator expression 也只對 Debug、RelWithDebInfo 生效。
+  - Microsoft 文件（`/Z7, /Zi, /ZI (Debug Information Format)`）：/Z7 時「No PDB file is produced by the compiler. However, a PDB file can still be generated from these object files or libraries if the linker is passed the /DEBUG option.」；/Zi 時「Use of /Zi doesn't affect optimizations.」。文件沒有說 /Z7 會不會影響最佳化，所以 /Z7 與 /Zi 的機器碼相同：未查證，本機沒有 MSVC 可以比對二進位。
+  - 已知差異：/Z7 的 .obj 與 .lib 較大（文件：「can be substantially larger」）。
+  - 如果有人把 `/Z7` 改回 `/Zi`，後果是 Windows 的 ccache 失效，CI 變慢，建置結果不會壞。

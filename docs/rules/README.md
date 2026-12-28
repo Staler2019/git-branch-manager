@@ -62,7 +62,7 @@ collision, it is agreement.
 | `REF-` | `fn-refs-branches.md` | `.claude/rules/` |
 | `GIT-` | `fn-git-commands.md` | `.claude/rules/` |
 | `FLU-` | `fn-flutter-state.md`, `fn-flutter-layout.md`, `fn-flutter-layout-test.md`, `fn-flutter-split-pane.md`, `fn-flutter-input.md` | `.claude/rules/` |
-| `CPP-` | `fn-cpp-core.md` | `.claude/rules/` |
+| `CPP-` | `fn-cpp-core.md`, `fn-cpp-process.md` | `.claude/rules/` |
 | `CI-` | `ops-toolchain-ci.md` | `.claude/rules/` |
 | `SPEC-` | `ops-spec-reading.md` | `.claude/rules/` |
 | `UX-` | `ops-ux-rubric.md` | `docs/rules/` |

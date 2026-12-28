@@ -21,8 +21,7 @@ all three:
 1. **Keyboard** — `WorkspaceActionShortcuts` (`workspace_action_shortcuts.dart`)
    wraps the shell in `Shortcuts` + `Actions`; a bound key press dispatches a
    `GbmActionIntent(id)`, whose `CallbackAction` calls `handlers[id]?.call()`.
-2. **macOS system menu bar** — `PlatformMenuBarHost` ~~builds a real
-   `PlatformMenuBar` from the same map~~ sends the same map to
+2. **macOS system menu bar** — `PlatformMenuBarHost` sends the same map to
    `platformMenuDelegate` (two `PlatformMenuBar`s collide on a page swap);
    `PlatformMenuItem(onSelected: handlers[item.id])` — a `null` value is what
    makes macOS grey the item out natively.

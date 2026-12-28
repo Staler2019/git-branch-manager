@@ -68,7 +68,9 @@ jobs:
           # Must equal ci.yml's and cq.yml's pin, or the SDK key differs and nothing is shared
           # (cq.yml's "every Flutter pin names the same version" step holds them together).
           flutter-version: '3.47.4'
-          cache: true
+          # Same split as ci.yml: SDK cache on Linux only, pub cache on all three.
+          cache: ${{ runner.os == 'Linux' }}
+          pub-cache: true
 
       # Fills ~/.pub-cache before flutter-action's post step saves it: saved empty, the key
       # would still match in every PR, which would then restore nothing and never save.

@@ -91,3 +91,13 @@
   - `~/.claude/CLAUDE.md` 第 4 條、memory-steward checklist §5、`.claude/skills/round-close/SKILL.md` §5 改成就地重寫、只留正確的內容。
   - memory-steward 清掉 ops-toolchain-ci.md、drift-open.md、arch-actions.md 與本 ledger 的刪除線，並改寫 `[CI-required-checks-need-a-run]`。ops-toolchain-ci.md 從 5,996 降到 5,917 字元，L0 從 24,456 降到 24,399。
   - `docs/ledger/README.md:33` 的刪除線沒有改：memory.py 只接受 STAR 格式的內容寫入，那份說明文件不是 STAR。
+
+- 只改文件的 PR 的驗收（2026-12-29）：
+  - PR #238 於 2026-12-28T18:39:15Z merge（`7e6c6ffd`）。merge 前的 run 52353348556：`CI result` 6 秒，log 印出 `every job passed`，15 項檢查全綠。
+  - main 的 ruleset 由使用者改為只要求 `Format and layering`、`Commit messages`、`Dart format`、`CI result`（`gh api .../rules/branches/main`）。
+  - 驗收方法：開一個只改本 ledger 的 PR，看重量級 job 會不會排 runner、跳過的 matrix job 顯示什麼名稱、`CI result` 會不會通過。結果記在下一段。
+
+- 驗收結果（PR #239，ci.yml run 52360359557，`gh run view 52360359557 --json jobs`）：
+  - 4 個重量級 job 都是 skipped，runner 空白、0 個 step，沒有排 runner。整個 ci.yml run 從 18:40:30 到 18:41:09，共 39 秒；PR #238 的 macOS job 在 step 層閘門下等了 15 分鐘被取消。
+  - E2 已查證：job 層跳過的 matrix job，check 名稱不會展開，顯示為 `capi (FFI) - ${{ matrix.name }}` 與 `Flutter UI - ${{ matrix.name }}`，各 1 項。ruleset 不要求這些名稱，所以不影響合併。
+  - `CI result` 通過（6 秒），PR 為 `CLEAN`。
